@@ -36,6 +36,8 @@ WPrefs_SOURCES = \
 	Expert.c \
 	Focus.c \
 	FontSimple.c \
+	fontmatch.c \
+	fontmatch.h \
 	HotCornerShortcuts.c \
 	Icons.c \
 	KeyboardShortcuts.c \

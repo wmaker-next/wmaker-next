@@ -1,6 +1,6 @@
 AUTOMAKE_OPTIONS = subdir-objects
 
-check_PROGRAMS = check_config check_wdefaults check_wprefs_schema check_desktopfile check_cmdexpand check_appiconcommands check_swp_label check_swp_size check_iconfit check_icon_scale_failure check_headresolve check_calc check_xsmp check_layout check_geometry check_dockgeom check_stacklist check_placecompute check_wsplan check_focusmodel check_dockslots check_xlibfree check_xerror check_xsettings check_xkb_label check_appmenu check_keytree
+check_PROGRAMS = check_config check_wdefaults check_wprefs_schema check_fontmatch check_desktopfile check_cmdexpand check_appiconcommands check_swp_label check_swp_size check_iconfit check_icon_scale_failure check_headresolve check_calc check_xsmp check_layout check_geometry check_dockgeom check_stacklist check_placecompute check_wsplan check_focusmodel check_dockslots check_xlibfree check_xerror check_xsettings check_xkb_label check_appmenu check_keytree
 TESTS = $(check_PROGRAMS)
 
 if BUILD_ACCENTPICKER
@@ -72,6 +72,17 @@ check_wdefaults_LDADD = \
 	$(top_builddir)/WINGs/libWUtil.la \
 	$(top_builddir)/wrlib/libwraster.la \
 	@INTLIBS@
+
+check_fontmatch_SOURCES = \
+	check_fontmatch.c \
+	$(top_srcdir)/WPrefs.app/fontmatch.c
+
+check_fontmatch_CFLAGS = @CAIRO_CFLAGS@ @FONTCONFIG_CFLAGS@
+
+check_fontmatch_LDADD = \
+	$(top_builddir)/WINGs/libWUtil.la \
+	@INTLIBS@ \
+	@FCLIBS@
 
 check_wprefs_schema_SOURCES = \
 	check_wprefs_schema.c \
