@@ -1308,7 +1308,7 @@ int wScreenKeepInside(WScreen * scr, int *x, int *y, int width, int height)
 	return moved;
 }
 
-static RImage *imageCaptureArea(WScreen *scr)
+static RImage *imageCaptureArea(WScreen *scr, WMRect *captureRect)
 {
 	xcb_generic_event_t *event = NULL;
 	RXImage *ximg;
@@ -1367,6 +1367,12 @@ static RImage *imageCaptureArea(WScreen *scr)
 					ximg = RGetXImage(scr->rcontext, scr->root_win, x, y, w, h);
 					if (!ximg)
 						return NULL;
+					if (captureRect) {
+						captureRect->pos.x = x;
+						captureRect->pos.y = y;
+						captureRect->size.width = w;
+						captureRect->size.height = h;
+					}
 					img = RCreateImageFromRXImage(scr->rcontext, ximg, NULL);
 					RDestroyXImage(scr->rcontext, ximg);
 					return img;
@@ -1432,11 +1438,39 @@ static void hideMiniScreenshot(void *data)
 	}
 }
 
-static void showMiniScreenshot(WScreen *scr, RImage *img)
+/* scale to a tenth of the root, bounded to the head */
+static RImage *miniScreenshotImage(WScreen *scr, RImage *img, int head)
+{
+	WMRect headRect = wGetRectForHead(scr, head);
+	int thumb_w = scr->scr_width / 10;
+	int thumb_h = scr->scr_height / 10;
+	int max_w = headRect.size.width - 2 * 20;
+	int max_h = headRect.size.height - 2 * 20;
+
+	/* keep the 20-pixel placement margins */
+	if (thumb_w > max_w)
+		thumb_w = max_w;
+	if (thumb_h > max_h)
+		thumb_h = max_h;
+	if (thumb_w < 1)
+		thumb_w = 1;
+	if (thumb_h < 1)
+		thumb_h = 1;
+	return RSmoothScaleImage(img, thumb_w, thumb_h);
+}
+
+static void showMiniScreenshot(WScreen *scr, RImage *img, int head)
 {
 	xcb_pixmap_t pix;
-	int x = scr->scr_width - img->width - 20;
-	int y = scr->scr_height - img->height - 20;
+	WMRect headRect = wGetRectForHead(scr, head);
+	int x = headRect.pos.x + headRect.size.width - img->width - 20;
+	int y = headRect.pos.y + headRect.size.height - img->height - 20;
+
+	/* keep the thumbnail inside the capturing head */
+	if (x < headRect.pos.x)
+		x = headRect.pos.x;
+	if (y < headRect.pos.y)
+		y = headRect.pos.y;
 
 	if (!scr->mini_screenshot_timeout) {
 		xcb_window_t win;
@@ -1452,8 +1486,10 @@ static void showMiniScreenshot(WScreen *scr, RImage *img)
 	xcb_change_window_attributes(wdisp->conn, scr->mini_screenshot, XCB_CW_BACK_PIXMAP, (const uint32_t[]){ pix });
 	xcb_free_pixmap(wdisp->conn, pix);
 	xcb_clear_area(wdisp->conn, 0, scr->mini_screenshot, 0, 0, 0, 0);
-	/* mini screenshot window, never in the stacking list, direct configure */
-	xcb_configure_window(wdisp->conn, scr->mini_screenshot, XCB_CONFIG_WINDOW_STACK_MODE, (const uint32_t[]){ XCB_STACK_MODE_ABOVE });
+	/* thumbnail window, never in the stacking list, direct configure */
+	xcb_configure_window(wdisp->conn, scr->mini_screenshot,
+			     XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_STACK_MODE,
+			     (const uint32_t[]){ (uint32_t)x, (uint32_t)y, XCB_STACK_MODE_ABOVE });
 	xcb_map_window(wdisp->conn, scr->mini_screenshot);
 	wXFlush(wdisp->conn);
 
@@ -1471,6 +1507,8 @@ void ScreenCapture(WScreen *scr, int mode)
 	char *screenshot_dir;
 	RImage *img = NULL;
 	RImage *scale_img = NULL;
+	WMRect captureRect = { 0 };
+	int head = -1;
 
 #ifdef USE_PNG
 	char *filetype = ".png";
@@ -1533,6 +1571,7 @@ void ScreenCapture(WScreen *scr, int mode)
 		case PRINT_WINDOW:
 			wwin = scr->focused_window;
 			if (wwin && !wwin->flags.shaded) {
+				head = wGetHeadForWindow(wwin);
 				/*
 				 * check if hint WM_TAKE_FOCUS is set, if it's the case
 				 * we can take screenshot of the out of screen window
@@ -1569,19 +1608,24 @@ void ScreenCapture(WScreen *scr, int mode)
 			}
 			break;
 		case PRINT_PARTIAL:
-			img = imageCaptureArea(scr);
+			img = imageCaptureArea(scr, &captureRect);
+			if (img)
+				head = wGetHeadForRect(scr, captureRect);
 			break;
 		default:
-			/* PRINT_SCREEN*/
+			/* PRINT_SCREEN */
 			img = RCreateImageFromDrawable(scr->rcontext, scr->root_win, XCB_NONE);
+			head = wGetHeadForPointerLocation(scr);
 	}
 
 	if (img) {
 		if (RSaveTitledImage(img, filepath, (char *)(filetype + 1), "Screenshot from Window Maker")) {
 			wIPCEmitScreenshot(scr, filepath, mode);
 			wSoundPlay(scr, WSOUND_SCREENSHOT);
-			scale_img = RSmoothScaleImage(img, scr->scr_width / 10, scr->scr_height / 10);
-			showMiniScreenshot(scr, scale_img);
+			if (head < 0)
+				head = wGetHeadForPointerLocation(scr);
+			scale_img = miniScreenshotImage(scr, img, head);
+			showMiniScreenshot(scr, scale_img, head);
 			RReleaseImage(scale_img);
 #ifdef DEBUG
 			wmessage("screenshot filepath: %s", filepath);

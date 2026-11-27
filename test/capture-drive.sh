@@ -3,10 +3,14 @@
 # PartialCaptureKey bindings. The screenshots are written with the real
 # wrlib save path, so this covers the RCreateImageFromDrawable ->
 # RSaveTitledImage -> showMiniScreenshot sequence that the other drivers
-# never reach.
+# never reach. The last section splits the Xephyr display into two
+# asymmetric RANDR monitors and asserts that the mini screenshot window
+# stays fully inside a small capturing head.
 #
 # Runs against an isolated WMAKER_USER_ROOT and XDG_RUNTIME_DIR, tracks
-# every PID it spawns, the live desktop is untouched.
+# every PID it spawns, the live desktop is untouched. Xephyr is used
+# instead of Xvfb because Xvfb ignores RRSetMonitor, which the head
+# split needs.
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -111,7 +115,7 @@ print("%dx%d" % (w, h))
 PY
 }
 
-for tool in Xvfb xdpyinfo xdotool xprop xterm python3; do
+for tool in Xvfb Xephyr xrandr xdpyinfo xdotool xprop xterm xwininfo python3; do
     command -v "$tool" >/dev/null 2>&1 || skip_all "$tool not installed"
 done
 [ -x "$WMAKERMSG" ] || skip_all "util/.libs/wmakermsg not built"
@@ -144,12 +148,23 @@ EOF
 if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     echo "display $DPY is already in use" >&2; exit 77
 fi
-note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+# Xephyr's own RandR is what changes, the parent only supplies its modes
+PARENT_DISPLAY=${CAPTURE_DRIVE_PARENT_DISPLAY:-":$(( ${DPY#:} + 1 ))"}
+if DISPLAY=$PARENT_DISPLAY xdpyinfo >/dev/null 2>&1; then
+    echo "parent display $PARENT_DISPLAY is already in use" >&2; exit 77
+fi
+note "start Xvfb $PARENT_DISPLAY and Xephyr $DPY"
+Xvfb "$PARENT_DISPLAY" -screen 0 1600x1200x24 -ac >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
-wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \
+wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$PARENT_DISPLAY xdpyinfo >/dev/null 2>&1" \
     || fatal "Xvfb failed to start"
+Xephyr "$DPY" -screen 1024x768 -ac -noreset >>"$LOG" 2>&1 &
+XEPHYR_PID=$!
+echo "$XEPHYR_PID" >> "$PIDFILE"
+wait_for 40 sh -c "kill -0 $XEPHYR_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \
+    || fatal "Xephyr failed to start"
+xr() { DISPLAY=$DPY xrandr "$@"; }
 
 note "start wmaker"
 LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
@@ -243,6 +258,49 @@ xdo mouseup 1 >>"$LOG" 2>&1
 sleep 0.5
 check "cancelled partial capture wrote no $SHOT_EXT file" [ "$(shot_count)" -eq "$BEFORE" ]
 check "wmaker alive after cancelled partial capture" ipc_ready
+
+# --- 5. thumbnail stays inside a small capturing head ---------------------
+# Xephyr exposes RANDR 1.5 monitors, so the one output can be split into a
+# big head and a small head. A full-screen capture taken with the pointer in
+# the small head used to size the thumbnail to a tenth of the whole root and
+# place it over the neighboring head.
+note "asymmetric heads: small capturing head keeps the thumbnail inside"
+xr --setmonitor big 924/244x768/203+0+0 default >>"$LOG" 2>&1 \
+    || fail "could not create the big monitor"
+xr --setmonitor small 100/26x80/21+924+0 none >>"$LOG" 2>&1 \
+    || fail "could not create the small monitor"
+# RRSetMonitor alone does not reliably emit the notifies the WM selected, a
+# real mode round-trip makes the server publish the new GetMonitors view
+xr --output default --mode 800x600 >>"$LOG" 2>&1 || fail "could not nudge the mode after adding heads"
+sleep 0.4
+xr --output default --mode 1024x768 >>"$LOG" 2>&1 || fail "could not restore the mode after adding heads"
+sleep 0.6
+check "wmaker alive after adding asymmetric heads" ipc_ready
+check "small monitor is advertised" \
+    sh -c "DISPLAY=$DPY xrandr --listmonitors | grep -q ' small '"
+# park the pointer inside the small head and capture the screen there
+xdo mousemove 970 40 >>"$LOG" 2>&1
+BEFORE=$(shot_count)
+xdo key ctrl+shift+s >>"$LOG" 2>&1
+wait_for 50 shot_at_least $((BEFORE + 1)) || fail "asymmetric capture wrote no $SHOT_EXT file"
+THUMB=
+THUMB_GEOM=
+i=0
+while [ "$i" -lt 20 ]; do
+    THUMB=$(DISPLAY=$DPY xwininfo -root -tree 2>/dev/null \
+        | grep -E '\(\)  60x40\+[0-9]+\+[0-9]+' | head -n1)
+    [ -n "$THUMB" ] && { THUMB_GEOM=$(printf '%s' "$THUMB" | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -n1); break; }
+    sleep 0.1
+    i=$((i + 1))
+done
+check "thumbnail window is 60x40 (bounded by the 100x80 head)" [ -n "$THUMB_GEOM" ]
+if [ -n "$THUMB_GEOM" ]; then
+    set -- $(printf '%s' "$THUMB_GEOM" | sed -E 's/x/ /g; s/\+/ /g')
+    TW=$1; TH=$2; TX=$3; TY=$4
+    check "thumbnail is fully inside the small head (${TX},${TY} ${TW}x${TH} in 924,0 100x80)" \
+        sh -c "[ $TX -ge 924 ] && [ $((TX + TW)) -le 1024 ] && [ $TY -ge 0 ] && [ $((TY + TH)) -le 80 ]"
+fi
+check "wmaker alive after asymmetric capture" ipc_ready
 
 # --- teardown --------------------------------------------------------------
 note "capture drive summary"
