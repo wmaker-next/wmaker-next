@@ -732,6 +732,60 @@ static void test_data_self_append(void)
 	WMReleaseData(d);
 }
 
+static int nocopy_destructor_calls;
+static void *nocopy_destructor_arg;
+
+static void nocopy_destructor(void *data)
+{
+	nocopy_destructor_calls++;
+	nocopy_destructor_arg = data;
+	free(data);
+}
+
+static void test_data_nocopy(void)
+{
+	unsigned char stack_raw[] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+	unsigned char *heap_raw;
+	unsigned char more[] = { 9, 10, 11, 12 };
+	const unsigned char *bytes;
+	WMData *d;
+
+	d = WMCreateDataWithBytesNoCopy(stack_raw, sizeof(stack_raw), NULL);
+	CHECK(WMGetDataLength(d) == sizeof(stack_raw));
+	WMAppendDataBytes(d, more, sizeof(more));
+	CHECK(WMGetDataLength(d) == sizeof(stack_raw) + sizeof(more));
+	CHECK(stack_raw[0] == 1 && stack_raw[7] == 8);
+	bytes = WMDataBytes(d);
+	CHECK(bytes != stack_raw);
+	CHECK(memcmp(bytes, stack_raw, sizeof(stack_raw)) == 0);
+	CHECK(memcmp(bytes + sizeof(stack_raw), more, sizeof(more)) == 0);
+	WMReleaseData(d);
+
+	heap_raw = malloc(sizeof(stack_raw));
+	CHECK(heap_raw != NULL);
+	memcpy(heap_raw, stack_raw, sizeof(stack_raw));
+	nocopy_destructor_calls = 0;
+	nocopy_destructor_arg = NULL;
+	d = WMCreateDataWithBytesNoCopy(heap_raw, sizeof(stack_raw), nocopy_destructor);
+	WMSetDataLength(d, sizeof(stack_raw) + sizeof(more));
+	CHECK(nocopy_destructor_calls == 1);
+	CHECK(nocopy_destructor_arg == heap_raw);
+	CHECK(WMGetDataLength(d) == sizeof(stack_raw) + sizeof(more));
+	CHECK(memcmp(WMDataBytes(d), stack_raw, sizeof(stack_raw)) == 0);
+	WMReleaseData(d);
+
+	heap_raw = malloc(sizeof(stack_raw));
+	CHECK(heap_raw != NULL);
+	memcpy(heap_raw, stack_raw, sizeof(stack_raw));
+	nocopy_destructor_calls = 0;
+	nocopy_destructor_arg = NULL;
+	d = WMCreateDataWithBytesNoCopy(heap_raw, sizeof(stack_raw), nocopy_destructor);
+	WMSetDataLength(d, 0);
+	WMReleaseData(d);
+	CHECK(nocopy_destructor_calls == 1);
+	CHECK(nocopy_destructor_arg == heap_raw);
+}
+
 static void test_proplist_umask(void)
 {
 	char tmpl[] = "/tmp/check_wutil_umask_XXXXXX";
@@ -980,6 +1034,7 @@ int main(void)
 	test_hashtable();
 	test_data();
 	test_data_self_append();
+	test_data_nocopy();
 	test_proplist_umask();
 	test_spawn();
 

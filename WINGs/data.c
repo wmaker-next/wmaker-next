@@ -30,6 +30,7 @@ typedef struct W_Data {
 	void *bytes;		/* Actual data */
 	unsigned retainCount;
 	WMFreeDataProc *destructor;
+	bool reallocOwned;
 	int format;		/* 0, 8, 16 or 32 */
 } W_Data;
 
@@ -52,6 +53,7 @@ WMData *WMCreateDataWithCapacity(unsigned capacity)
 	aData->retainCount = 1;
 	aData->format = 0;
 	aData->destructor = wfree;
+	aData->reallocOwned = true;
 
 	return aData;
 }
@@ -92,6 +94,7 @@ WMData *WMCreateDataWithBytesNoCopy(void *bytes, unsigned length, WMFreeDataProc
 	aData->retainCount = 1;
 	aData->format = 0;
 	aData->destructor = destructor;
+	aData->reallocOwned = false;
 
 	return aData;
 }
@@ -132,7 +135,22 @@ void WMReleaseData(WMData * aData)
 void WMSetDataCapacity(WMData * aData, unsigned capacity)
 {
 	if (aData->capacity != capacity) {
-		aData->bytes = wrealloc(aData->bytes, capacity);
+		if (aData->reallocOwned) {
+			aData->bytes = wrealloc(aData->bytes, capacity);
+		} else {
+			void *newBytes = capacity > 0 ? wmalloc(capacity) : NULL;
+
+			if (newBytes != NULL && aData->bytes != NULL && aData->length > 0) {
+				unsigned int copyLength = aData->length < capacity ? aData->length : capacity;
+
+				memcpy(newBytes, aData->bytes, copyLength);
+			}
+			if (aData->bytes != NULL && aData->destructor != NULL)
+				aData->destructor(aData->bytes);
+			aData->bytes = newBytes;
+			aData->destructor = wfree;
+			aData->reallocOwned = true;
+		}
 		aData->capacity = capacity;
 		aData->growth = capacity / 2 > 0 ? capacity / 2 : 1;
 	}
@@ -226,6 +244,7 @@ WMData *WMGetSubdataWithRange(WMData * aData, WMRange aRange)
 	WMGetDataBytesWithRange(aData, buffer, aRange);
 	newData = WMCreateDataWithBytesNoCopy(buffer, aRange.count, wfree);
 	newData->format = aData->format;
+	newData->reallocOwned = true;
 
 	return newData;
 }
