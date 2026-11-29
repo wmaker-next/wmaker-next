@@ -439,6 +439,26 @@ xcb_window_t W_EventWindow(const xcb_generic_event_t *xe);
 xcb_connection_t *W_XEvqConnection(void);
 
 
+/* ---[ data.c ]--------------------------------------------------------- */
+
+/* NUL-terminated wmalloc()ed copy of the data bytes, or NULL for
+ * empty or byte-less data */
+char *W_StringFromData(WMData *aData);
+
+
+/* ---[ wcolor.c ]-------------------------------------------------------- */
+
+/* parse the binary application/X-color transport: 6 bytes of
+ * big-endian uint16 R, G, B, or 8 bytes adding a big-endian alpha word */
+bool W_ParseBinaryColorData(const unsigned char *bytes, unsigned int len,
+			    unsigned short *r, unsigned short *g,
+			    unsigned short *b, unsigned short *a);
+
+/* drop data from a color drag: the binary triple if it is one, else a
+ * textual colour string */
+WMColor *W_ColorFromColorData(WMScreen *scr, WMData *data);
+
+
 /* ---[ notification.c ]-------------------------------------------------- */
 
 void W_InitNotificationCenter(void);

@@ -150,6 +150,110 @@ static void test_wmdata_contract(void)
 	WMReleaseData(data);
 }
 
+/* an unterminated payload, the shape of a raw application/X-color drop:
+ * the copy must see exactly the bytes given, then stop */
+static void test_unterminated_payload(void)
+{
+	const unsigned char raw[] = { 'r', 'g', 'b', ':', 'f', 'f', '/', '0', '0', '/', '0', '0' };
+	/* deliberately not NUL-terminated */
+	unsigned char *buf = wmalloc(sizeof(raw));
+	WMData *data;
+	char *s;
+
+	memcpy(buf, raw, sizeof(raw));
+	data = WMCreateDataWithBytesNoCopy(buf, sizeof(raw), wfree);
+	s = W_StringFromData(data);
+	check("unterminated payload yields a copy", s != NULL);
+	check("copy is byte-identical and NUL-terminated",
+	      s != NULL && memcmp(s, raw, sizeof(raw)) == 0 && s[sizeof(raw)] == '\0');
+	wfree(s);
+	WMReleaseData(data);
+}
+
+/* embedded NULs in the payload: the copy keeps them, the string API
+ * consumers see a truncated but in-bounds name */
+static void test_embedded_nul(void)
+{
+	const unsigned char raw[] = { 'r', 'g', 'b', '\0', 'x', 'x' };
+	WMData *data;
+	char *s;
+
+	data = WMCreateDataWithBytes(raw, sizeof(raw));
+	s = W_StringFromData(data);
+	check("embedded NUL payload yields a copy", s != NULL);
+	check("copy length keeps the whole payload",
+	      s != NULL && memcmp(s, raw, sizeof(raw)) == 0 && s[sizeof(raw)] == '\0');
+	wfree(s);
+	WMReleaseData(data);
+}
+
+static void test_empty_payload_data(void)
+{
+	WMData *data;
+	WMData *nobytes;
+
+	data = WMCreateDataWithBytes("", 0);
+	check("zero-length payload yields NULL", W_StringFromData(data) == NULL);
+	WMReleaseData(data);
+
+	nobytes = WMCreateDataWithCapacity(0);
+	check("byte-less payload yields NULL", W_StringFromData(nobytes) == NULL);
+	WMReleaseData(nobytes);
+}
+
+/* the client-side numeric colour forms: malformed ones must be
+ * rejected before the server is ever consulted */
+static void test_numeric_color_invalid(void)
+{
+	WXColor color;
+
+	check("not-a-colour is rejected", !WXParseNumericColor("not-a-color", &color));
+	check("bad rgb: component is rejected", !WXParseNumericColor("rgb:zz/00/00", &color));
+	check("truncated rgb: is rejected", !WXParseNumericColor("rgb:ff/00", &color));
+	check("bad # digits rejected", !WXParseNumericColor("#GG0000", &color));
+	check("wrong # group count rejected", !WXParseNumericColor("#ff00", &color));
+	check("empty string rejected", !WXParseNumericColor("", &color));
+	check("NULL rejected", !WXParseNumericColor(NULL, &color));
+}
+
+/* the binary application/X-color transport: a raw big-endian device-RGB
+ * triple, optionally followed by a big-endian alpha word */
+static void test_binary_color_payload(void)
+{
+	unsigned char triplet[] = { 0x12, 0x34, 0xab, 0xcd, 0xff, 0x00 };
+	unsigned char quad[] = { 0x12, 0x34, 0xab, 0xcd, 0xff, 0x00, 0x77, 0x88 };
+	unsigned short r, g, b, a;
+
+	check("6-byte triple parses",
+	      W_ParseBinaryColorData(triplet, sizeof(triplet), &r, &g, &b, &a));
+	check("channels are big-endian words",
+	      r == 0x1234 && g == 0xabcd && b == 0xff00);
+	check("alpha defaults to full when no alpha word",
+	      a == 0xffff);
+	check("8-byte payload parses and carries alpha",
+	      W_ParseBinaryColorData(quad, sizeof(quad), &r, &g, &b, &a));
+	check("alpha is the fourth big-endian word", a == 0x7788);
+	check("5-byte payload rejected",
+	      !W_ParseBinaryColorData(triplet, sizeof(triplet) - 1, &r, &g, &b, &a));
+	check("7-byte payload rejected",
+	      !W_ParseBinaryColorData(quad, 7, &r, &g, &b, &a));
+	check("NULL bytes rejected",
+	      !W_ParseBinaryColorData(NULL, 6, &r, &g, &b, &a));
+}
+
+static void test_numeric_color_valid(void)
+{
+	WXColor color;
+
+	check("rgb:ff/00/00 parses", WXParseNumericColor("rgb:ff/00/00", &color) &&
+	      color.red == 0xffff && color.green == 0x0000 && color.blue == 0x0000);
+	check("#abc parses", WXParseNumericColor("#abc", &color) &&
+	      color.red == 0xaaaa && color.green == 0xbbbb && color.blue == 0xcccc);
+	check("case-insensitive prefix parses (color strings are)",
+	      WXParseNumericColor("RGB:AB/CD/EF", &color) &&
+	      color.red == 0xabab && color.green == 0xcdcd && color.blue == 0xefef);
+}
+
 int main(void)
 {
 	test_long_sized_targets();
@@ -158,6 +262,12 @@ int main(void)
 	test_partial_trailing_long();
 	test_empty_payload();
 	test_wmdata_contract();
+	test_unterminated_payload();
+	test_embedded_nul();
+	test_empty_payload_data();
+	test_numeric_color_invalid();
+	test_numeric_color_valid();
+	test_binary_color_payload();
 
 	if (failures) {
 		printf("%d FAILURES\n", failures);

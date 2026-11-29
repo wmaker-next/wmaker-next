@@ -216,9 +216,10 @@ WMColorWell *WMCreateColorWell(WMWidget * parent)
 
 void WMSetColorWellColor(WMColorWell * cPtr, WMColor * color)
 {
-	if (cPtr->color && cPtr->color != color) {
-		WMReleaseColor(cPtr->color);
-		cPtr->color = WMRetainColor(color);
+	if (cPtr->color != color) {
+		if (cPtr->color)
+			WMReleaseColor(cPtr->color);
+		cPtr->color = color ? WMRetainColor(color) : NULL;
 	}
 
 	if (cPtr->colorView->flags.realized && cPtr->colorView->flags.mapped)
@@ -482,7 +483,6 @@ static WMDragOperationType allowedOperation(WMView * self, WMDragOperationType r
 
 static void performDragOperation(WMView * self, WMArray * dropData, WMArray * operations, WMPoint * dropLocation)
 {
-	char *colorName;
 	WMColor *color;
 	WMData *data;
 
@@ -494,8 +494,7 @@ static void performDragOperation(WMView * self, WMArray * dropData, WMArray * op
 	data = (WMData *) WMGetFromArray(dropData, 0);
 
 	if (data != NULL) {
-		colorName = (char *)WMDataBytes(data);
-		color = WMCreateNamedColor(W_VIEW_SCREEN(self), colorName, true);
+		color = W_ColorFromColorData(W_VIEW_SCREEN(self), data);
 		if (color) {
 			WMSetColorWellColor(self->self, color);
 			WMReleaseColor(color);

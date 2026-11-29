@@ -171,6 +171,57 @@ WMColor *WMCreateNamedColor(WMScreen * scr, const char *name, bool exact)
 	return color;
 }
 
+/* The binary transport seen for application/X-color: a device-RGB
+ * triple of big-endian 16-bit values, optionally followed by a
+ * big-endian 16-bit alpha. Anything else is not a colour triple */
+bool W_ParseBinaryColorData(const unsigned char *bytes, unsigned int len,
+			    unsigned short *r, unsigned short *g,
+			    unsigned short *b, unsigned short *a)
+{
+	if (bytes == NULL || (len != 6 && len != 8))
+		return false;
+	if (r)
+		*r = (unsigned short)(((unsigned int)bytes[0] << 8) | bytes[1]);
+	if (g)
+		*g = (unsigned short)(((unsigned int)bytes[2] << 8) | bytes[3]);
+	if (b)
+		*b = (unsigned short)(((unsigned int)bytes[4] << 8) | bytes[5]);
+	if (a)
+		*a = (len == 8) ? (unsigned short)(((unsigned int)bytes[6] << 8) | bytes[7])
+			       : 0xffff;
+	return true;
+}
+
+/* application/X-color arrives either as the binary triple above or as
+ * a textual colour string; try the triple first, then the string */
+WMColor *W_ColorFromColorData(WMScreen *scr, WMData *data)
+{
+	const unsigned char *bytes;
+	unsigned int len;
+	unsigned short r, g, b, a;
+	WMColor *color;
+
+	if (data == NULL)
+		return NULL;
+	bytes = WMDataBytes(data);
+	len = WMGetDataLength(data);
+	if (W_ParseBinaryColorData(bytes, len, &r, &g, &b, &a)) {
+		color = WMCreateRGBColor(scr, r, g, b, true);
+		if (color)
+			WMSetColorAlpha(color, a);
+		return color;
+	}
+	{
+		char *name = W_StringFromData(data);
+
+		if (name == NULL)
+			return NULL;
+		color = WMCreateNamedColor(scr, name, true);
+		wfree(name);
+		return color;
+	}
+}
+
 WMColor *WMRetainColor(WMColor * color)
 {
 	assert(color != NULL);

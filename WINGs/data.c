@@ -170,6 +170,22 @@ const void *WMDataBytes(WMData * aData)
 	return aData->bytes;
 }
 
+char *W_StringFromData(WMData *aData)
+{
+	const unsigned char *bytes;
+	char *copy;
+
+	if (aData == NULL)
+		return NULL;
+	bytes = aData->bytes;
+	if (bytes == NULL || aData->length == 0)
+		return NULL;
+	copy = wmalloc((size_t)aData->length + 1);
+	memcpy(copy, bytes, aData->length);
+	copy[aData->length] = '\0';
+	return copy;
+}
+
 void WMGetDataBytes(WMData * aData, void *buffer)
 {
 	wassertr(aData->length > 0);

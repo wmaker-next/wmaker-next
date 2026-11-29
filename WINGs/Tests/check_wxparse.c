@@ -176,8 +176,9 @@ static void test_color_rgb(void)
 	CHECK(WXParseNumericColor("rgb:1234/5678/9abc", &c));
 	CHECK(c.red == 0x1234 && c.green == 0x5678 && c.blue == 0x9abc);
 
-	/* the prefix is lowercase, Xlib rejects an uppercase rgb: */
-	CHECK(!WXParseNumericColor("RGB:1/2/3", &c));
+	/* color strings are case-insensitive, the prefix too */
+	CHECK(WXParseNumericColor("RGB:1/2/3", &c));
+	CHECK(c.red == 0x1111 && c.green == 0x2222 && c.blue == 0x3333);
 
 	/* malformed: missing component, empty component, a fifth digit,
 	 * an invalid digit, or a trailing character */

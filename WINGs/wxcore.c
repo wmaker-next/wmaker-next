@@ -509,7 +509,7 @@ bool wXAllocColor(xcb_connection_t *dpy, xcb_colormap_t cmap, WXColor *color)
  * 16 bits with the Xlib multiplication table. Returns false when the
  * spec is not one of these two forms or when the form is malformed —
  * the caller keeps Xlib's contract of NOT consulting the server for
- * malformed numeric specs. */
+ * malformed numeric specs. Color strings are case-insensitive. */
 bool WXParseNumericColor(const char *spec, WXColor *color)
 {
 	size_t len;
@@ -557,8 +557,8 @@ bool WXParseNumericColor(const char *spec, WXColor *color)
 		return true;
 	}
 
-	if (len > 4 && spec[0] == 'r' && spec[1] == 'g'
-	    && spec[2] == 'b' && spec[3] == ':') {
+	if (len > 4 && (spec[0] | 0x20) == 'r' && (spec[1] | 0x20) == 'g'
+	    && (spec[2] | 0x20) == 'b' && spec[3] == ':') {
 		/* rgb:RR/GG/BB with 1..4 digits per component */
 		static const uint16_t mult[5] = { 0, 0x1111, 0x101, 0x11, 0x1 };
 		int comp[3];

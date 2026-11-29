@@ -2831,7 +2831,6 @@ static void performDragOperation(WMView * self, WMArray * dropData, WMArray * op
 {
 	WMText *tPtr = (WMText *) self->self;
 	WMData *data;
-	char *colorName;
 	WMColor *color;
 
 	/* Parameter not used, but tell the compiler that it is ok */
@@ -2845,9 +2844,7 @@ static void performDragOperation(WMView * self, WMArray * dropData, WMArray * op
 		/* get application/X-color if any */
 		data = (WMData *) WMGetFromArray(dropData, 0);
 		if (data != NULL) {
-			colorName = (char *)WMDataBytes(data);
-			color = WMCreateNamedColor(W_VIEW_SCREEN(self), colorName, true);
-
+			color = W_ColorFromColorData(W_VIEW_SCREEN(self), data);
 			if (color) {
 				WMSetTextSelectionColor(tPtr, color);
 				WMReleaseColor(color);
