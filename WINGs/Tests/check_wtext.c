@@ -228,6 +228,57 @@ static void check_long_line(WMScreen *screen)
 	WMReleaseFont(font);
 }
 
+static void check_many_wrapped_lines(WMScreen *screen)
+{
+	const unsigned int chunks = 6000;
+	const char *needle = "target";
+	WMWindow *window;
+	WMText *text;
+	WMFont *font;
+	char *doc, *cursor;
+	unsigned int i, unit, total;
+	bool found;
+
+	window = WMCreateWindow(screen, "check-wtext-wrap");
+	text = WMCreateText(window);
+	WMResizeWidget(text, 200, 180);
+	font = WMCreateFont(screen, "monospace:pixelsize=12");
+	CHECK(font != NULL);
+	if (!font)
+		exit(1);
+	WMSetTextDefaultFont(text, font);
+	WMSetTextUsesMonoFont(text, true);
+	WMRealizeWidget(window);
+
+	unit = 4;
+	total = chunks * unit + strlen(needle) + chunks * unit;
+	doc = wmalloc(total + 1);
+	cursor = doc;
+	for (i = 0; i < chunks; i++) {
+		memcpy(cursor, "aaa ", unit);
+		cursor += unit;
+	}
+	memcpy(cursor, needle, strlen(needle));
+	cursor += strlen(needle);
+	for (i = 0; i < chunks; i++) {
+		memcpy(cursor, "bbb ", unit);
+		cursor += unit;
+	}
+	*cursor = '\0';
+
+	WMFreezeText(text);
+	WMAppendTextStream(text, doc);
+	WMThawText(text);
+
+	found = WMFindInTextStream(text, needle, false, true);
+	CHECK(found);
+
+	WMClearText(text);
+	wfree(doc);
+	WMDestroyWidget(window);
+	WMReleaseFont(font);
+}
+
 static void check_setter_self_assignment(WMScreen *screen)
 {
 	WMWindow *window;
@@ -287,6 +338,7 @@ int main(int argc, char **argv)
 	check_alignment(screen, WARight);
 	check_monofont(screen);
 	check_long_line(screen);
+	check_many_wrapped_lines(screen);
 	check_setter_self_assignment(screen);
 	WMShutdownScreen(screen);
 	WMShutdownFonts();

@@ -430,8 +430,10 @@ static void setLayoutText(PangoLayout *layout, const char *text, int length)
 {
 	const char *prev;
 
+	if (length < 0)
+		length = 0;
 	prev = pango_layout_get_text(layout);
-	if (prev == NULL || strncmp(text, prev, length) != 0 || prev[length] != '\0')
+	if (prev == NULL || (int) strlen(prev) != length || strncmp(text, prev, length) != 0)
 		pango_layout_set_text(layout, text, length);
 }
 

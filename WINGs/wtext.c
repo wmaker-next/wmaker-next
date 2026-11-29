@@ -89,11 +89,11 @@ typedef struct _TextBlock {
 	unsigned int object:1;	/* embedded object or pixmap */
 	unsigned int underlined:1;	/* underlined or not */
 	unsigned int selected:1;	/* selected or not */
-	unsigned int nsections:8;	/* over how many "lines" a TextBlock wraps */
 	int script:8;		/* script in points: negative for subscript */
 	unsigned int marginN:8;	/* which of the margins in the tPtr to use */
 	unsigned int nClicks:2;	/* single, double, triple clicks */
 	unsigned int RESERVED:7;
+	unsigned int nsections;	/* over how many "lines" a TextBlock wraps */
 } TextBlock;
 
 /* I'm lazy: visible.h vs. visible.size.height :-) */
@@ -906,7 +906,7 @@ static void blinkCursor(void *data)
 static void updateCursorPosition(Text * tPtr)
 {
 	TextBlock *tb = NULL;
-	int x, y, h, s;
+	int x, y, h, s, i;
 
 	if (tPtr->flags.needsLayOut)
 		layOutDocument(tPtr);
@@ -940,17 +940,29 @@ static void updateCursorPosition(Text * tPtr)
 		if (tPtr->tpos > tb->used)
 			tPtr->tpos = tb->used;
 
-		for (s = 0; s < tb->nsections - 1; s++) {
+		if (tb->nsections == 0) {
+			tPtr->tpos = 0;
+			y = 0;
+			h = 0;
+			x = 2;
+		} else {
+			s = (int) tb->nsections - 1;
+			for (i = 0; i < (int) tb->nsections - 1; i++) {
 
-			if (tPtr->tpos >= tb->sections[s].begin && tPtr->tpos <= tb->sections[s].end)
-				break;
+				if (tPtr->tpos >= tb->sections[i].begin && tPtr->tpos <= tb->sections[i].end) {
+					s = i;
+					break;
+				}
+			}
+			if (tPtr->tpos < tb->sections[s].begin)
+				tPtr->tpos = tb->sections[s].begin;
+
+			y = tb->sections[s]._y;
+			h = tb->sections[s].h;
+			x = tb->sections[s].x + WMWidthOfString((tPtr->flags.monoFont ? tPtr->dFont : tb->d.font),
+								&tb->text[tb->sections[s].begin],
+								(int) (tPtr->tpos - tb->sections[s].begin));
 		}
-
-		y = tb->sections[s]._y;
-		h = tb->sections[s].h;
-		x = tb->sections[s].x + WMWidthOfString((tPtr->flags.monoFont ? tPtr->dFont : tb->d.font),
-							&tb->text[tb->sections[s].begin],
-							tPtr->tpos - tb->sections[s].begin);
 	}
 
 	tPtr->cursor.y = y;
@@ -1419,10 +1431,13 @@ static int layOutLine(Text * tPtr, myLineItems * items, int nitems, int x, int y
 			tb->sections[tb->nsections - 1].end = items[i].end;
 			n = tb->nsections - 1;
 		} else {
-			if (tb->nsections < 255) {
-				tb->sections = wrealloc(tb->sections, (++tb->nsections) * sizeof(Section));
+			size_t newcount = (size_t) tb->nsections + 1;
+
+			if (newcount > (size_t)-1 / sizeof(Section)) {
 				n = tb->nsections - 1;
 			} else {
+				tb->sections = wrealloc(tb->sections, newcount * sizeof(Section));
+				tb->nsections++;
 				n = tb->nsections - 1;
 			}
 			tb->sections[n]._y = y + max_d;
