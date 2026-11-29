@@ -369,26 +369,33 @@ void W_DragDestinationStorePositionMsgInfo(WMDraggingInfo * info, WMView * tople
 
 /* ----- Messages ----- */
 
-/* send a DnD message to the source window */
-static void
+/* on failure the destination state is cleared and callers must not
+ * touch it afterwards */
+static bool
 sendDnDClientMessage(WMDraggingInfo * info, xcb_atom_t message,
 		     unsigned long data1, unsigned long data2, unsigned long data3, unsigned long data4)
 {
+	if (XDND_DEST_INFO(info) == NULL)
+		return false;
 	if (!W_SendDnDClientMessage(W_VIEW_SCREEN(XDND_AWARE_VIEW(info))->display,
 				    XDND_SOURCE_WIN(info),
 				    message, WMViewXID(XDND_AWARE_VIEW(info)), data1, data2, data3, data4)) {
 		/* drop failed */
 		W_DragDestinationInfoClear(info);
+		return false;
 	}
+	return true;
 }
 
 /* send a xdndStatus message to the source, with position and size
    of the destination if it has no subwidget (requesting a position message
    on every move otherwise) */
-static void sendStatusMessage(WMView * destView, WMDraggingInfo * info, xcb_atom_t action)
+static bool sendStatusMessage(WMView *destView, WMDraggingInfo *info, xcb_atom_t action)
 {
 	unsigned long data1;
 
+	if (XDND_DEST_INFO(info) == NULL)
+		return false;
 	data1 = (action == XCB_NONE) ? 0 : 1;
 
 	if (destView->childrenList == NULL) {
@@ -399,15 +406,16 @@ static void sendStatusMessage(WMView * destView, WMDraggingInfo * info, xcb_atom
 
 		wXTranslateCoordinates(scr->display, WMViewXID(destView), scr->rootWin, 0, 0, &destX, &destY, &foo);
 
-		sendDnDClientMessage(info,
-				     W_VIEW_SCREEN(destView)->xdndStatusAtom,
-				     data1,
-				     (destX << 16) | destY, (destSize.width << 16) | destSize.height, action);
+		return sendDnDClientMessage(info,
+					     W_VIEW_SCREEN(destView)->xdndStatusAtom,
+					     data1,
+					     (destX << 16) | destY,
+					     (destSize.width << 16) | destSize.height, action);
 	} else {
 		/* set bit 1 to request explicitly position message on every move */
 		data1 = data1 | 2;
 
-		sendDnDClientMessage(info, W_VIEW_SCREEN(destView)->xdndStatusAtom, data1, 0, 0, action);
+		return sendDnDClientMessage(info, W_VIEW_SCREEN(destView)->xdndStatusAtom, data1, 0, 0, action);
 	}
 }
 
@@ -477,16 +485,19 @@ static void concludeDrop(WMView * destView)
 /* send cancel message to the source */
 static void cancelDrop(WMView * destView, WMDraggingInfo * info)
 {
-	sendStatusMessage(destView, info, XCB_NONE);
+	bool sent = sendStatusMessage(destView, info, XCB_NONE);
+
 	concludeDrop(destView);
-	freeDestinationViewInfos(info);
+	if (sent)
+		freeDestinationViewInfos(info);
 }
 
 /* suspend drop, when dragged icon enter an unregistered view
    or a register view that doesn't accept the drop */
 static void suspendDropAuthorization(WMView * destView, WMDraggingInfo * info)
 {
-	sendStatusMessage(destView, info, XCB_NONE);
+	if (!sendStatusMessage(destView, info, XCB_NONE))
+		return;
 
 	/* Free datas that depend on destination behaviour */
 	if (XDND_DROP_DATAS(info) != NULL) {
