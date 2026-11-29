@@ -880,6 +880,33 @@ static void test_spawn(void)
 	wfree(out);
 }
 
+static void test_spawn_descendant(void)
+{
+	struct timespec t0, t1;
+	double elapsed;
+	char *out;
+	int st;
+
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	out = wspawnvp_capture((char *[]){ "/bin/sh", "-c", "sleep 2 & exit 0", NULL }, 64, &st);
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	elapsed = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
+	CHECK(out != NULL);
+	CHECK(st == 0);
+	CHECK(out && strcmp(out, "") == 0);
+	CHECK(elapsed < 1.5);
+	if (out)
+		wfree(out);
+
+	out = wspawnvp_capture((char *[]){ "/bin/sh", "-c",
+				       "(sleep 0.1; printf late-data) & exit 0", NULL }, 64, &st);
+	CHECK(out != NULL);
+	CHECK(st == 0);
+	CHECK(out && strcmp(out, "late-data") == 0);
+	if (out)
+		wfree(out);
+}
+
 static int child_eq(const char *got, const char *want)
 {
 	if (got && strcmp(got, want) == 0)
@@ -1037,6 +1064,7 @@ int main(void)
 	test_data_nocopy();
 	test_proplist_umask();
 	test_spawn();
+	test_spawn_descendant();
 
 	return check_report("check_wutil");
 }

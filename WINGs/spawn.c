@@ -31,6 +31,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <time.h>
+#include <poll.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 
@@ -55,6 +56,15 @@ static void sleep_msec(long msec)
 	req.tv_nsec = (msec % 1000) * 1000000L;
 	while (nanosleep(&req, &rem) < 0 && errno == EINTR)
 		req = rem;
+}
+
+static long monotonic_msec(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
+		return 0;
+	return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
 static void terminate_after_capture_cap(pid_t pid, int *status)
@@ -130,11 +140,16 @@ int wspawnvp_wait(char *const argv[])
 	return -1;
 }
 
+#define POST_EXIT_DRAIN_MS 250
+#define CAPTURE_POLL_MS 20
+
 /*
  * Run argv with stdout connected to a pipe, read up to maxlen bytes into
  * a wmalloc'd NUL-terminated buffer, wait for the child, and return the
  * buffer (or NULL on fork/pipe failure). maxlen is a hard cap: when the
  * buffer fills, the child is terminated and *exit_status is set to -1.
+ * After the direct child exits, at most 250 ms of descendant output is
+ * drained.
  */
 char *wspawnvp_capture(char *const argv[], size_t maxlen, int *exit_status)
 {
@@ -145,6 +160,9 @@ char *wspawnvp_capture(char *const argv[], size_t maxlen, int *exit_status)
 	ssize_t r;
 	int status = -1;
 	int capped = 0;
+	int child_done = 0;
+	int eof = 0;
+	long exit_at = 0;
 
 	if (exit_status)
 		*exit_status = -1;
@@ -178,15 +196,52 @@ char *wspawnvp_capture(char *const argv[], size_t maxlen, int *exit_status)
 
 	close(fds[1]);
 	buf = wmalloc(maxlen + 1);
-	while (got < maxlen) {
+	while (got < maxlen && !eof) {
+		struct pollfd pfd;
+		pid_t wr;
+		int pret;
+		long now;
+
+		if (!child_done) {
+			wr = waitpid_nointr(pid, &status, WNOHANG);
+			if (wr == pid) {
+				child_done = 1;
+				exit_at = monotonic_msec();
+			} else if (wr < 0) {
+				child_done = 1;
+				status = -1;
+				exit_at = monotonic_msec();
+			}
+		}
+		now = monotonic_msec();
+		if (child_done && now - exit_at >= POST_EXIT_DRAIN_MS)
+			break;
+
+		pfd.fd = fds[0];
+		pfd.events = POLLIN;
+		pfd.revents = 0;
+		pret = poll(&pfd, 1, CAPTURE_POLL_MS);
+		if (pret < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		if (pret == 0)
+			continue;
+		if (pfd.revents & POLLERR)
+			break;
+		if (!(pfd.revents & (POLLIN | POLLHUP)))
+			continue;
 		r = read(fds[0], buf + got, maxlen - got);
 		if (r < 0) {
 			if (errno == EINTR)
 				continue;
 			break;
 		}
-		if (r == 0)
+		if (r == 0) {
+			eof = 1;
 			break;
+		}
 		got += (size_t)r;
 	}
 	buf[got] = '\0';
@@ -200,7 +255,7 @@ char *wspawnvp_capture(char *const argv[], size_t maxlen, int *exit_status)
 		return buf;
 	}
 
-	if (waitpid_nointr(pid, &status, 0) < 0)
+	if (!child_done && waitpid_nointr(pid, &status, 0) < 0)
 		status = -1;
 	if (exit_status)
 		*exit_status = (status >= 0 && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
