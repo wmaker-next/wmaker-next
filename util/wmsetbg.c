@@ -691,7 +691,7 @@ static BackgroundTexture *parseTexture(RContext * rc, char *text)
 			wXFreeColors(xc, rc->cmap, &color.pixel, 1, 0);
 		}
 		/* for images with a transparent color */
-		if (image && image->data[3])
+		if (image && image->format == RRGBAFormat)
 			RCombineImageWithColor(image, &rcolor);
 
 		switch (toupper(type[0])) {
@@ -947,7 +947,7 @@ static void renderOutputHead(RContext *rc, BackgroundTexture *texture,
 	if (!image)
 		return;
 
-	if (image->data[3])
+	if (image->format == RRGBAFormat)
 		RCombineImageWithColor(image, &rcolor);
 
 	old_smooth = smooth;

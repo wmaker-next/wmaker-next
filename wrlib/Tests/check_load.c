@@ -255,6 +255,32 @@ static void test_stb_formats(void)
 		RReleaseImage(img);
 	RReleaseCache();
 	expect_image("BMP", load_noctx(p), 2, 1, 10, 20, 30);
+	img = load_noctx(p);
+	CHECK(img != NULL);
+	if (img) {
+		CHECK(RStackBlurImage(img, 1) == 1);
+		RReleaseImage(img);
+	}
+	RReleaseCache();
+
+	/* 2x2 BMP: the blur reads four bytes at the last RGB pixel,
+	 * which needs the RImage trailing padding */
+	static const unsigned char bmp2[] = {
+		'B', 'M', 70, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
+		40, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 24, 0,
+		0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0, 0, 0, 0,
+		30, 20, 10, 60, 50, 40, 0, 0,
+		70, 80, 90, 100, 110, 120, 0, 0
+	};
+	p = write_sample("b2.bmp", bmp2, sizeof(bmp2));
+	img = load_noctx(p);
+	CHECK(img != NULL);
+	if (img) {
+		CHECK(RStackBlurImage(img, 1) == 1);
+		RReleaseImage(img);
+	}
+	RReleaseCache();
 
 	/* 2x1 24-bit TGA, type 2 uncompressed, top-left origin */
 	static const unsigned char tga[] = {

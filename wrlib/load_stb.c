@@ -35,6 +35,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "wraster.h"
@@ -101,11 +102,12 @@ static uint64_t stbiWorkingBytes(int components)
 
 /* Wrap an stbi_load result as an RImage. Greyscale is widened to RGB so
  * callers see only the two formats RImage knows. The pixel buffer is
- * adopted directly when stb already returned 3 or 4 channels, otherwise
- * the data is copied into a fresh RImage. Takes ownership of data in
- * every case (freed on failure, adopted on success), so callers never
- * release it themselves. stbi_image_free() is plain free(), matching
- * the free(image->data) in RReleaseImage. */
+ * adopted directly when stb already returned 3 or 4 channels, grown by
+ * the four trailing bytes RImage guarantees, otherwise the data is
+ * copied into a fresh RImage. Takes ownership of data in every case
+ * (freed on failure, adopted on success), so callers never release it
+ * themselves. stbi_image_free() is plain free(), matching the
+ * free(image->data) in RReleaseImage. */
 static RImage *image_from_stbi(unsigned char *data, int w, int h, int n)
 {
 	RImage *img;
@@ -122,9 +124,24 @@ static RImage *image_from_stbi(unsigned char *data, int w, int h, int n)
 		return NULL;
 	}
 	if (n == 3 || n == 4) {
+		size_t rowbytes = (size_t)w * (size_t)h * (size_t)n;
+		uint64_t padded = (uint64_t)rowbytes + 4U;
+		unsigned char *padded_data;
+
+		if (padded > SIZE_MAX) {
+			stbi_image_free(data);
+			RErrorCode = RERR_NOMEMORY;
+			return NULL;
+		}
+		padded_data = realloc(data, (size_t)padded);
+		if (!padded_data) {
+			stbi_image_free(data);
+			RErrorCode = RERR_NOMEMORY;
+			return NULL;
+		}
 		img = calloc(1, sizeof(*img));
 		if (!img) {
-			stbi_image_free(data);
+			free(padded_data);
 			RErrorCode = RERR_NOMEMORY;
 			return NULL;
 		}
@@ -132,7 +149,7 @@ static RImage *image_from_stbi(unsigned char *data, int w, int h, int n)
 		img->height = h;
 		img->format = (n == 4) ? RRGBAFormat : RRGBFormat;
 		img->refCount = 1;
-		img->data = data;
+		img->data = padded_data;
 		return img;
 	}
 
