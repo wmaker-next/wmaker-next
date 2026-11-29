@@ -96,10 +96,10 @@ RImage *RLoadJXL(const char *file)
 			/* Check if image has alpha channel */
 			has_alpha = (info.alpha_bits > 0);
 
-			/* the RImage and the decoder output buffer are alive
-			 * together */
-			if (!RImageLoadWorkingSetWithinLimits(width, height,
-							 has_alpha ? 8U : 6U)) {
+			/* raw input, decoder output and RImage are alive together */
+			if (!RImageLoadWorkingSetWithinLimitsRetained(width, height,
+								   has_alpha ? 8U : 6U,
+								   (uint64_t)size)) {
 				RErrorCode = RERR_BADIMAGEFILE;
 				goto error;
 			}

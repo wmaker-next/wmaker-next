@@ -96,6 +96,15 @@ RImage *RLoadWEBP(const char *file_name)
 		return NULL;
 	}
 
+	/* raw input and RImage are alive together */
+	if (!RImageLoadWorkingSetWithinLimitsRetained(features.width, features.height,
+						       features.has_alpha ? 8U : 6U,
+						       (uint64_t)raw_data_size)) {
+		RErrorCode = RERR_BADIMAGEFILE;
+		free(raw_data);
+		return NULL;
+	}
+
 	if (features.has_alpha) {
 		image = RCreateImage(features.width, features.height, 1);
 		if (!image) {

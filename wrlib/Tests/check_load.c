@@ -249,7 +249,9 @@ static void test_stb_formats(void)
 	p = write_sample("a.bmp", bmp, sizeof(bmp));
 	RReleaseCache();
 	CHECK(load_noctx_limited(p, 32) == NULL);
-	img = load_noctx_limited(p, sizeof(bmp));
+	/* the raw input stays alive during decode, the limit must cover it */
+	CHECK(load_noctx_limited(p, sizeof(bmp) + 31) == NULL);
+	img = load_noctx_limited(p, sizeof(bmp) + 32);
 	CHECK(img != NULL);
 	if (img)
 		RReleaseImage(img);
@@ -861,6 +863,22 @@ static void test_xpm_extended(void)
 	CHECK(xpmdata_noctx((char **)huge_dims) == NULL);
 }
 
+/* RImageLoadLimit accounting for loaders that slurp the input */
+static void test_load_budget(void)
+{
+	uint64_t saved = RImageLoadLimit;
+
+	RImageLoadLimit = 100;
+	CHECK(RImageLoadWorkingSetWithinLimitsRetained(2, 1, 16, 68) == 1);
+	CHECK(RImageLoadWorkingSetWithinLimitsRetained(2, 1, 16, 69) == 0);
+	CHECK(RImageLoadWorkingSetWithinLimitsRetained(2, 1, 16, 99) == 0);
+	CHECK(RImageLoadWorkingSetWithinLimitsRetained(2, 1, 16, 100) == 0);
+	CHECK(RImageLoadWorkingSetWithinLimitsRetained(1, 1, 8, 92) == 1);
+	CHECK(RImageLoadWorkingSetWithinLimitsRetained(1, 1, 8, 93) == 0);
+	CHECK(RImageLoadWorkingSetWithinLimitsRetained(0, 1, 16, 0) == 0);
+	RImageLoadLimit = saved;
+}
+
 static void test_svg(void)
 {
 	RImage *img;
@@ -902,6 +920,17 @@ static void test_svg(void)
 		CHECK(img->data[0] == 0x40 && img->data[3] == 0xff);
 		RReleaseImage(img);
 	}
+
+	/* the raw input stays alive during decode, the limit must cover it */
+	path = write_sample("lim.svg", golden, sizeof(golden) - 1);
+	RReleaseCache();
+	CHECK(load_noctx_limited(path, (size_t)sizeof(golden) - 1 + 31) == NULL);
+	RReleaseCache();
+	img = load_noctx_limited(path, (size_t)sizeof(golden) - 1 + 32);
+	CHECK(img != NULL);
+	if (img)
+		RReleaseImage(img);
+	RReleaseCache();
 
 	/* absurd viewBox is clamped, not honoured, and the loader must
 	 * not attempt a 1e9x1e9 surface allocation */
@@ -1174,6 +1203,7 @@ int main(void)
 	test_pnm_golden();
 	test_pnm_reject();
 	test_working_set_limits();
+	test_load_budget();
 	test_limited_load();
 	test_stb_formats();
 	test_xpm_transparent();

@@ -186,7 +186,8 @@ RImage *RLoadStb(const char *file)
 		if (!raw)
 			return NULL;
 		if (!stbi_info_from_memory(raw, (int)len, &w, &h, &n) ||
-		    !RImageLoadWorkingSetWithinLimits((uint64_t)w, (uint64_t)h, 16U)) {
+		    !RImageLoadWorkingSetWithinLimitsRetained((uint64_t)w, (uint64_t)h, 16U,
+							     (uint64_t)len)) {
 			free(raw);
 			RErrorCode = RERR_BADIMAGEFILE;
 			return NULL;
@@ -225,7 +226,6 @@ RImage *RLoadStbGIF(const char *file, int index)
 	unsigned char *raw, *one = NULL;
 	unsigned char *prev[2] = { NULL, NULL };
 	size_t flen, stride = 0;
-	uint64_t pixels;
 	int w = 0, h = 0;
 	int iw, ih, in;
 	int frame = 0, newest = 0, comp = 0;
@@ -253,11 +253,9 @@ RImage *RLoadStbGIF(const char *file, int index)
 		RErrorCode = RERR_BADIMAGEFILE;
 		return NULL;
 	}
-	pixels = (uint64_t)iw * (uint64_t)ih;
-	if (!RImageLoadWorkingSetWithinLimits((uint64_t)iw, (uint64_t)ih,
-					  STBI_GIF_STREAM_BYTES_PER_PIXEL) ||
-	    (uint64_t)flen > RImageLoadLimit -
-			     pixels * STBI_GIF_STREAM_BYTES_PER_PIXEL) {
+	if (!RImageLoadWorkingSetWithinLimitsRetained((uint64_t)iw, (uint64_t)ih,
+						      STBI_GIF_STREAM_BYTES_PER_PIXEL,
+						      (uint64_t)flen)) {
 		free(raw);
 		RErrorCode = RERR_BADIMAGEFILE;
 		return NULL;
@@ -294,11 +292,9 @@ RImage *RLoadStbGIF(const char *file, int index)
 		if (frame == 0) {
 			w = g.w;
 			h = g.h;
-			pixels = (uint64_t)w * (uint64_t)h;
-			if (!RImageLoadWorkingSetWithinLimits((uint64_t)w, (uint64_t)h,
-							  STBI_GIF_STREAM_BYTES_PER_PIXEL) ||
-			    (uint64_t)flen > RImageLoadLimit -
-					     pixels * STBI_GIF_STREAM_BYTES_PER_PIXEL) {
+			if (!RImageLoadWorkingSetWithinLimitsRetained((uint64_t)w, (uint64_t)h,
+								  STBI_GIF_STREAM_BYTES_PER_PIXEL,
+								  (uint64_t)flen)) {
 				rc = RERR_BADIMAGEFILE;
 				goto done;
 			}

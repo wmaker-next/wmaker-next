@@ -134,7 +134,9 @@ RImage *RLoadSVGFromData(const char *data, size_t size, unsigned int width, unsi
 		target_w = target_h = RLOAD_SVG_DEFAULT_SIZE;
 	}
 
-	if (!RImageLoadWorkingSetWithinLimits(target_w, target_h, 8U)) {
+	/* raw input, rsvg handle state and surface are alive together */
+	if (!RImageLoadWorkingSetWithinLimitsRetained((uint64_t)target_w, (uint64_t)target_h,
+						       8U, (uint64_t)size)) {
 		RErrorCode = RERR_BADIMAGEFILE;
 		g_object_unref(handle);
 		return NULL;

@@ -110,9 +110,10 @@ RImage *RLoadHEIF(const char *file, int index)
 	has_alpha = heif_image_handle_has_alpha_channel(handle);
 	bytes_per_pixel = has_alpha ? 4 : 3;
 
-	/* the libheif plane and the RImage are alive together */
-	if (!RImageLoadWorkingSetWithinLimits(width, height,
-					 (uint64_t)bytes_per_pixel * 2U)) {
+	/* raw input, libheif plane and RImage are alive together */
+	if (!RImageLoadWorkingSetWithinLimitsRetained((uint64_t)width, (uint64_t)height,
+						       (uint64_t)bytes_per_pixel * 2U,
+						       (uint64_t)size)) {
 		RErrorCode = RERR_BADIMAGEFILE;
 		goto error;
 	}

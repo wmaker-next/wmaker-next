@@ -65,10 +65,25 @@ static inline int RImageLoadDimensionsWithinLimits(uint64_t width, uint64_t heig
 }
 
 static inline int RImageLoadWorkingSetWithinLimits(uint64_t width, uint64_t height,
-						   uint64_t bytes_per_pixel)
+					   uint64_t bytes_per_pixel)
 {
 	return RImageWorkingSetWithinLimits(width, height, bytes_per_pixel) &&
 	       width * height <= RImageLoadLimit / bytes_per_pixel;
+}
+
+/* the raw input stays alive while the decoder allocates its output */
+static inline int RImageLoadWorkingSetWithinLimitsRetained(uint64_t width,
+						       uint64_t height,
+						       uint64_t bytes_per_pixel,
+						       uint64_t retained_bytes)
+{
+	uint64_t remaining;
+
+	if (bytes_per_pixel == 0 || retained_bytes >= RImageLoadLimit)
+		return 0;
+	remaining = RImageLoadLimit - retained_bytes;
+	return RImageWorkingSetWithinLimits(width, height, bytes_per_pixel) &&
+	       width * height <= remaining / bytes_per_pixel;
 }
 
 typedef enum {
