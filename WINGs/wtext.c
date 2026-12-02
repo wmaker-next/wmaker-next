@@ -2385,15 +2385,27 @@ static void pasteText(WMView * view, xcb_atom_t selection, xcb_atom_t target, xc
 	tPtr->flags.waitingForSelection = 0;
 
 	if (data) {
-		text = (char *)WMDataBytes(data);
+		unsigned int len = WMGetDataLength(data);
 
-		if (tPtr->parser) {
-			(tPtr->parser) (tPtr, (void *)text);
-			layOutDocument(tPtr);
-		} else
-			insertTextInteractively(tPtr, text, strlen(text));
-		updateCursorPosition(tPtr);
-		paintText(tPtr);
+		/* only a format-8 string is text. the payload is not
+		 * guaranteed NUL-terminated, so the parser and strlen()
+		 * paths need a bounded, terminated copy */
+		if (WMGetDataFormat(data) == 8 && len > 0) {
+			text = wmalloc(len + 1);
+
+			memcpy(text, WMDataBytes(data), len);
+			text[len] = '\0';
+
+			if (tPtr->parser) {
+				(tPtr->parser) (tPtr, (void *)text);
+				layOutDocument(tPtr);
+			} else
+				insertTextInteractively(tPtr, text, (int) len);
+			updateCursorPosition(tPtr);
+			paintText(tPtr);
+
+			wfree(text);
+		}
 
 	} else {
 		int n;
