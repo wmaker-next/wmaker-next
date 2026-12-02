@@ -203,8 +203,13 @@ static void handleRequestEvent(xcb_generic_event_t * event)
 
 		switch ((event->response_type & 0x7f)) {
 		case XCB_SELECTION_CLEAR:
+			/* match the selection atom too: a view may own both
+			 * PRIMARY and CLIPBOARD, and losing one must not
+			 * release the other */
 			if (W_VIEW_DRAWABLE(handler->view)
-			    != ((xcb_selection_clear_event_t *)event)->owner) {
+			    != ((xcb_selection_clear_event_t *)event)->owner
+			    || handler->selection
+			    != ((xcb_selection_clear_event_t *)event)->selection) {
 				break;
 			}
 
