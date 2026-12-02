@@ -140,47 +140,60 @@ void wtokensplit(char *command, char ***argv, int *argc)
 
 char *wtokenjoin(char **list, int count)
 {
-	int i, j;
-	char *flat_string, *wspace;
+	int i;
+	char *flat_string, *p;
+	size_t len;
+	const char *special = " \t\"'\\";
 
-	j = 0;
+	len = 1;
 	for (i = 0; i < count; i++) {
-		if (list[i] != NULL && list[i][0] != 0) {
-			j += strlen(list[i]);
-			if (strpbrk(list[i], " \t"))
-				j += 2;
+		const char *s;
+		size_t n;
+
+		if (list[i] == NULL || list[i][0] == 0)
+			continue;
+		if (i > 0)
+			len++;
+		s = list[i];
+		if (strpbrk(s, special)) {
+			len += 2;
+			for (n = 0; s[n]; n++)
+				len += (s[n] == '\\' || s[n] == '"') ? 2 : 1;
+		} else {
+			len += strlen(s);
 		}
 	}
 
-	flat_string = wmalloc(j + count + 1);
+	flat_string = wmalloc(len);
+	p = flat_string;
 
 	for (i = 0; i < count; i++) {
-		if (list[i] != NULL && list[i][0] != 0) {
-			if (i > 0 &&
-			    wstrlcat(flat_string, " ", j + count + 1) >= j + count + 1)
-					goto error;
+		const char *s;
 
-			wspace = strpbrk(list[i], " \t");
+		if (list[i] == NULL || list[i][0] == 0)
+			continue;
+		if (i > 0)
+			*p++ = ' ';
+		s = list[i];
+		if (strpbrk(s, special)) {
+			*p++ = '"';
+			for (; *s; s++) {
+				/* escape per wtokennext's double-quote rules */
+				if (*s == '\\' || *s == '"')
+					*p++ = '\\';
+				*p++ = *s;
+			}
+			*p++ = '"';
+		} else {
+			size_t n = strlen(s);
 
-			if (wspace &&
-			    wstrlcat(flat_string, "\"", j + count + 1) >= j + count + 1)
-					goto error;
-
-			if (wstrlcat(flat_string, list[i], j + count + 1) >= j + count + 1)
-				goto error;
-
-			if (wspace &&
-			    wstrlcat(flat_string, "\"", j + count + 1) >= j + count + 1)
-					goto error;
+			memcpy(p, s, n);
+			p += n;
 		}
 	}
+	*p = 0;
 
 	return flat_string;
-
-error:
-	wfree(flat_string);
-
-	return NULL;
 }
 
 void wtokenfree(char **tokens, int count)

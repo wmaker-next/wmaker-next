@@ -317,6 +317,32 @@ static void test_wtoken(void)
 	CHECK(joined && strcmp(joined, "one \"two words\" \"sq arg\" \"a b\"") == 0);
 	wfree(joined);
 
+	/* embedded quotes and backslashes must survive a round-trip */
+	{
+		static const char *const args[] = { "plain", "a b", "a\\b",
+						    "a\"b", "a'b", "back\\", "\"" };
+		char **rt = NULL;
+		char *joined2;
+		int rargc = 0, k;
+		bool same = true;
+
+		joined = wtokenjoin((char **) args, 7);
+		CHECK(joined != NULL);
+		wtokensplit(joined, &rt, &rargc);
+		CHECK(rargc == 7);
+		for (k = 0; k < rargc && k < 7; k++) {
+			if (strcmp(rt[k], args[k]) != 0)
+				same = false;
+		}
+		CHECK(same && rargc == 7);
+
+		joined2 = wtokenjoin(rt, rargc);
+		CHECK(joined2 && strcmp(joined2, joined) == 0);
+		wfree(joined2);
+		wtokenfree(rt, rargc);
+		wfree(joined);
+	}
+
 	wtokenfree(argv, argc);
 }
 
