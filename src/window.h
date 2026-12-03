@@ -331,6 +331,20 @@ typedef struct WWindow {
 		int resize_edge;		/* which edge for resize (0-7) */
 	} moveresize;
 
+	/* compositor opacity state: the client property is never modified,
+	 * wmaker mirrors it onto the frame for the compositor to consume.
+	 * opacity_override_pct is the per-window user policy from the
+	 * OpacityUp/Down/Reset actions, 0 when absent */
+	struct {
+		uint32_t client;		/* last _NET_WM_WINDOW_OPACITY from the client */
+		unsigned int client_seen:1;
+		uint32_t frame;		/* value last written to the frame */
+		unsigned int frame_valid:1;
+		unsigned int override_valid:1;
+		int override_pct;		/* 5..100 when override_valid */
+		xcb_timestamp_t last_step;	/* wrap-unsafe-safe 50ms throttle stamp */
+	} opacity;
+
 	/* protocols */
 	WProtocols protocols;			/* accepted WM_PROTOCOLS */
 
@@ -549,10 +563,11 @@ WMColor *wFrameInnerFocusedBorderColor(const WWindow *wwin);
 # endif
 #endif
 
-/* _WINDOWMAKER_STATE quad count, shared by save and prefetch.
+/* _WINDOWMAKER_STATE slot count, shared by save and prefetch.
  * Slots 16-23 carry the per-window menu state (stacking level and the
- * decoration and skip tri-states) so it survives a warm restart. */
-#define WSAVED_STATE_SLOTS 24
+ * decoration and skip tri-states) so it survives a warm restart.
+ * Slot 24 carries the per-window opacity override. */
+#define WSAVED_STATE_SLOTS 25
 
 /*
  * Changes to this must update wWindowSaveState/getSavedState
@@ -587,6 +602,7 @@ typedef struct WSavedState {
     int skip_window_list_set;
     int skip_switchpanel;
     int skip_switchpanel_set;
+	int opacity;		       /* 0 unset, 5..100 percent */
     int x;			       /* original geometry of the */
     int y;			       /* window if it's maximized */
     unsigned int w;

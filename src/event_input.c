@@ -39,6 +39,7 @@
 #include "cycling.h"
 #include "tabgroup.h"
 #include "keybind.h"
+#include "compositor.h"
 #include "application.h"
 #include "stacking.h"
 #include "defaults.h"
@@ -626,6 +627,13 @@ static void handleButtonPress(xcb_generic_event_t *ev)
 	WObjDescriptor *desc;
 	WScreen *scr;
 
+#ifdef WDEBUG_MOVE
+	fprintf(stderr,
+		"handleButtonPress: root_x=%d root_y=%d event=0x%x button=%d state=0x%x\n",
+		e->root_x, e->root_y, (unsigned int)e->event, e->detail,
+		e->state);
+#endif
+
 	scr = wScreenForRootWindow(e->root);
 	if (!scr)
 		return;
@@ -677,6 +685,29 @@ static void handleButtonPress(xcb_generic_event_t *ev)
 			wXAllowEvents(wdisp->conn, XCB_ALLOW_ASYNC_POINTER, XCB_CURRENT_TIME);
 			return;
 		}
+	}
+
+	/* Mod+Shift+wheel is the compositor opacity gesture (Button4/5,
+	 * plus Button6/7 when HorizScrollOpacity is set). Intercepting
+	 * here before any handle_mousedown() keeps titlebars, tab groups,
+	 * borders and clients from also resizing, shading or cycling tabs,
+	 * and consumes the gesture even when there is no managed client
+	 * to adjust. Button6/7 are only consumed while the gesture is
+	 * enabled, otherwise they reach the client as an
+	 * ordinary horizontal scroll */
+	if ((e->state & MOD_MASK) && (e->state & XCB_MOD_MASK_SHIFT)
+	    && (e->detail == XCB_BUTTON_INDEX_4 || e->detail == XCB_BUTTON_INDEX_5
+		|| (wCompositorGetHorizScrollOpacity()
+		    && (e->detail == Button6 || e->detail == Button7)))) {
+		WWindow *tw;
+		int dir;
+
+		wXAllowEvents(wdisp->conn, XCB_ALLOW_ASYNC_POINTER, XCB_CURRENT_TIME);
+		dir = (e->detail == XCB_BUTTON_INDEX_4 || e->detail == Button7) ? 1 : -1;
+		tw = wWindowFor(((xcb_button_press_event_t *)ev)->event);
+		if (tw)
+			wCompositorOpacity(tw, dir, e->time);
+		return;
 	}
 
 	if (desc->parent_type == WCLASS_WINDOW) {

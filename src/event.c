@@ -621,7 +621,8 @@ static void handle_inotify_events(void)
 		if (pevent->len > 0) {
 			char *fname = pevent->name;
 			const char *allowed[] = { "WMRootMenu", "WMWindowAttributes",
-						  "WindowMaker", "WMState", "WMGLOBAL", NULL };
+						  "WindowMaker", "WMState", "WMGLOBAL",
+						  "WCompositor", NULL };
 			int k, matched = 0;
 
 			for (k = 0; allowed[k]; k++) {

@@ -63,5 +63,6 @@ char *GetCommandForWindow(xcb_window_t win);
 WMPoint wGetCenter(WScreen *scr, int width, int height);
 int WMStrEqual(const char *x, const char *y);
 int WMPLGetBool(WMPropList *value);
+void wPublishWindowType(xcb_window_t window, const char *type_name);
 xcb_visualtype_t *wVisualForId(WScreen *scr, xcb_visualid_t vid);
 #endif

@@ -53,6 +53,7 @@
 #include "appicon.h"
 #include "dock.h"
 #include "wmspec.h"
+#include "compositor.h"
 #include "icon.h"
 #include "stacking.h"
 #include "tabgroup.h"
@@ -772,12 +773,17 @@ static void updateWindowOpacityCk(WWindow *wwin, WXCookie ck)
 		return;
 	}
 
-	/* We don't care about this ourselves, but other programs need us to copy
-	 * this to the frame window. */
-	if (WXRcvCardinal(wdisp->conn, ck, &opacity))
-		WXSetCardinal(wdisp->conn, wwin->frame->core->window, net_wm_window_opacity, opacity);
-	else
-		WXDeleteProperty(wdisp->conn, wwin->frame->core->window, net_wm_window_opacity);
+	/* Cache the raw client value, the frame receives the effective
+	 * base (user override if any, otherwise this value) through
+	 * wCompositorReapplyOpacity(), the client property itself is
+	 * never modified. */
+	if (WXRcvCardinal(wdisp->conn, ck, &opacity)) {
+		wwin->opacity.client = opacity;
+		wwin->opacity.client_seen = 1;
+	} else {
+		wwin->opacity.client_seen = 0;
+	}
+	wCompositorReapplyOpacity(wwin);
 }
 
 static void updateWindowOpacity(WWindow *wwin)

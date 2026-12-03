@@ -39,6 +39,7 @@
 #include "cycling.h"
 #include "tabgroup.h"
 #include "keybind.h"
+#include "compositor.h"
 #include "application.h"
 #include "stacking.h"
 #include "defaults.h"
@@ -1006,6 +1007,15 @@ void wKeybindDispatch(int command, WScreen *scr, WWindow *wwin, xcb_generic_even
 		wVdeskPin(scr, wwin);
 		break;
 #endif
+	case WKBD_OPACITY_UP:
+		wCompositorOpacity(wwin, 1, ts);
+		break;
+	case WKBD_OPACITY_DOWN:
+		wCompositorOpacity(wwin, -1, ts);
+		break;
+	case WKBD_OPACITY_RESET:
+		wCompositorOpacity(wwin, 0, ts);
+		break;
 	default:
 		wwarning("keybind: unhandled command %d", command);
 		break;

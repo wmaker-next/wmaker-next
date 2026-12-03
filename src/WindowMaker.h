@@ -344,6 +344,7 @@ typedef struct WDisplay {
 
 		struct {
 			bool supported;
+			int event_base;	/* first_event for XCB_XFIXES_* (SELECTION_NOTIFY = 0), -1 when unsupported */
 		} xfixes;
 
 #ifdef USE_XCB_XINPUT

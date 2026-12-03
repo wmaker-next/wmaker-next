@@ -54,6 +54,14 @@ void WSetOSDViewTransparent(WOSDView *view, bool transparent);
  * depth-32 visual, otherwise the frame darkens toward black. */
 void WSetOSDViewAlpha(WOSDView *view, double alpha);
 
+/* Recreate the backing unmanaged view with the current compositor
+ * state. A no-op while the desired ARGB state matches the current
+ * one. Preserves text, font, colors, alpha, transparency, fixed-size
+ * layout and mapped state. Exposed shapes are reapplied on repaint.
+ * Called when _NET_WM_CM_Sn ownership changes after screen init so
+ * OSD windows appear or disappear correctly without a WM restart. */
+void WRebuildOSDView(WOSDView *view);
+
 /* Move 'view' onto the head under the pointer at one of the WD_*
  * anchor positions from config_values.h, 'pad' pixels from the
  * anchored edge(s). WD_NONE is treated as WD_CENTER, callers gate

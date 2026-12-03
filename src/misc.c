@@ -1127,6 +1127,24 @@ static char *getCommandForWindow(xcb_window_t win, int elements)
 	return command;
 }
 
+/* Publish a _NET_WM_WINDOW_TYPE on one of wmaker's own top-level
+ * chrome windows so an external compositor can classify it (dock,
+ * popup menu, notification). These are all direct children of the
+ * root window that wmaker creates, the atom is interned once per
+ * connection */
+void wPublishWindowType(xcb_window_t window, const char *type_name)
+{
+	static xcb_atom_t net_wm_window_type;
+	xcb_atom_t value;
+
+	if (net_wm_window_type == XCB_ATOM_NONE)
+		net_wm_window_type = WXInternAtom(wdisp->conn, "_NET_WM_WINDOW_TYPE");
+	value = WXInternAtom(wdisp->conn, type_name);
+	if (net_wm_window_type == XCB_ATOM_NONE || value == XCB_ATOM_NONE)
+		return;
+	WXSetAtom(wdisp->conn, window, net_wm_window_type, value);
+}
+
 /* Free result when done */
 char *GetCommandForWindow(xcb_window_t win)
 {

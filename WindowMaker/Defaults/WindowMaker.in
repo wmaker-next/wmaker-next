@@ -293,6 +293,9 @@
 	ShrinkToEdgeRightKey = None;
 	ShrinkToEdgeUpKey = None;
 	ShrinkToEdgeDownKey = None;
+	OpacityUpKey = None;
+	OpacityDownKey = None;
+	OpacityResetKey = None;
 	LayoutCycleKey = None;
 	LayoutCycleBackKey = None;
 	LayoutAxisKey = None;

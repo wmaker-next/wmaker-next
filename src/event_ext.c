@@ -37,6 +37,7 @@
 #ifdef USE_XCB_SCREENSAVER
 # include <xcb/screensaver.h>
 #endif
+#include <xcb/xfixes.h>
 #include <xcb/xkb.h>
 
 #include "WindowMaker.h"
@@ -47,6 +48,7 @@
 #include "event.h"
 #include "wxkb.h"
 #include "accent_picker.h"
+#include "compositor.h"
 #ifdef USE_RANDR
 # include "randr.h"
 #endif
@@ -225,6 +227,11 @@ static void handleSyncAlarm(xcb_generic_event_t *ev)
 }
 #endif
 
+static void handleCompositorSelectionNotify(xcb_generic_event_t *ev)
+{
+	wCompositorSelectionNotify(ev);
+}
+
 void wEventExtRegister(void)
 {
 #ifdef USE_XSHAPE
@@ -251,6 +258,10 @@ void wEventExtRegister(void)
 				      + XCB_SCREENSAVER_NOTIFY,
 				      handleScreenSaverNotify);
 #endif
+	if (wdisp->xext.xfixes.supported && wdisp->xext.xfixes.event_base >= 0)
+		wEventRegisterHandler(wdisp->xext.xfixes.event_base + XCB_XFIXES_SELECTION_NOTIFY,
+				      handleCompositorSelectionNotify);
+
 	if (wdisp->xext.xkb.supported)
 		wEventRegisterHandler(wdisp->xext.xkb.event_base, handleXkbEvent);
 }

@@ -98,6 +98,7 @@ static WMPropList *sGeometry;
 static WMPropList *sShortcutMask;
 static WMPropList *sMarkKey;
 static WMPropList *sTabGroup;
+static WMPropList *sOpacity;
 
 static WMPropList *sDock;
 static WMPropList *sYes, *sNo;
@@ -121,6 +122,7 @@ static void make_keys(void)
 	sShortcutMask = WMCreatePLString("ShortcutMask");
 	sMarkKey = WMCreatePLString("MarkKey");
 	sTabGroup = WMCreatePLString("WMTabGroup");
+	sOpacity = WMCreatePLString("Opacity");
 
 	sYes = WMCreatePLString("Yes");
 	sNo = WMCreatePLString("No");
@@ -236,6 +238,15 @@ static WMPropList *makeWindowState(WWindow * wwin, WApplication * wapp)
 		if (mark_key_pl) {
 			WMPutInPLDictionary(win_state, sMarkKey, mark_key_pl);
 			WMReleasePropList(mark_key_pl);
+		}
+
+		if (wwin->opacity.override_valid) {
+			WMPropList *opacity;
+
+			snprintf(buffer, sizeof(buffer), "%d", wwin->opacity.override_pct);
+			opacity = WMCreatePLString(buffer);
+			WMPutInPLDictionary(win_state, sOpacity, opacity);
+			WMReleasePropList(opacity);
 		}
 
 		/* Extra workspace memberships beyond the primary. Written only
@@ -521,6 +532,14 @@ static WSavedState *getWindowState(WScreen * scr, WMPropList * win_state)
 		state->tab_group_gid = getInt(WMGetFromPLArray(value, 0));
 		state->tab_group_idx = (int)getInt(WMGetFromPLArray(value, 1));
 		state->tab_group_active = (int)getInt(WMGetFromPLArray(value, 2));
+	}
+
+	value = WMGetFromPLDictionary(win_state, sOpacity);
+	if (value != NULL && WMIsPLString(value)) {
+		int opacity = getInt(value);
+
+		if (opacity >= 5 && opacity <= 100)
+			state->opacity = opacity;
 	}
 
 	value = WMGetFromPLDictionary(win_state, sGeometry);

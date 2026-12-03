@@ -58,6 +58,7 @@
 #include "texture.h"
 #include "screen.h"
 #include "window.h"
+#include "compositor.h"
 #include "misc.h"
 #include "actions.h"
 #include "client.h"
@@ -637,12 +638,14 @@ void StartUp(bool defaultScreenOnly)
 
 	xer = xcb_get_extension_data(xc, &xcb_xfixes_id);
 	wdisp->xext.xfixes.supported = false;
+	wdisp->xext.xfixes.event_base = -1;
 	if (xer && xer->present) {
 		xfixrep = xcb_xfixes_query_version_reply(xc,
 			xcb_xfixes_query_version(xc, 4, 0), NULL);
 		if (xfixrep) {
 			wdisp->xext.xfixes.supported =
 				xfixrep->major_version >= 4;
+			wdisp->xext.xfixes.event_base = xer->first_event;
 			free(xfixrep);
 		}
 	}
@@ -719,6 +722,10 @@ void StartUp(bool defaultScreenOnly)
 		for (j = 0; j < max; j++)
 			desktopHint[j] = wNETWMGetDesktopHint(wXRootWindow(wdisp->conn, j));
 	}
+
+	/* the WCompositor domain feeds the WM-side opacity step and the
+	 * horizontal-scroll key before the screens come up */
+	wCompositorDomainLoad();
 
 	/* manage the screens */
 	for (j = 0; j < max; j++) {

@@ -230,10 +230,11 @@ static bool wRandR_ApplyToXinerama(WScreen *scr)
 				 "keeping XINERAMA geometry",
 				 count, max_x, max_y, root_w, root_h,
 				 scr->xine_info.count);
-		/* Leave head_output_name[] unset so the "#N" index keys in
-		 * HeadWorkspaces and WorkspaceOutputs keep addressing these
-		 * heads, the stub view's synthetic monitor name carries no
-		 * connector identity worth pinning to. */
+		/* head_output_name[] stays unset so index keys keep
+		 * addressing these heads, framebuffer still tracks
+		 * root_w x root_h */
+		scr->scr_width = root_w;
+		scr->scr_height = root_h;
 		return false;
 	}
 
@@ -779,13 +780,30 @@ static void wRandR_Update(WScreen *scr)
 			       WDisplayPowerSourceRandR);
 
 	if (!applied) {
-		/* Stub-RandR fallback kept the XINERAMA head list, nothing
-		 * actually moved, GetMonitors on such servers also makes them
-		 * emit spurious change events so do not let those churn the
-		 * per-head workspace map or rearrange icons. */
+		/* Stub-RandR fallback kept the XINERAMA head list, so the
+		 * head-dependent bookkeeping (per-head workspaces, dock
+		 * reanchoring, icon reflow) does not run and spurious
+		 * change notifications churn nothing. The framebuffer size
+		 * may still have genuinely changed, when it did, root
+		 * geometry, EWMH hints and the background follow it */
 		for (h = 0; h < old_heads; h++)
 			if (old_name[h])
 				wfree(old_name[h]);
+		if (scr->scr_width == old_width && scr->scr_height == old_height)
+			return;
+		wScreenUpdateUsableArea(scr);
+#ifdef VIRTUAL_DESKTOP
+		if (w_global.config->vdesk_enable) {
+			int ws;
+
+			for (ws = 0; ws < scr->workspace_count; ws++)
+				wVdeskUpdateGeometry(scr, ws);
+		}
+#endif
+		wNETWMUpdateDesktop(scr);
+		wNETWMUpdateWorkarea(scr);
+		wXSettingsRefresh(scr);
+		wDefaultRefreshWorkspaceBackground(scr);
 		return;
 	}
 

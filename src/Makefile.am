@@ -44,6 +44,8 @@ wmaker_SOURCES = 	\
 	client.h \
 	colormap.c \
 	colormap.h \
+	compositor.c \
+	compositor.h \
 	cmdexpand.c \
 	calc.c \
 	calc.h \

@@ -56,6 +56,7 @@
 #include "client.h"
 #include "colormap.h"
 #include "keybind.h"
+#include "compositor.h"
 #include "stacking.h"
 #include "defaults.h"
 #include "wdefaults.h"
@@ -1430,6 +1431,15 @@ WWindow *wManageWindow(WScreen *scr, xcb_window_t window,
 		restored_ws_mask = wstate->ws_mask;
 	} else {
 		wstate = NULL;
+	}
+
+	/* prefer the warm-restart hint, fall back to the session file */
+	if (wstate != NULL && wstate->opacity >= 5) {
+		wwin->opacity.override_valid = 1;
+		wwin->opacity.override_pct = wstate->opacity;
+	} else if (win_state != NULL && win_state->state->opacity >= 5) {
+		wwin->opacity.override_valid = 1;
+		wwin->opacity.override_pct = win_state->state->opacity;
 	}
 
 	/* restore window shortcut */
@@ -4130,6 +4140,7 @@ void wWindowSaveState(WWindow *wwin)
 	data[22] = WSAVED_TRISTATE(skip_window_list);
 	data[23] = WSAVED_TRISTATE(skip_switchpanel);
 #undef WSAVED_TRISTATE
+	data[24] = wwin->opacity.override_valid ? (uint32_t)wwin->opacity.override_pct : 0;
 
 	WXSetFormat32N(wdisp->conn, wwin->client_win, wdisp->atom.wmaker.state,
 		       wdisp->atom.wmaker.state, data, WSAVED_STATE_SLOTS);
@@ -4178,11 +4189,13 @@ static int getSavedStateCk(xcb_window_t window, WXCookie state_ck, WXCookie mark
 	size_t len, count;
 
 	/* Accept the pre-mask 10-slot layout, the 12-slot layout, the
-	 * 16-slot layout, and the current WSAVED_STATE_SLOTS-slot one so a
+	 * 16-slot layout, the 24-slot layout, and the current
+	 * WSAVED_STATE_SLOTS-slot one so a
 	 * restart from an older binary still recovers primary workspace, the
 	 * mask defaults to 0 (derived from primary), the auto-on-unfocus bits
 	 * default to 0 (per-window, off), the geometry locks default to 0 (not
-	 * user-defined), and the menu state defaults to unset (re-derive).
+	 * user-defined), the menu state defaults to unset (re-derive) and
+	 * the opacity override defaults to unset.
 	 * Quads past the current layout, written by a newer or older binary,
 	 * are ignored. */
 	data = WXRcvFormat32List(wdisp->conn, state_ck, &count);
@@ -4240,6 +4253,10 @@ static int getSavedStateCk(xcb_window_t window, WXCookie state_ck, WXCookie mark
 	if (count >= 24)
 		decodeSavedTriState(data[23], &(*state)->skip_switchpanel,
 				    &(*state)->skip_switchpanel_set);
+	if (count >= 25) {
+		raw = data[24];
+		(*state)->opacity = (raw >= 5 && raw <= 100) ? (int)raw : 0;
+	}
 	wfree(data);
 
 	(*state)->mark_key = WXRcvString(wdisp->conn, mark_ck, &len);
@@ -4267,12 +4284,13 @@ void wWindowClearShape(WWindow * wwin)
 
 void wWindowSetShape(WWindow * wwin)
 {
-	xcb_rectangle_t rect[2];
+	/* frame chrome bands plus the client's cutout shape */
+	xcb_rectangle_t rect[4];
 	int count;
-	int il, it;
+	int il, ir, it, ib;
 
 	/* the client is reparented at (il, top_width + it), not (0, top_width) */
-	wFrameInnerBorderWidths(wwin, &il, NULL, &it, NULL);
+	wFrameInnerBorderWidths(wwin, &il, &ir, &it, &ib);
 
 #ifdef OPTIMIZE_SHAPE
 	int i;
@@ -4294,7 +4312,7 @@ void wWindowSetShape(WWindow * wwin)
 	count = xcb_shape_get_rectangles_rectangles_length(gr);
 	rects = xcb_shape_get_rectangles_rectangles(gr);
 
-	urec = malloc(sizeof(xcb_rectangle_t) * (count + 2));
+	urec = malloc(sizeof(xcb_rectangle_t) * (count + 4));
 	if (!urec) {
 		free(gr);
 		goto alt_code;
@@ -4313,16 +4331,26 @@ void wWindowSetShape(WWindow * wwin)
 		urec[count].x = -1;
 		urec[count].y = -1 - wwin->frame->top_width;
 		urec[count].width = wwin->frame->core->width + 2;
-		urec[count].height = wwin->frame->top_width + 1;
+		urec[count].height = wwin->frame->top_width + it + 1;
 		count++;
 	}
 	if (HAS_RESIZEBAR(wwin)) {
 		urec[count].x = -1;
-		urec[count].y = wwin->frame->core->height - wwin->frame->bottom_width - wwin->frame->top_width;
+		urec[count].y = wwin->frame->core->height - wwin->frame->bottom_width - ib - wwin->frame->top_width;
 		urec[count].width = wwin->frame->core->width + 2;
-		urec[count].height = wwin->frame->bottom_width + 1;
+		urec[count].height = wwin->frame->bottom_width + ib + 1;
 		count++;
 	}
+	urec[count].x = -1;
+	urec[count].y = -1 - wwin->frame->top_width;
+	urec[count].width = il + 1;
+	urec[count].height = wwin->frame->core->height + 2;
+	count++;
+	urec[count].x = wwin->frame->core->width - ir;
+	urec[count].y = -1 - wwin->frame->top_width;
+	urec[count].width = ir + 1;
+	urec[count].height = wwin->frame->core->height + 2;
+	count++;
 
 	/* shape our frame window */
 	xcb_shape_rectangles(wdisp->conn, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_BOUNDING,
@@ -4339,16 +4367,26 @@ void wWindowSetShape(WWindow * wwin)
 		rect[count].x = -1;
 		rect[count].y = -1;
 		rect[count].width = wwin->frame->core->width + 2;
-		rect[count].height = wwin->frame->top_width + 1;
+		rect[count].height = wwin->frame->top_width + it + 1;
 		count++;
 	}
 	if (HAS_RESIZEBAR(wwin)) {
 		rect[count].x = -1;
-		rect[count].y = wwin->frame->core->height - wwin->frame->bottom_width;
+		rect[count].y = wwin->frame->core->height - wwin->frame->bottom_width - ib;
 		rect[count].width = wwin->frame->core->width + 2;
-		rect[count].height = wwin->frame->bottom_width + 1;
+		rect[count].height = wwin->frame->bottom_width + ib + 1;
 		count++;
 	}
+	rect[count].x = -1;
+	rect[count].y = -1;
+	rect[count].width = il + 1;
+	rect[count].height = wwin->frame->core->height + 2;
+	count++;
+	rect[count].x = wwin->frame->core->width - ir;
+	rect[count].y = -1;
+	rect[count].width = ir + 1;
+	rect[count].height = wwin->frame->core->height + 2;
+	count++;
 	if (count > 0) {
 		xcb_shape_rectangles(wdisp->conn, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_BOUNDING,
 				     XCB_CLIP_ORDERING_UNSORTED,
@@ -4438,6 +4476,25 @@ void wWindowResetMouseGrabs(WWindow * wwin)
 		wHackedGrabButton(XCB_BUTTON_INDEX_ANY, MOD_MASK, wwin->client_win,
 				  true, XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE,
 				  XCB_GRAB_MODE_SYNC, XCB_GRAB_MODE_ASYNC, XCB_NONE, XCB_NONE);
+
+		/* Mod+Shift+wheel is the compositor gesture, grabbed on the
+		 * client so focused windows deliver it too, stolen from no
+		 * other binding. Button6/7 only when the WMCompositor domain
+		 * maps horizontal-scroll drags to opacity */
+		wHackedGrabButton(XCB_BUTTON_INDEX_4, MOD_MASK | XCB_MOD_MASK_SHIFT, wwin->client_win,
+				  true, XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE,
+				  XCB_GRAB_MODE_SYNC, XCB_GRAB_MODE_ASYNC, XCB_NONE, XCB_NONE);
+		wHackedGrabButton(XCB_BUTTON_INDEX_5, MOD_MASK | XCB_MOD_MASK_SHIFT, wwin->client_win,
+				  true, XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE,
+				  XCB_GRAB_MODE_SYNC, XCB_GRAB_MODE_ASYNC, XCB_NONE, XCB_NONE);
+		if (wCompositorGetHorizScrollOpacity()) {
+			wHackedGrabButton(Button6, MOD_MASK | XCB_MOD_MASK_SHIFT, wwin->client_win,
+					  true, XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE,
+					  XCB_GRAB_MODE_SYNC, XCB_GRAB_MODE_ASYNC, XCB_NONE, XCB_NONE);
+			wHackedGrabButton(Button7, MOD_MASK | XCB_MOD_MASK_SHIFT, wwin->client_win,
+					  true, XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE,
+					  XCB_GRAB_MODE_SYNC, XCB_GRAB_MODE_ASYNC, XCB_NONE, XCB_NONE);
+		}
 
 		/* for CTRL+Wheel to Scroll Horiz, we have to grab CTRL as well
 		 * but we only grab it for Button4 and Button 5 since a lot of apps

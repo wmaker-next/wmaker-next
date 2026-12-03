@@ -727,6 +727,9 @@
 	_(SHRINK_TO_EDGE_RIGHT_KEY, "ShrinkToEdgeRightKey", "None", WKBD_SHRINK_TO_EDGE_RIGHT) \
 	_(SHRINK_TO_EDGE_UP_KEY, "ShrinkToEdgeUpKey", "None", WKBD_SHRINK_TO_EDGE_UP) \
 	_(SHRINK_TO_EDGE_DOWN_KEY, "ShrinkToEdgeDownKey", "None", WKBD_SHRINK_TO_EDGE_DOWN) \
+	_(OPACITY_UP_KEY, "OpacityUpKey", "None", WKBD_OPACITY_UP) \
+	_(OPACITY_DOWN_KEY, "OpacityDownKey", "None", WKBD_OPACITY_DOWN) \
+	_(OPACITY_RESET_KEY, "OpacityResetKey", "None", WKBD_OPACITY_RESET) \
 	_(LAYOUT_CYCLE_KEY, "LayoutCycleKey", "None", WKBD_LAYOUTCYCLE) \
 	_(LAYOUT_CYCLE_BACK_KEY, "LayoutCycleBackKey", "None", WKBD_LAYOUTCYCLEBACK) \
 	_(LAYOUT_AXIS_KEY, "LayoutAxisKey", "None", WKBD_LAYOUTAXIS) \

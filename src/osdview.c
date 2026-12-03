@@ -31,7 +31,9 @@
 #include <WINGs/WINGsP.h>
 
 #include "WindowMaker.h"
+#include "window.h"
 #include "screen.h"
+#include "misc.h"
 #include "xinerama.h"
 #include "config_values.h"
 #include "geometry.h"
@@ -62,6 +64,7 @@ struct W_OSDView {
 
 	unsigned transparent:1;
 	unsigned fixed_size:1;
+	unsigned type_published:1;
 };
 
 static void handleEvents(xcb_generic_event_t *event, void *clientData);
@@ -258,6 +261,45 @@ void WSetOSDViewAlpha(WOSDView *osd, double alpha)
 		paint(osd);
 }
 
+void WRebuildOSDView(WOSDView *osd)
+{
+	WMScreen *scr = W_VIEW_SCREEN(osd->view);
+	int w = W_VIEW_WIDTH(osd->view);
+	int h = W_VIEW_HEIGHT(osd->view);
+	int x = osd->view->pos.x;
+	int y = osd->view->pos.y;
+	bool mapped = W_VIEW_MAPPED(osd->view);
+	bool argb_wanted;
+
+	argb_wanted = scr->rcontext->xvisual_argb != NULL && scr->compositor_running;
+	if (osd->view->flags.argb == (argb_wanted ? 1u : 0u))
+		return;
+
+	if (osd->csurf) {
+		WCairoSurfaceDestroy(osd->csurf);
+		osd->csurf = NULL;
+	}
+	osd->type_published = 0;
+	W_DestroyView(osd->view);
+
+	osd->view = W_CreateUnmanagedTopView(scr);
+	if (!osd->view)
+		wwarning(_("could not recreate OSD view after compositor change"));
+	else {
+		osd->view->self = osd;
+		osd->view->flags.argb = argb_wanted ? 1 : 0;
+		osd->view->attribFlags |= XCB_CW_SAVE_UNDER;
+		osd->view->attribs.save_under = true;
+		WMCreateEventHandler(osd->view, XCB_EVENT_MASK_EXPOSURE, handleEvents, osd);
+		W_MoveView(osd->view, x, y);
+		W_ResizeView(osd->view, w, h);
+		W_RealizeView(osd->view);
+		if (mapped)
+			WMMapWidget(osd);
+		paint(osd);
+	}
+}
+
 static void paint(WOSDView *osd)
 {
 	cairo_t *cr;
@@ -265,6 +307,14 @@ static void paint(WOSDView *osd)
 
 	if (!W_VIEW_REALIZED(osd->view))
 		return;
+
+	/* publish the notification type once per realized view so a
+	 * compositor can classify OSD windows */
+	if (!osd->type_published) {
+		wPublishWindowType(W_VIEW_DRAWABLE(osd->view),
+				   "_NET_WM_WINDOW_TYPE_NOTIFICATION");
+		osd->type_published = 1;
+	}
 
 	w = W_VIEW_WIDTH(osd->view);
 	h = W_VIEW_HEIGHT(osd->view);

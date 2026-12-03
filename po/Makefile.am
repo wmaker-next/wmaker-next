@@ -22,6 +22,7 @@ POTFILES  = \
 	$(top_srcdir)/src/client.c \
 	$(top_srcdir)/src/cmdexpand.c \
 	$(top_srcdir)/src/colormap.c \
+	$(top_srcdir)/src/compositor.c \
 	$(top_srcdir)/src/config_schema.c \
 	$(top_srcdir)/src/cursor.c \
 	$(top_srcdir)/src/cursor_find.c \

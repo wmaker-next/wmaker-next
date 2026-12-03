@@ -549,6 +549,13 @@ WFrameWindow *wFrameWindowCreate(WScreen * scr, int wlevel, int x, int y,
 
 	AddToStackList(fwin->core);
 
+	/* menu frames are popup chrome from birth, a compositor
+	 * classifies them for popup opacity and shadow rules. Publishing
+	 * here, not at unmap, covers titled and untitled popups and the
+	 * brother windows on their very first map */
+	if (fwin->flags.is_menu)
+		wPublishWindowType(fwin->core->window, "_NET_WM_WINDOW_TYPE_POPUP_MENU");
+
 	wFrameWindowUpdateBorders(fwin, flags);
 
 	return fwin;

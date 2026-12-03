@@ -110,6 +110,9 @@
 	_("ShrinkToEdgeRightKey",        N_("Windows"), N_("Shrink active window from right edge")) \
 	_("ShrinkToEdgeUpKey",           N_("Windows"), N_("Shrink active window from top edge")) \
 	_("ShrinkToEdgeDownKey",         N_("Windows"), N_("Shrink active window from bottom edge")) \
+	_("OpacityUpKey",                N_("Compositor"), N_("Raise active window opacity")) \
+	_("OpacityDownKey",              N_("Compositor"), N_("Lower active window opacity")) \
+	_("OpacityResetKey",             N_("Compositor"), N_("Reset active window opacity")) \
 	_("ToggleFullscreenKey",         N_("Windows"), N_("Toggle fullscreen for active window")) \
 	_("CenterKey",                   N_("Windows"), N_("Center active window")) \
 	_("KeepOnTopKey",                N_("Windows"), N_("Toggle window on top status")) \

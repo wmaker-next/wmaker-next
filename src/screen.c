@@ -61,6 +61,7 @@
 #include "balloon.h"
 #include "geomview.h"
 #include "wireframe.h"
+#include "compositor.h"
 #include "wmspec.h"
 #include "rootmenu.h"
 #include "wxkb.h"
@@ -921,6 +922,10 @@ abort_no_context:
 	if (scr->workspace_name_font)
 		WSetOSDViewFont(scr->workspace_name_osd, scr->workspace_name_font);
 	WMRealizeWidget(scr->workspace_name_osd);
+
+	/* watch for compositor appearance/loss on this root so OSDs and
+	 * the wireframe adapt without a WM restart */
+	wCompositorScreenInit(scr);
 
 	wScreenUpdateUsableArea(scr);
 

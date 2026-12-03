@@ -20,6 +20,7 @@
 
 #include "wconfig.h"
 #include "wmspec.h"
+#include "ipc.h"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <stdio.h>
@@ -62,6 +63,27 @@
  * windows which are currently selected
  */
 #define HAS_BORDER_WITH_SELECT(w) ((w)->flags.selected || HAS_BORDER(w))
+
+/* Notify compositor subscribers (wmcompd) about opaque move/resize
+ * interaction state. Wireframe drags move nothing until completion so
+ * they never emit. Selected multi-window drags emit once per selected
+ * window while the operation is a move */
+static void interactionEmit(WScreen *scr, const char *change, const char *mode, WWindow *wwin)
+{
+	WMArrayIterator iter;
+	WWindow *foo;
+
+	if (scr->selected_windows && strcmp(mode, "move") == 0) {
+		WM_ITERATE_ARRAY(scr->selected_windows, foo, iter) {
+			wIPCEmitCompositorInteraction(scr, change, mode,
+						      foo->client_win,
+						      foo->frame ? foo->frame->core->window : 0);
+		}
+		return;
+	}
+	wIPCEmitCompositorInteraction(scr, change, mode, wwin->client_win,
+				      wwin->frame ? wwin->frame->core->window : 0);
+}
 
 
 /*
@@ -250,7 +272,14 @@ static void doWindowMove(WWindow * wwin, WMArray * array, int dx, int dy)
 	int x, y;
 
 	if (!array || !WMGetArrayItemCount(array)) {
-		wWindowMove(wwin, wwin->frame_x + dx, wwin->frame_y + dy);
+		x = wwin->frame_x + dx;
+		y = wwin->frame_y + dy;
+
+		/* don't let a window become unreachable */
+		wScreenBringInside(scr, &x, &y,
+				   (int)wwin->frame->core->width, (int)wwin->frame->core->height);
+
+		wWindowMove(wwin, x, y);
 	} else {
 		WMArrayIterator iter;
 
@@ -258,22 +287,8 @@ static void doWindowMove(WWindow * wwin, WMArray * array, int dx, int dy)
 			x = tmpw->frame_x + dx;
 			y = tmpw->frame_y + dy;
 
-#if 1				/* XXX: with xinerama patch was #if 0, check this */
-			/* don't let windows become unreachable */
-
-			if (x + (int)tmpw->frame->core->width < 20)
-				x = 20 - (int)tmpw->frame->core->width;
-			else if (x + 20 > scr->scr_width)
-				x = scr->scr_width - 20;
-
-			if (y + (int)tmpw->frame->core->height < 20)
-				y = 20 - (int)tmpw->frame->core->height;
-			else if (y + 20 > scr->scr_height)
-				y = scr->scr_height - 20;
-#else
 			wScreenBringInside(scr, &x, &y,
 					   (int)tmpw->frame->core->width, (int)tmpw->frame->core->height);
-#endif
 
 			wWindowMove(tmpw, x, y);
 		}
@@ -311,14 +326,15 @@ static void addWindowOutline(WWindow * wwin, int x, int y, int width, int height
 static void addFrameOutlines(WWindow * wwin, WMArray * array, int dx, int dy)
 {
 	WWindow *tmpw;
-	int scr_width = wwin->screen_ptr->scr_width;
-	int scr_height = wwin->screen_ptr->scr_height;
 	int x, y;
 
 	if (!array) {
 
 		x = wwin->frame_x + dx;
 		y = wwin->frame_y + dy;
+
+		wScreenBringInside(wwin->screen_ptr, &x, &y,
+				   (int)wwin->frame->core->width, (int)wwin->frame->core->height);
 
 		addWindowOutline(wwin, x, y, wwin->frame->core->width, wwin->frame->core->height);
 
@@ -329,22 +345,8 @@ static void addFrameOutlines(WWindow * wwin, WMArray * array, int dx, int dy)
 			x = tmpw->frame_x + dx;
 			y = tmpw->frame_y + dy;
 
-			/* don't let windows become unreachable */
-#if 1				/* XXX: was 0 in XINERAMA patch, check */
-			if (x + (int)tmpw->frame->core->width < 20)
-				x = 20 - (int)tmpw->frame->core->width;
-			else if (x + 20 > scr_width)
-				x = scr_width - 20;
-
-			if (y + (int)tmpw->frame->core->height < 20)
-				y = 20 - (int)tmpw->frame->core->height;
-			else if (y + 20 > scr_height)
-				y = scr_height - 20;
-
-#else
 			wScreenBringInside(wwin->screen_ptr, &x, &y,
 					   (int)tmpw->frame->core->width, (int)tmpw->frame->core->height);
-#endif
 
 			addWindowOutline(tmpw, x, y, tmpw->frame->core->width, tmpw->frame->core->height);
 		}
@@ -969,14 +971,17 @@ updateWindowPosition(WWindow * wwin, MoveData * data, bool doResistance,
 					}
 				}
 			}
-		}
-		/* END VeRT */
+	}
+	/* END VeRT */
 
 	}
 
 	/* update window position */
 	data->calcX += dx;
 	data->calcY += dy;
+
+	/* keep the drag target at least partially on its head */
+	wScreenBringInside(scr, &data->calcX, &data->calcY, data->winWidth, data->winHeight);
 
 	if (((dx > 0 && data->calcX - data->realX > 0)
 	     || (dx < 0 && data->calcX - data->realX < 0)) && !hresist)
@@ -1247,6 +1252,8 @@ int wKeyboardMoveResizeWindow(WWindow * wwin)
 			addWindowOutline(wwin, src_x + off_x, src_y + off_y, w, h);
 		wWireframeCommit(scr);
 	}
+	if (opaqueMoveResize)
+		interactionEmit(scr, "start", ctrlmode ? "resize" : "move", wwin);
 	if ((wwin->flags.shaded || scr->selected_windows) && (!scr->selected_windows)) {
 		mapPositionDisplay(wwin, src_x, src_y, w, h);
 
@@ -1290,11 +1297,30 @@ int wKeyboardMoveResizeWindow(WWindow * wwin)
 				kspeed = _KS;
 			lastTime = (((xcb_key_press_event_t *)event)->time);
 			if (modes == (MOVABLE_BIT | RESIZABLE_BIT)) {
-				if (((((xcb_key_press_event_t *)event)->state) & XCB_MOD_MASK_CONTROL) && !wwin->flags.shaded) {
-					ctrlmode = 1;
-					wUnselectWindows(scr);
-				} else {
-					ctrlmode = 0;
+				int want_resize = (((((xcb_key_press_event_t *)event)->state) & XCB_MOD_MASK_CONTROL) && !wwin->flags.shaded) ? 1 : 0;
+
+				if (want_resize != ctrlmode) {
+					if (opaqueMoveResize) {
+						if (want_resize && scr->selected_windows) {
+							WMArrayIterator iter;
+							WWindow *foo;
+
+							/* resize applies to wwin only, the
+							 * other selected windows stop
+							 * moving now */
+							WM_ITERATE_ARRAY(scr->selected_windows, foo, iter) {
+								if (foo != wwin)
+									wIPCEmitCompositorInteraction(scr, "end", "move",
+											      foo->client_win,
+											      foo->frame ? foo->frame->core->window : 0);
+							}
+						}
+						interactionEmit(scr, "mode",
+							       want_resize ? "resize" : "move", wwin);
+					}
+					ctrlmode = want_resize;
+					if (want_resize)
+						wUnselectWindows(scr);
 				}
 			}
 			if ((((xcb_key_press_event_t *)event)->detail) == shiftl || (((xcb_key_press_event_t *)event)->detail) == shiftr) {
@@ -1457,6 +1483,9 @@ int wKeyboardMoveResizeWindow(WWindow * wwin)
 		if (done) {
 			wWireframeHide(scr);
 
+			if (opaqueMoveResize)
+				interactionEmit(scr, "end", ctrlmode ? "resize" : "move", wwin);
+
 			if (ctrlmode) {
 				showGeometry(wwin, src_x + off_x, src_y + off_y, src_x + off_x + ww,
 					     src_y + off_y + wh, 0);
@@ -1541,6 +1570,13 @@ int wMouseMoveWindow(WWindow * wwin, xcb_generic_event_t * ev)
 	WScreen *scr = wwin->screen_ptr;
 	xcb_generic_event_t *event = NULL;
 	xcb_window_t root = scr->root_win;
+#ifdef WDEBUG_MOVE
+	fprintf(stderr,
+		"wMouseMoveWindow: enter win frame=0x%x from %d,%d\n",
+		(unsigned int)wwin->frame->core->window,
+		((xcb_motion_notify_event_t *)ev)->root_x,
+		((xcb_motion_notify_event_t *)ev)->root_y);
+#endif
 	xcb_keycode_t shiftl, shiftr;
 	bool done = false;
 	int started = 0;
@@ -1617,6 +1653,13 @@ int wMouseMoveWindow(WWindow * wwin, xcb_generic_event_t * ev)
 			break;
 
 		case XCB_MOTION_NOTIFY:
+#ifdef WDEBUG_MOVE
+			fprintf(stderr,
+				"wMouseMoveWindow: motion %d,%d started=%d\n",
+				((xcb_motion_notify_event_t *)event)->root_x,
+				((xcb_motion_notify_event_t *)event)->root_y,
+				started);
+#endif
 			if (started) {
 				updateWindowPosition(wwin, &moveData,
 						     scr->selected_windows == NULL
@@ -1694,15 +1737,24 @@ int wMouseMoveWindow(WWindow * wwin, xcb_generic_event_t * ev)
 				}
 
 				wXChangeActivePointerGrab(wdisp->conn, XCB_EVENT_MASK_BUTTON_MOTION
-							 | XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_BUTTON_PRESS,
-							 wdisp->cursor[WCUR_MOVE], XCB_CURRENT_TIME);
+						 | XCB_EVENT_MASK_BUTTON_RELEASE | XCB_EVENT_MASK_BUTTON_PRESS,
+						 wdisp->cursor[WCUR_MOVE], XCB_CURRENT_TIME);
 				started = 1;
+				if (opaqueMove)
+					interactionEmit(scr, "start", "move", wwin);
 				wXGrabKeyboard(wdisp->conn, root, false, XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC, XCB_CURRENT_TIME);
 
 				if (!scr->selected_windows)
 					mapPositionDisplay(wwin, moveData.realX, moveData.realY,
 							   moveData.winWidth, moveData.winHeight);
 
+				/* the threshold-crossing motion may be the only one before release */
+				updateWindowPosition(wwin, &moveData,
+						     scr->selected_windows == NULL
+						     && w_global.config->edge_resistance > 0,
+						     opaqueMove,
+						     ((xcb_motion_notify_event_t *)event)->root_x,
+						     ((xcb_motion_notify_event_t *)event)->root_y);
 				showMoveWireframe(wwin, &moveData, opaqueMove);
 			}
 
@@ -1780,6 +1832,9 @@ int wMouseMoveWindow(WWindow * wwin, xcb_generic_event_t * ev)
 
 	freeMoveData(&moveData);
 
+	if (started && opaqueMove)
+		interactionEmit(scr, "end", "move", wwin);
+
 	if (started && w_global.config->auto_arrange_icons && wXineramaHeads(scr) > 1 &&
 	    head != wGetHeadForWindow(wwin)) {
 		wArrangeIcons(scr, true);
@@ -1787,6 +1842,12 @@ int wMouseMoveWindow(WWindow * wwin, xcb_generic_event_t * ev)
 
 	if (started)
 		update_saved_geometry(wwin);
+
+	/* the release handler hides the wireframe, but a release that
+	 * takes an early break (detail or active mismatch) leaves the
+	 * loop without reaching it. Hide unconditionally: a mapped
+	 * wireframe keeps its last outline composited over the screen */
+	wWireframeHide(scr);
 
 	return started;
 }
@@ -2780,6 +2841,8 @@ void wMouseResizeWindow(WWindow * wwin, xcb_generic_event_t * ev)
 					mapGeometryDisplay(wwin, fx, fy, fw, fh);
 
 					started = 1;
+					if (opaqueResize)
+						interactionEmit(scr, "start", "resize", wwin);
 
 					if (w_global.config->shared_edge_resize) {
 						if (res & (LEFT | RIGHT))
@@ -2914,6 +2977,9 @@ void wMouseResizeWindow(WWindow * wwin, xcb_generic_event_t * ev)
 				wwin->moveresize.active = 0;
 			}
 			wNETWMBumpUserTime(scr, (((xcb_button_press_event_t *)event)->time));
+
+			if (started && opaqueResize)
+				interactionEmit(scr, "end", "resize", wwin);
 
 			free(event);
 			return;

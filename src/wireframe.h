@@ -38,6 +38,13 @@
  */
 
 void wWireframeBegin(WScreen *scr);
+
+/* re-read the compositor state of an active wireframe overlay and
+ * reapply the shape decision, called when _NET_WM_CM_Sn ownership
+ * changes during a drag so the overlay is reshaped (compositor
+ * appeared) or cut out (compositor vanished) instead of showing an
+ * unshaped translucent window */
+void wWireframeReprobeCompositor(WScreen *scr);
 void wWireframeAddOutline(WScreen *scr, int x, int y, int width, int height,
 			  int titlebar_h, int resizebar_h, int border);
 

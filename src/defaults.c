@@ -66,6 +66,7 @@
 #include "winmenu.h"
 #include "rootmenu.h"
 #include "osdview.h"
+#include "compositor.h"
 #include "xsettings.h"
 
 typedef int (WConfigUpdateCallback)(WScreen *scr, void *tdata,
@@ -328,6 +329,11 @@ void wDefaultsCheckDomains(void* arg)
 
 	/* Parameter not used, but tell the compiler that it is ok */
 	(void) arg;
+
+	/* the WCompositor domain (WM-side knobs: opacity step, horizontal
+	 * scroll opacity) rides the same reload schedule as the base
+	 * domains instead of its own watcher */
+	wCompositorDomainLoad();
 
 	if (domain_file_changed(w_global.domain.wmaker)) {
 		dict = reload_domain_dict(w_global.domain.wmaker, "WindowMaker");

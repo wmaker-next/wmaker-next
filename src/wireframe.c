@@ -32,6 +32,7 @@
 #include "WindowMaker.h"
 #include "screen.h"
 #include "wireframe.h"
+#include "compositor.h"
 
 /* width of the outline band, a 1 px white core between 1 px black edges
  * so the outline reads on both light and dark content below it */
@@ -249,8 +250,14 @@ static void addPolylinePath(cairo_t *cr, const WWireframe *wf)
  * and the optional titlebar/resizebar separator lines on top */
 static void paintCairoOutline(cairo_t *cr, const WireframeOutline *o, bool fill)
 {
-	if (fill) {
-		cairo_set_source_rgba(cr, 0.20, 0.40, 0.60, 0.30);
+	uint32_t rgb = wCompositorGetWireframeFillColor();
+	int opacity = wCompositorGetWireframeFillOpacity();
+
+	if (fill && opacity > 0) {
+		cairo_set_source_rgba(cr,
+				     ((rgb >> 16) & 0xff) / 255.0,
+				     ((rgb >> 8) & 0xff) / 255.0,
+				     (rgb & 0xff) / 255.0, opacity / 100.0);
 		cairo_rectangle(cr, o->x, o->y, o->w, o->h);
 		cairo_fill(cr);
 	}
@@ -393,6 +400,20 @@ static void commitCairo(WWireframe *wf)
 		xcb_map_window(wdisp->conn, wf->window);
 		wf->mapped = true;
 	}
+}
+
+void wWireframeReprobeCompositor(WScreen *scr)
+{
+	WWireframe *wf = scr->wireframe;
+	bool running;
+
+	if (!wf || !wf->use_cairo || !wf->mapped)
+		return;
+	running = W_ScreenCheckCompositor(scr->wmscreen) != 0;
+	if (wf->composited == running)
+		return;
+	wf->composited = running;
+	commitCairo(wf);
 }
 
 void wWireframeBegin(WScreen *scr)

@@ -199,11 +199,14 @@ static WIcon *icon_create_core(WScreen *scr, int coord_x, int coord_y)
 					 0, scr->w_depth, scr->w_visual, scr->w_colormap,
 					 scr->white_pixel);
 
-	/* will be overridden if this is a application icon */
 	icon->core->descriptor.handle_mousedown = miniwindowMouseDown;
 	icon->core->descriptor.handle_expose = miniwindowExpose;
 	icon->core->descriptor.parent_type = WCLASS_MINIWINDOW;
 	icon->core->descriptor.parent = icon;
+	/* minimized application icons and docked icons are the same class of
+	 * chrome, so publish DOCK for all of them so compositors can apply
+	 * dock policy to both */
+	wPublishWindowType(icon->core->window, "_NET_WM_WINDOW_TYPE_DOCK");
 
 	icon->core->stacking = wmalloc(sizeof(WStacking));
 	icon->core->stacking->above = NULL;
