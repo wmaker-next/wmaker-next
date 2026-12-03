@@ -34,3 +34,11 @@
 # logind uaccess ACL, the input group, or a device udev rule.
 # The pgrep guard stops a second copy starting when Window Maker restarts.
 #pgrep -u "$(id -u)" -x wmtouchd >/dev/null 2>&1 || wmtouchd &
+
+# Uncomment to run the compositing daemon, which redirects top-level
+# windows and paints the composited desktop (transparency, shadows,
+# tear prevention). See wmcompd(1). Without a compositor running, the
+# Mod+Shift+wheel opacity gesture still works (it only writes frame
+# properties).
+# The pgrep guard stops a second copy starting when Window Maker restarts.
+#pgrep -u "$(id -u)" -x wmcompd >/dev/null 2>&1 || wmcompd &

@@ -12,6 +12,7 @@ dist_man_MANS = \
 	wdread.1 \
 	wdwrite.1 \
 	WindowMaker.1 \
+	wmcompd.1 \
 	wmagnify.1 \
 	wmclipd.1 \
 	wmakermsg.1 \
@@ -59,7 +60,7 @@ am__v_CHKOPTS_0 = @echo "  CHK      $@" ;
 am__v_CHKOPTS_1 =
 
 check-local: wmaker-args WPrefs-args wmagnify-args convertfonts-args geticonset-args getstyle-args seticons-args setstyle-args \
-	wdread-args wdwrite-args wmclipd-args wmakermsg-args wmsoundd-args wmtouchd-args wmgenmenu-args wmglyph-args wmiv-args wmlock-args wmmenugen-args wmsetbg-args \
+	wdread-args wdwrite-args wmcompd-args wmclipd-args wmakermsg-args wmsoundd-args wmtouchd-args wmgenmenu-args wmglyph-args wmiv-args wmlock-args wmmenugen-args wmsetbg-args \
 	wxcopy-args wxpaste-args
 
 wmaker-args:
@@ -101,6 +102,14 @@ wdread-args:
 wdwrite-args:
 	$(AM_V_CHKOPTS)$(top_srcdir)/script/check-cmdline-options-doc.sh \
 		--program "$(top_builddir)/util/wdwrite" --man-page "$(top_srcdir)/doc/wdwrite.1"
+
+wmcompd-args:
+if BUILD_WMCOMPD
+	$(AM_V_CHKOPTS)$(top_srcdir)/script/check-cmdline-options-doc.sh \
+		--program "$(top_builddir)/util/wmcompd" --man-page "$(top_srcdir)/doc/wmcompd.1"
+else
+	@echo "  SKIP     wmcompd-args (built without xcb-composite/xcb-damage/xcb-render)"
+endif
 
 wmclipd-args:
 	$(AM_V_CHKOPTS)$(top_srcdir)/script/check-cmdline-options-doc.sh \
@@ -163,7 +172,7 @@ wxpaste-args:
 		--program "$(top_builddir)/util/wxpaste" --man-page "$(top_srcdir)/doc/wxpaste.1"
 
 .PHONY: wmaker-args WPrefs-args wmagnify-args convertfonts-args geticonset-args getstyle-args seticons-args setstyle-args \
-	wdread-args wdwrite-args wmclipd-args wmakermsg-args wmsoundd-args wmtouchd-args wmgenmenu-args wmglyph-args wmiv-args wmmenugen-args wmsetbg-args \
+	wdread-args wdwrite-args wmcompd-args wmclipd-args wmakermsg-args wmsoundd-args wmtouchd-args wmgenmenu-args wmglyph-args wmiv-args wmlock-args wmmenugen-args wmsetbg-args \
 	wxcopy-args wxpaste-args
 
 

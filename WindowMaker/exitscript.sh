@@ -11,4 +11,5 @@
 
 #pkill -u "$(id -u)" -x wmclipd
 #pkill -u "$(id -u)" -x wmsoundd
+#pkill -u "$(id -u)" -x wmcompd
 

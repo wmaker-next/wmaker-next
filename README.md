@@ -42,6 +42,7 @@ controlled through WPrefs.
 | Binary | What it does |
 |---|---|
 | `wmclipd` | clipboard daemon |
+| `wmcompd` | compositing daemon (opacity, shadows) |
 | `wmglyph` | Unicode glyph selector |
 | `wmlock` | screen locker |
 | `wmsoundd` | sound event daemon (PipeWire) |

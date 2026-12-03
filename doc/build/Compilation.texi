@@ -553,6 +553,11 @@ Disable TIFF support in @emph{WRaster}. when enabled use @file{libtiff}.
 @item --disable-webp
 Disable WEBP support in @emph{WRaster}. when enabled use @file{libwebp}.
 
+@item --enable-wmcompd=auto|yes|no
+Control the optional @command{wmcompd} compositing daemon; @file{auto}
+builds it when xcb-composite, xcb-damage and xcb-render are available,
+@file{yes} requires them, and @file{no} disables it.
+
 @end table
 
 The following options can be used to tell @command{configure} about extra paths that needs to be

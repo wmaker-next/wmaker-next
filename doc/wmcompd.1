@@ -1,0 +1,304 @@
+.TH WMCOMPD 1 "2026" "Window Maker"
+.SH NAME
+wmcompd \- Window Maker compositing daemon
+.SH SYNOPSIS
+.B wmcompd
+[\fB\-\-no-present\fR] [\fB\-\-debug\fR] [\fB\-\-metrics\fR] [\fB\-h\fR]
+.br
+.B wmcompd
+\fB\-v\fR|\fB\-\-version\fR
+.SH DESCRIPTION
+.B wmcompd
+is Window Maker's optional compositing daemon. It redirects the root
+window's subwindows with Composite manual redirection, tracks each root
+child as a hierarchy surface, and paints the whole screen into a
+root-sized back buffer with cairo and XRender. Damage, geometry,
+stacking, shape and property changes are coalesced into one repaint per
+frame, and the painted image is published back to the root window so
+screenshot tools see the composited picture.
+.PP
+When Present works, the back buffer is published with
+.BR xcb_present_pixmap (3),
+at most one presentation is outstanding per screen at a time, and
+completion and idle events retire it. Otherwise the daemon paces with a
+monotonic poll loop at the active RandR refresh rate (60 Hz when there
+is no unambiguous rate) and is explicit that this is best-effort pacing,
+never vblank synchronization, and is never torn-free by itself.
+.PP
+RandR CRTC and output changes are tracked. While every CRTC has no mode,
+wmcompd suppresses root publication and records the suppression in its
+metrics. At least one active CRTC resumes painting. Missing RandR data or
+CRTC counts above the validation limit conservatively leave painting
+enabled.
+.PP
+wmcompd
+claims and owns the
+.B _NET_WM_CM_S<n>
+selection for each X screen it manages, using a valid timestamp, and
+announces itself with the ICCCM
+.B MANAGER
+client message on the root window. If another compositor already owns
+the selection on a screen, wmcompd refuses to start on that screen. It
+exits cleanly on
+.BR SelectionClear .
+The window manager notices the claim and loss through an XFixes
+selection notification and rebuilds OSD views for the new visual.
+.PP
+wmcompd does not outlive a broken X connection either: once the
+connection to the X server is lost, the daemon exits. When the window
+manager is unreachable (killed without broadcasting shutdown), wmcompd
+keeps retrying the IPC connection with exponential backoff and gives up
+after a configurable number of minutes without a stable connection; see
+.BR ExitWithoutWmakerMinutes .
+A restarted window manager is tolerated and picked up automatically.
+.PP
+When Window Maker broadcasts the IPC shutdown event with
+.BR change=exit ,
+wmcompd does not exit: it tears down the compositing (clients render
+directly to the screen) and idles until Window Maker is started again,
+whereupon it recomposites automatically, or until an explicit
+.B \-\-resume
+is sent. The watchdog is disabled while paused.
+.BR change=restart
+has no effect; the compositor stays up while wmaker re-execs.
+.PP
+wmcompd
+makes
+.B _NET_WM_WINDOW_OPACITY
+effective. The value the frame carries is the base opacity. Popup,
+interaction (move/resize) and inactive-regular rules are applied exactly
+once per hierarchy. Whole-window opacity and user overrides are handled
+by the window manager. The daemon only reads the effective value.
+.PP
+Drop shadows are bounded rectangular Gaussian A8 masks cached by size
+and quantized opacity, refcounted and LRU-evicted, limited to 32 MiB of
+mask memory per daemon across all screens.
+.PP
+Configuration is read from the
+.B WCompositor
+defaults domain and reloaded on
+.B SIGHUP
+or via inotify watch on the domain file. Invalid values are ignored and
+the previous valid value is kept.
+.SH OPTIONS
+.TP
+.B \-\-benchmark \fIN\fR
+Paint \fIN\fR full frames per screen as fast as the paint loop allows,
+bypassing refresh pacing, then print a summary line per screen with the
+minimum, average, maximum and total paint times and exit. Intended for
+measuring the paint path (for example after changing damage handling)
+and for regression checks. Events are still drained between frames so
+Present completions are processed; a frame whose publication is held
+back by an outstanding Present is counted separately from completed
+paints. Frames are skipped with a message while the screen is paused,
+the outputs are off, or an unredirected window covers the root.
+.TP
+.B \-\-debug
+Print runtime diagnostics (surface, pixmap, unredirection and paint
+decisions) to standard error.
+.TP
+.B \-\-force\-swap
+Enable the buffer-swap staleness bookkeeping on the refresh-limited
+fallback path: only the frame damage is copied to the root and the
+rest of the root keeps the previous buffer's content, emulating a
+flip-style Present driver. This is a testing knob that makes the
+swap-tracking path observable on displays where Present capabilities
+are empty; normal use never needs it.
+.TP
+.B \-\-help
+Print a short usage summary and exit. \-h is a synonym.
+.TP
+.B \-\-metrics
+Print persistent, uncapped frame, damage, surface-state, event-batch and
+Present diagnostics to standard error, independently of
+.BR \-\-debug .
+Frame records distinguish root-copy publication from queued Present work;
+Present completion records publication latency separately. Suppression
+records distinguish refresh pacing, an outstanding Present, pause,
+unredirection and back-buffer failure. This option is disabled by default
+and can produce substantial output during continuous damage. Send
+.B SIGUSR1
+to print cumulative event and per-screen counters.
+.TP
+.B \-\-no-present
+Force the refresh-limited fallback path even if Present is available.
+This is intended for repeatable testing. The fallback is pacing only,
+not tear-free rendering.
+.TP
+.B \-\-pause
+Pause compositing immediately: the root redirection is torn down and
+wmcompd stops publishing frames, like the automatic pause on a
+Window Maker shutdown. The daemon keeps running; send
+.B \-\-resume
+(or start Window Maker) to re-enable compositing.
+.TP
+.B \-\-resume
+Resume compositing after a pause: the root is redirected again,
+clients are asked to redraw, and wmcompd resumes painting.
+.TP
+.B \-\-version
+Print version information and exit. \-v is a synonym.
+.TP
+.B \-\-write\-pid\-path \fIPATH\fR
+Write the daemon's process id to \fIPATH\fR once startup is complete and
+remove the file on exit. Intended for autostart scripts that need to
+detect or supervise a running wmcompd; the file is truncated and
+rewritten if it already exists. Failure to create or write the file is
+a fatal error.
+.SH DOMAIN
+Keys are strictly parsed with full\-string, finite and range validation.
+Percentages are 0\-100.
+.TP
+.B UnredirectFullscreen = YES|NO
+Allow a topmost window that covers the entire X root to bypass
+compositing when it is rectangular, opaque, fully opaque after every
+rule.
+.B _NET_WM_STATE_FULLSCREEN
+window normally qualifies by covering the root; the state hint itself
+has no effect beyond that. A client can ask to be kept composited by
+setting
+.B _NET_WM_BYPASS_COMPOSITOR = 2 .
+.B _NET_WM_BYPASS_COMPOSITOR = 1
+is accepted as a request for unredirection but grants nothing beyond the
+identical
+\-appearance rules above; a window that does not meet them is never
+unredirected. This key alone does not make windows unredirectable; the
+appearance rules still apply.
+.TP
+.B UnredirectDelayMs = 0..60000 (default 0)
+Delay new unredirect grants until the window has remained eligible
+continuously for this many milliseconds. Map, stacking, geometry, shape,
+opacity and property transitions reset the waiting period whenever they
+make the window ineligible. Re-direction is never delayed. Zero retains
+immediate grants; 100\-250 ms is recommended to avoid flicker during
+fullscreen transitions. The window is repainted normally while it waits.
+.TP
+.B UseDamage = YES|NO (default YES)
+Paint and publish only the accumulated damaged area instead of the whole
+screen each frame. Damage rectangles, window geometry and shadow extents,
+wallpaper reloads and output changes are merged into a bounded XFixes
+region. Setting NO forces a full-screen repaint every frame, which is a
+conservative escape hatch for buggy clients or drivers.
+.TP
+.B DisableComposite = YES|NO (default NO)
+Tear the root redirection down and stop painting, exactly as if the
+daemon had been paused, while keeping the daemon running and able to
+recompose when the key is set back to NO and the configuration is
+reloaded. Intended as the persistent companion to the transient
+.B \-\-pause
+control: the daemon follows the Window Maker shutdown rule and a
+restarted Window Maker recomposes automatically, unless this key is
+still YES.
+.TP
+.B ShowFrameShadow = YES|NO
+Drop shadows on regular managed windows.
+.TP
+.B ShowDockShadow = YES|NO
+Drop shadows on dock, clip and application icon windows.
+.TP
+.B ShowNotificationShadow = YES|NO
+Drop shadows on notification-classified windows, such as the
+workspace-name label. Defaults to NO because these are transient
+undecorated surfaces, not frames.
+.TP
+.B ShowPopupShadow = YES|NO
+Drop shadows on popup\-classified windows (menus, tooltips, combo
+boxes, DND).
+.TP
+.B ShadowOpacity = 0..100
+Shadow opacity in percent. Zero disables shadow painting entirely.
+.TP
+.B ShadowOffsetX = N, ShadowOffsetY = N
+Shadow offset in pixels.
+.TP
+.B ShadowColor = "#rrggbb"
+Shadow tint, applied at paint time (not part of the mask cache key).
+.TP
+.B InactiveDim = 0..100 (default 0)
+Darken unfocused regular windows toward black instead of fading them:
+the RGB channels are multiplied by (1 \- dim/100) at paint time and the
+window stays fully opaque. When greater than zero, the rule replaces
+InactiveOpacity for unfocused regular windows. Dock, popup and WM
+helper windows never receive this factor, and a dimmed window is never
+eligible for fullscreen unredirection because its composited output
+differs from what the client would draw itself.
+.TP
+.B InactiveOpacity = 0..100 (default 75)
+Opacity factor for managed regular windows that are not the focused
+window. 100 disables the rule. Dock, popup and WM helper windows never
+receive this factor.
+.TP
+.B MoveOpacity = 0..100
+Opacity factor while a managed window is being moved. 100 disables it.
+.TP
+.B ResizeOpacity = 0..100
+Opacity factor while a managed window is being resized. 100 disables it.
+.TP
+.B PopupOpacity = 0..100
+Opacity factor for popup\-classified windows. 100 disables it.
+.TP
+.B WireframeFillColor = "#rrggbb"
+Interior fill color used by the window manager for the composited
+wireframe during non\-opaque move/resize and snap previews. The default
+is #336699.
+.TP
+.B WireframeFillOpacity = 0..100 (default 30)
+Opacity of the wireframe interior fill. Zero disables the fill while
+keeping the black and white outline.
+.TP
+.B HorizScrollOpacity = YES|NO
+Map Modifier+Shift+Button6/7 to opacity down/up over client windows.
+.TP
+.B ExitWithoutWmakerMinutes = 0..10080 (default 10)
+Give up and exit after this many minutes in a row without a stable IPC
+connection to Window Maker. A connection that survives at least five
+seconds resets the countdown. Zero disables the watchdog.
+.TP
+.B OpacityScrollStep = 5..100
+Opacity percent change per wheel notch or key press.
+.SH SIGNALS
+.TP
+.B SIGHUP
+Reload the
+.B WCompositor
+domain from disk. Revalidation invalidates only
+the affected caches and reevaluates opacity, shadows and
+unredirection.
+.TP
+.B SIGUSR1
+With
+.BR \-\-metrics ,
+print cumulative event-drain counters and per-screen frame, damage,
+publication-latency, suppression and Present counters to standard error.
+Without
+.BR \-\-metrics ,
+this signal has no visible effect.
+.TP
+.B SIGTERM , SIGINT
+Release all redirections and exit cleanly.
+.SH EXIT STATUS
+.TP
+.B 0
+Clean exit on SIGTERM, SIGINT, a lost X connection, or the
+.B ExitWithoutWmakerMinutes
+watchdog.
+.TP
+.B 1
+Startup failure, typically because a compositor already owns
+.BR _NET_WM_CM_S<n> .
+.SH FILES
+.TP
+.I ~/.config/WindowMaker/WCompositor
+XDG location of the
+.B WCompositor
+domain.
+.TP
+.I ~/GNUstep/Defaults/WCompositor
+Legacy location of the
+.B WCompositor
+domain.
+.SH SEE ALSO
+.BR wmaker (1),
+.BR wmakermsg (1),
+.BR wmsoundd (1),
+.BR wmtouchd (1)

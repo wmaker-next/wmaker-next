@@ -3,6 +3,47 @@ NEWS for veteran Window Maker users
 
 -- next
 
+Compositor daemon (wmcompd)
+---------------------------
+
+A new optional compositing daemon, wmcompd(1), paints the screen with
+Composite and XRender through cairo. It is a separate process, runs
+like wmclipd or wmsoundd, and is built by default when xcb-composite,
+xcb-damage and xcb-render are available. Configure with
+--disable-wmcompd to turn it off. It makes _NET_WM_WINDOW_OPACITY
+effective, composites ARGB windows, applies whole-window opacity and
+inactive/move/resize/popup rules, paints drop shadows on regular, dock
+and popup windows, and unredirects a fullscreen window that covers the
+root when it is topmost, rectangular, fully opaque and not
+bypass-excluded, re-redirecting it the moment any of that stops
+holding. It owns _NET_WM_CM_S<n> for each X screen it manages. Killing
+it releases the redirections and the windows stay usable.
+
+The WM gained Modifier+Shift+scroll over a window to adjust its
+opacity, and OpacityUpKey, OpacityDownKey, OpacityResetKey bindings
+(all unbound by default). _NET_WM_WINDOW_TYPE is published on dock,
+clip, application icons, menus and OSD windows so the daemon can
+classify them, and wmakermsg action knows OpacityUp, OpacityDown and
+OpacityReset for the same gestures from WMTouch. The composited
+wireframe fill is configurable with WireframeFillColor and
+WireframeFillOpacity in WCompositor. Zero opacity leaves only the
+outline.
+
+On servers with Present available wmcompd presents its back buffer
+with xcb_present_pixmap, otherwise it paces with a monotonic poll loop
+at the refresh rate and is explicit that this is pacing only, never
+vblank-synchronized or tear-free.
+
+WPrefs gained a Compositor toggle in the Rendering frame on the Other
+Configuration panel (the frame was renamed from Smoothing, since it
+also holds the font antialiasing and smooth image scaling switches).
+Writing the toggle stores DisableComposite in the WCompositor domain
+and wmcompd tears its redirection down and stops painting, leaving
+clients to render directly to the screen, until the key is cleared and
+the domain is reloaded; the change is picked up live. A sparse user
+domain is seeded from the installed global domain before the key is
+written, so it never shadows the remaining defaults.
+
 Dock auto-hide
 --------------
 
