@@ -60,8 +60,13 @@ enum WIPCEvent {
 	WIPC_EV_SCREENSHOT,
 	WIPC_EV_DISPLAY_POWER,
 	WIPC_EV_SOUND,
+	WIPC_EV_COMPOSITOR,
 	WIPC_EV_COUNT
 };
+
+/* wire names for the WIPCEvent values, shared by the WM and its IPC
+ * clients so both validate the same table */
+extern const char *const wIPCEventNames[WIPC_EV_COUNT];
 
 /* Sound event table: identifier suffix, IPC wire name, WMSound domain
  * key. The domain keys must stay in sync with WMSound.in */

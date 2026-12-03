@@ -48,6 +48,11 @@ Monitor mode. Subscribe to the named event types and print one event per
 line until the connection closes or the process is terminated. Output is
 flushed after every event so it can be consumed with
 .BR "while read -r" .
+At least one event type is required and names are validated client-side;
+an unknown name is rejected with the list of valid events on stderr and a
+non-zero exit before connecting. If the server refuses the subscription,
+the reason is printed on stderr and the exit status is
+.BR 2 .
 .TP
 .B \-q
 Suppress the reply body, exit status alone reflects success.
@@ -133,7 +138,9 @@ request broadcasts a tick event carrying its payload argument.
 .BR dialog ,
 .BR tick ,
 .BR screenshot ,
-.BR display_power .
+.BR display_power ,
+.BR sound ,
+.BR compositor .
 .SH EXIT STATUS
 .B 0
 success,
@@ -142,7 +149,7 @@ transport failure (could not connect, read, write, or protocol error),
 .B 2
 the server replied
 .I success = NO
-to a command verb.
+to a command verb or to a subscription.
 .SH SEE ALSO
 .BR wmaker (1),
 .BR wdread (1),

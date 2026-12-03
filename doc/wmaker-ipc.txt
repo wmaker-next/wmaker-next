@@ -111,8 +111,19 @@ Event types (type field = (1u<<31) | id)
                    "appexit"|"dock"|"undock"|"kaboom"|"startup"|
                    "shutdown"|"workspace"|"screenshot"|"lock";
                    screen=N; workspace=N;}
+    9  compositor  interaction: {change="start"|"mode"|"end";
+                    mode="move"|"resize"; id="0xCLIENT"; frame="0xFRAME";
+                    screen=N;}
 
-workspace, window, screenshot and sound are screen-scoped, the rest are process-scoped.
+workspace, window, screenshot, sound and compositor are screen-scoped, the
+rest are process-scoped.
+
+compositor interaction events fire only for opaque mouse/keyboard moves
+and resizes (wireframe drags move nothing until completion): start
+after the movement threshold is crossed or after the keyboard
+move/resize grab succeeds, mode when the keyboard resize/move mode
+flips, end from every exit path, once per affected window for
+selected multi-window moves.
 
 display_power is emitted on every actual transition of the global
 display_off flag regardless of source. The DisplayOffCommand and

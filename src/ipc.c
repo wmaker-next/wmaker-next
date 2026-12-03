@@ -97,11 +97,6 @@ struct WIPCClient {
 	struct WIPCClient *next;
 };
 
-static const char *event_names[WIPC_EV_COUNT] = {
-	"workspace", "window", "shutdown", "child_exit", "dialog", "tick",
-	"screenshot", "display_power", "sound"
-};
-
 /* set on first wIPCServerStart() so notification observers register once */
 static int ipc_observers_registered;
 
@@ -1228,7 +1223,7 @@ static void handle_subscribe(struct WIPCClient *c, const char *body)
 			continue;
 		name = WMGetFromPLString(e);
 		for (j = 0; j < WIPC_EV_COUNT; j++) {
-			if (strcmp(event_names[j], name) == 0) {
+			if (strcmp(wIPCEventNames[j], name) == 0) {
 				c->sub_mask |= (1u << j);
 				if (j == WIPC_EV_TICK)
 					want_tick = 1;
@@ -2142,6 +2137,27 @@ void wIPCEmitSound(WScreen *scr, const char *event)
 	pl_dict_put(d, "screen", pl_int(scr->screen));
 	pl_dict_put(d, "workspace", pl_int(scr->current_workspace));
 	wIPCBroadcast(scr, WIPC_EV_SOUND, d);
+	WMReleasePropList(d);
+}
+
+void wIPCEmitCompositorInteraction(WScreen *scr, const char *change,
+				    const char *mode, unsigned long client,
+				    unsigned long frame)
+{
+	WMPropList *d;
+	char client_str[24], frame_str[24];
+
+	if (!wIPCIsSubscribed(scr, WIPC_EV_COMPOSITOR))
+		return;
+	snprintf(client_str, sizeof(client_str), "0x%lx", client);
+	snprintf(frame_str, sizeof(frame_str), "0x%lx", frame);
+	d = WMCreatePLDictionary(NULL, NULL);
+	pl_dict_put(d, "change", pl_string(change));
+	pl_dict_put(d, "mode", pl_string(mode));
+	pl_dict_put(d, "id", pl_string(client_str));
+	pl_dict_put(d, "frame", pl_string(frame_str));
+	pl_dict_put(d, "screen", pl_int(scr->screen));
+	wIPCBroadcast(scr, WIPC_EV_COMPOSITOR, d);
 	WMReleasePropList(d);
 }
 

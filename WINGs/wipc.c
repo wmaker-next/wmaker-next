@@ -39,6 +39,13 @@
 
 #include <WINGs/WIPC.h>
 
+const char *const wIPCEventNames[] = {
+	"workspace", "window", "shutdown", "child_exit", "dialog", "tick",
+	"screenshot", "display_power", "sound", "compositor"
+};
+_Static_assert(sizeof(wIPCEventNames) / sizeof(wIPCEventNames[0]) == WIPC_EV_COUNT,
+	       "wIPCEventNames must list every WIPCEvent");
+
 /* standalone allocation helpers mirroring wmalloc/wfree semantics
  * (zero-initialised, abort on exhaustion) so this file does not
  * reference libWUtil symbols */

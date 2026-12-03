@@ -64,5 +64,8 @@ void wIPCEmitDialog(struct _WScreen *scr, const char *kind,
 void wIPCEmitScreenshot(struct _WScreen *scr, const char *path, int mode);
 void wIPCEmitDisplayPower(int off, const char *source);
 void wIPCEmitSound(struct _WScreen *scr, const char *event);
+void wIPCEmitCompositorInteraction(struct _WScreen *scr, const char *change,
+				    const char *mode, unsigned long client,
+				    unsigned long frame);
 
 #endif /* _WM_IPC_H_ */
