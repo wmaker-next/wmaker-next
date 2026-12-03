@@ -693,11 +693,31 @@ float WMGetUDFloatForKey(WMUserDefaults * database, const char *defaultName)
 	return value;
 }
 
-bool WMGetUDBoolForKey(WMUserDefaults * database, const char *defaultName)
+/* Strict boolean text, one shared interpretation for domains written
+ * by any tool: YES/TRUE/ON/1 and NO/FALSE/OFF/0, case insensitive.
+ * Anything else is invalid and *out is left untouched */
+bool WMParseBoolString(const char *s, bool *out)
+{
+	if (!s || !*s || !out)
+		return false;
+	if (strcasecmp(s, "YES") == 0 || strcasecmp(s, "TRUE") == 0
+	    || strcasecmp(s, "ON") == 0 || strcmp(s, "1") == 0) {
+		*out = true;
+		return true;
+	}
+	if (strcasecmp(s, "NO") == 0 || strcasecmp(s, "FALSE") == 0
+	    || strcasecmp(s, "OFF") == 0 || strcmp(s, "0") == 0) {
+		*out = false;
+		return true;
+	}
+	return false;
+}
+
+bool WMGetUDBoolForKey(WMUserDefaults *database, const char *defaultName)
 {
 	WMPropList *val;
-	int value;
 	char *str;
+	bool translated;
 
 	val = WMGetUDObjectForKey(database, defaultName);
 
@@ -711,15 +731,8 @@ bool WMGetUDBoolForKey(WMUserDefaults * database, const char *defaultName)
 	if (!str)
 		return false;
 
-	if (sscanf(str, "%i", &value) == 1 && value != 0)
-		return true;
-
-	if (strcasecmp(str, "YES") == 0)
-		return true;
-
-	if (strcasecmp(str, "Y") == 0)
-		return true;
-
+	if (WMParseBoolString(str, &translated))
+		return translated;
 	return false;
 }
 

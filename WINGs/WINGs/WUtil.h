@@ -991,6 +991,11 @@ int WMGetUDIntegerForKey(WMUserDefaults *database, const char *defaultName);
 
 float WMGetUDFloatForKey(WMUserDefaults *database, const char *defaultName);
 
+/* Strict boolean text parse shared by all WCompositor/WindowMaker
+ * domain readers: YES/TRUE/ON/1 and NO/FALSE/OFF/0, case insensitive.
+ * Returns false and leaves *out untouched for invalid values */
+bool WMParseBoolString(const char *s, bool *out);
+
 bool WMGetUDBoolForKey(WMUserDefaults *database, const char *defaultName);
 
 void WMSetUDStringForKey(WMUserDefaults *database, const char *value,
