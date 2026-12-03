@@ -52,6 +52,7 @@ typedef struct _Panel {
 	WMFrame *smoF;
 	WMButton *smoB;
 	WMButton *aaB;
+	WMButton *compB;
 } _Panel;
 
 #define ICON_FILE	"configs"
@@ -63,6 +64,7 @@ typedef struct _Panel {
 #define SUPERF_IMAGE	"moreanim"
 #define SOUND_IMAGE	"sound"
 #define SMOOTH_IMAGE	"smooth"
+#define COMPOSITOR_IMAGE	"compositor"
 #define SPEED_IMAGE 	"speed%i"
 #define SPEED_IMAGE_S 	"speed%is"
 #define ARQUIVO_XIS	"xis"
@@ -90,6 +92,7 @@ static void showData(_Panel *panel)
 	WMSetButtonSelected(panel->sfxB, !GetBoolForKey("DisableSound"));
 	WMSetButtonSelected(panel->smoB, GetBoolForKey("SmoothWorkspaceBack"));
 	WMSetButtonSelected(panel->aaB, GetWMGlobalBoolForKey("AntialiasedText", true));
+	WMSetButtonSelected(panel->compB, !GetCompositorBoolForKey("DisableComposite", false));
 }
 
 static void createPanel(Panel *p)
@@ -180,15 +183,15 @@ static void createPanel(Panel *p)
 	WMMapSubwidgets(panel->icoF);
 	WMMapSubwidgets(panel->shaF);
 
-    /***************** Smoothed Scaling *****************/
+    /***************** Rendering *****************/
 	panel->smoF = WMCreateFrame(panel->box);
 	WMResizeWidget(panel->smoF, 268, 100);
 	WMMoveWidget(panel->smoF, 237, 120);
-	WMSetFrameTitle(panel->smoF, _("Smoothing"));
+	WMSetFrameTitle(panel->smoF, _("Rendering"));
 
 	panel->smoB = WMCreateButton(panel->smoF, WBTToggle);
 	WMResizeWidget(panel->smoB, 76, 70);
-	WMMoveWidget(panel->smoB, 53, 20);
+	WMMoveWidget(panel->smoB, 10, 20);
 	WMSetButtonFont(panel->smoB, font);
 	WMSetButtonText(panel->smoB, _("Images"));
 	WMSetButtonImagePosition(panel->smoB, WIPAbove);
@@ -227,7 +230,7 @@ static void createPanel(Panel *p)
 
 	panel->aaB = WMCreateButton(panel->smoF, WBTToggle);
 	WMResizeWidget(panel->aaB, 76, 70);
-	WMMoveWidget(panel->aaB, 139, 20);
+	WMMoveWidget(panel->aaB, 96, 20);
 	WMSetButtonFont(panel->aaB, font);
 	WMSetButtonText(panel->aaB, _("Font edges"));
 	WMSetButtonImagePosition(panel->aaB, WIPAbove);
@@ -242,6 +245,25 @@ static void createPanel(Panel *p)
 	}
 	WMSetBalloonTextForView(_("Render fonts with antialiased (smooth) edges.\n"
 			  "Applies to all WINGs applications immediately."), WMWidgetView(panel->aaB));
+
+	panel->compB = WMCreateButton(panel->smoF, WBTToggle);
+	WMResizeWidget(panel->compB, 76, 70);
+	WMMoveWidget(panel->compB, 182, 20);
+	WMSetButtonFont(panel->compB, font);
+	WMSetButtonText(panel->compB, _("Compositor"));
+	WMSetButtonImagePosition(panel->compB, WIPAbove);
+	CreateImages(scr, rc, xis, COMPOSITOR_IMAGE, &altIcon, &icon);
+	if (icon) {
+		WMSetButtonImage(panel->compB, icon);
+		WMReleasePixmap(icon);
+	}
+	if (altIcon) {
+		WMSetButtonAltImage(panel->compB, altIcon);
+		WMReleasePixmap(altIcon);
+	}
+	WMSetBalloonTextForView(_("Composite windows with transparency, shadows\n"
+			 "and unredirected fullscreen windows. Requires\n"
+			 "the wmcompd daemon. Takes effect immediately."), WMWidgetView(panel->compB));
 
 	WMMapSubwidgets(panel->smoF);
 
@@ -428,6 +450,7 @@ static bool storeData(_Panel *panel)
 	SetBoolForKey(!WMGetButtonSelected(panel->sfxB), "DisableSound");
 	SetBoolForKey(WMGetButtonSelected(panel->smoB), "SmoothWorkspaceBack");
 	SetWMGlobalBoolForKey(WMGetButtonSelected(panel->aaB), "AntialiasedText");
+	SetCompositorBoolForKey(!WMGetButtonSelected(panel->compB), "DisableComposite");
 
 	return true;
 }

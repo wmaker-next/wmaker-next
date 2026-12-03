@@ -75,6 +75,13 @@ static char *WMSoundDBPath;
 /* installed global WMSound domain. Read-only */
 static WMPropList *WMSoundGlobalDB;
 
+/* staged WCompositor writes: the Configurations panel collects into
+ * the user domain at save time instead of writing the file mid-gather,
+ * so a failed save never commits the compositor domain alone */
+static char *compositor_pending_key;
+static bool compositor_pending_value;
+static bool compositor_pending;
+
 static bool TIFFOK = false;
 
 #define INITIALIZED_PANEL	(1<<0)
@@ -83,6 +90,7 @@ static void loadConfigurations(WMScreen * scr, WMWindow * mainw);
 static void loadSoundDomain(WMScreen *scr, WMWindow *mainw);
 
 static bool savePanelData(Panel *panel);
+static bool flushCompositorDomain(void);
 
 static void prepareForClose(void);
 
@@ -169,6 +177,10 @@ static void save(WMWidget * w, void *data)
 	/* Parameter not used, but tell the compiler that it is ok */
 	(void) data;
 
+	/* staged compositor keys from an earlier gather must not leak
+	 * into this save when its panel is not initialized */
+	compositor_pending = false;
+
 	snapshot = WindowMakerDB ? WMDeepCopyPropList(WindowMakerDB) : NULL;
 
 	/*    puts("gathering data"); */
@@ -234,6 +246,14 @@ static void save(WMWidget * w, void *data)
 	if (WMSoundDB && WMSoundDBPath
 	    && !WMWritePropListToFile(WMSoundDB, WMSoundDBPath)) {
 		reportSaveError(WMWidgetScreen(w), WMSoundDBPath);
+		return;
+	}
+
+	/* the staged compositor keys flush alongside the other save
+	 * outputs so a write failure is reported and never committed
+	 * partially by an earlier panel-store step */
+	if (!flushCompositorDomain()) {
+		reportSaveError(WMWidgetScreen(w), NULL);
 		return;
 	}
 
@@ -348,22 +368,23 @@ static void resetDefaults(WMWidget *w, void *data)
 {
 	WMScreen *scr = WMWidgetScreen(w);
 	WMPropList *reply;
-	char *wmglobalPath, *rootmenuPath;
+	char *wmglobalPath, *rootmenuPath, *wmcompositorPath;
 	int res;
 
 	(void) data;
 
 	res = WMRunAlertPanel(scr, WPrefs.win, _("Reset Defaults"),
 			      _("This will discard the settings WPrefs manages\n"
-				"(WindowMaker, WMSound, WMGLOBAL and the Applications\n"
-				"Menu) and restore the shipped defaults. Session, dock\n"
-				"and per-window attributes are not touched.\n\n"
+				"(WindowMaker, WMSound, WMGLOBAL, WCompositor and the\n"
+				"Applications Menu) and restore the shipped defaults. Session,\n"
+				"dock and per-window attributes are not touched.\n\n"
 				"Each replaced file is kept as a .wprefs-backup sibling."),
 			      _("Reset"), _("Cancel"), NULL);
 	if (res != WAPRDefault)
 		return;
 
 	wmglobalPath = wdefaultspathfordomain("WMGLOBAL");
+	wmcompositorPath = wdefaultspathfordomain("WCompositor");
 	rootmenuPath = wdefaultspathfordomain("WMRootMenu");
 
 	/* back up every user file before touching any of them, so a
@@ -371,11 +392,13 @@ static void resetDefaults(WMWidget *w, void *data)
 	if (!backupUserFile(WindowMakerDBPath)
 	    || !backupUserFile(WMSoundDBPath)
 	    || !backupUserFile(wmglobalPath)
+	    || !backupUserFile(wmcompositorPath)
 	    || !backupUserFile(rootmenuPath)) {
 		WMRunAlertPanel(scr, WPrefs.win, _("Error"),
 				_("Could not back up the current settings.\n"
 				  "Nothing was changed."), _("OK"), NULL, NULL);
 		wfree(wmglobalPath);
+		wfree(wmcompositorPath);
 		wfree(rootmenuPath);
 		return;
 	}
@@ -391,6 +414,12 @@ static void resetDefaults(WMWidget *w, void *data)
 	}
 	if (WMSoundDBPath)
 		unlink(WMSoundDBPath);
+
+	/* WCompositor domain: dropped and removed, wmcompd falls back to
+	 * the installed global domain or its built-in defaults */
+	if (wmcompositorPath)
+		unlink(wmcompositorPath);
+	wfree(wmcompositorPath);
 
 	/* WMGLOBAL: emptied */
 	clearWMGlobalDomain(wmglobalPath);
@@ -1302,6 +1331,121 @@ void SetWMGlobalBoolForKey(bool value, const char *defaultName)
 
 	WMSetUDBoolForKey(defaults, value, defaultName);
 	WMSaveUserDefaults(defaults);
+}
+
+static WMUserDefaults *compositorGlobalDefaults(void)
+{
+	char *path = wglobaldefaultspathfordomain("WCompositor");
+	WMUserDefaults *defaults = NULL;
+
+	if (path) {
+		defaults = WMGetDefaultsFromPath(path);
+		wfree(path);
+	}
+	return defaults;
+}
+
+static WMPropList *compositor_global_domain(void)
+{
+	char *path = wglobaldefaultspathfordomain("WCompositor");
+	WMPropList *domain = path ? WMReadPropListFromFile(path) : NULL;
+
+	wfree(path);
+	if (domain && !WMIsPLDictionary(domain)) {
+		WMReleasePropList(domain);
+		domain = NULL;
+	}
+	return domain;
+}
+
+/* strict boolean read for one defaults object: an absent or invalid
+ * value reports found=false so the caller falls back explicitly,
+ * mirroring wmcompd's retain-on-invalid semantics */
+static bool compositorUDBool(WMUserDefaults *defaults, const char *key,
+			     bool fallback, bool *found)
+{
+	WMPropList *obj;
+	const char *str;
+	bool parsed = fallback;
+
+	*found = false;
+	if (!defaults)
+		return fallback;
+	obj = WMGetUDObjectForKey(defaults, key);
+	if (!obj || !WMIsPLString(obj))
+		return fallback;
+	str = WMGetFromPLString(obj);
+	if (!str || !WMParseBoolString(str, &parsed))
+		return fallback;
+	*found = true;
+	return parsed;
+}
+
+bool GetCompositorBoolForKey(const char *defaultName, bool fallback)
+{
+	char *path = wdefaultspathfordomain("WCompositor");
+	WMUserDefaults *defaults = path ? WMGetDefaultsFromPath(path) : NULL;
+	bool found = false, value;
+
+	wfree(path);
+	value = compositorUDBool(defaults, defaultName, fallback, &found);
+	if (found)
+		return value;
+	value = compositorUDBool(compositorGlobalDefaults(), defaultName,
+				 fallback, &found);
+	return value;
+}
+
+void SetCompositorBoolForKey(bool value, const char *defaultName)
+{
+	/* stage only, save() flushes after the main domain is written */
+	if (compositor_pending_key)
+		wfree(compositor_pending_key);
+	compositor_pending_key = wstrdup(defaultName);
+	compositor_pending_value = value;
+	compositor_pending = true;
+}
+
+/* write the staged WCompositor keys. The user file is read, updated
+ * and written back whole (seeding from the global domain on the
+ * first write) so a sparse user file never shadows unrelated global
+ * keys wmcompd would otherwise never see. Returns false when the
+ * write failed */
+static bool flushCompositorDomain(void)
+{
+	char *userPath;
+	WMPropList *domain = NULL, *key, *obj;
+	bool ok;
+
+	if (!compositor_pending)
+		return true;
+	compositor_pending = false;
+	userPath = wdefaultspathfordomain("WCompositor");
+	if (!userPath) {
+		wfree(compositor_pending_key);
+		compositor_pending_key = NULL;
+		return false;
+	}
+	domain = WMReadPropListFromFile(userPath);
+	if (domain && !WMIsPLDictionary(domain)) {
+		WMReleasePropList(domain);
+		domain = NULL;
+	}
+	if (!domain)
+		domain = compositor_global_domain();
+	if (!domain)
+		domain = WMCreatePLDictionary(NULL, NULL);
+	key = WMCreatePLString(compositor_pending_key);
+	obj = WMCreatePLString(compositor_pending_value ? "YES" : "NO");
+	WMPutInPLDictionary(domain, key, obj);
+	WMReleasePropList(key);
+	WMReleasePropList(obj);
+	wfree(compositor_pending_key);
+	compositor_pending_key = NULL;
+	ok = WMWritePropListToFile(domain, userPath);
+	WMReleasePropList(domain);
+	wfree(userPath);
+	return ok;
 }
 
 void SetBoolForKey(bool value, const char *defaultName)

@@ -7,6 +7,7 @@ dist_xpmdata_DATA = \
 	animations.xpm \
 	appearance.xpm \
 	clip.xpm \
+	compositor.xpm \
 	configs.xpm \
 	cycleworkspaces.xpm \
 	dock.xpm \

@@ -128,6 +128,14 @@ cat > "$DEFS/WMGLOBAL" <<'EOS'
 }
 EOS
 
+# the compositor toggle as wmcompd's strict parser accepts it, the
+# seeded value must survive into the backup and must be gone after
+cat > "$DEFS/WCompositor" <<'EOS'
+{
+  DisableComposite = TRUE;
+}
+EOS
+
 # WMRootMenu as a string reference, the common layout: the real menu
 # lives next to it and the domain file just points there
 printf '"menu"\n' > "$DEFS/WMRootMenu"
@@ -243,6 +251,11 @@ check "WMGLOBAL domain emptied" \
 check "WMRootMenu backup exists" [ -f "$DEFS/WMRootMenu.wprefs-backup" ]
 check "WMRootMenu domain removed" [ ! -f "$DEFS/WMRootMenu" ]
 
+check "WCompositor backup exists" [ -f "$DEFS/WCompositor.wprefs-backup" ]
+check "WCompositor backup keeps the seeded value" \
+	grep -q 'DisableComposite = TRUE' "$DEFS/WCompositor.wprefs-backup"
+check "WCompositor domain removed" [ ! -f "$DEFS/WCompositor" ]
+
 # --- wmaker restart ---------------------------------------------------------
 note "wmaker restart"
 sleep 2
@@ -263,6 +276,8 @@ check "saved domain drops MenuStyle flat" \
 	lacks 'MenuStyle = flat' "$DEFS/WindowMaker"
 check "saved domain still parses" \
 	grep -q '^{' "$DEFS/WindowMaker"
+check "unrelated Save did not recreate WCompositor" \
+	[ ! -f "$DEFS/WCompositor" ]
 
 # --- close WPrefs -----------------------------------------------------------
 note "close WPrefs"

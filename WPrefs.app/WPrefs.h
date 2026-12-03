@@ -167,6 +167,10 @@ bool GetWMGlobalBoolForKey(const char *defaultName, bool fallback);
 
 void SetWMGlobalBoolForKey(bool value, const char *defaultName);
 
+bool GetCompositorBoolForKey(const char *defaultName, bool fallback);
+
+void SetCompositorBoolForKey(bool value, const char *defaultName);
+
 
 /* ---[ KeyboardShortcuts.c ] -------------------------------------------- */
 

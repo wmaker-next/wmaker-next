@@ -7,6 +7,7 @@ dist_tiffdata_DATA = \
 	animations.tiff \
 	appearance.tiff \
 	clip.tiff \
+	compositor.tiff \
 	configs.tiff \
 	cycleworkspaces.tiff \
 	dock.tiff \
