@@ -180,6 +180,73 @@ static void test_array(void)
 	WMFreeArray(a);
 }
 
+static int array_growth_destructor_calls;
+static void array_growth_destructor(void *item)
+{
+	array_growth_destructor_calls++;
+	wfree(item);
+}
+
+static void test_array_growth(void)
+{
+	WMArray *a;
+	WMArray *big;
+	int *value;
+	int i;
+
+	/* grow well past several doublings, order must survive */
+	a = WMCreateArray(0);
+	for (i = 0; i < 1000; i++)
+		WMAddToArray(a, (void *)(long)i);
+	CHECK(WMGetArrayItemCount(a) == 1000);
+	for (i = 0; i < 1000; i++)
+		CHECK((long)WMGetFromArray(a, i) == i);
+
+	/* insert across a growth boundary shifts the tail right */
+	WMInsertInArray(a, 500, (void *)5000L);
+	CHECK(WMGetArrayItemCount(a) == 1001);
+	CHECK((long)WMGetFromArray(a, 499) == 499);
+	CHECK((long)WMGetFromArray(a, 500) == 5000);
+	CHECK((long)WMGetFromArray(a, 501) == 500);
+	CHECK((long)WMGetFromArray(a, 1000) == 999);
+
+	/* append source whose capacity far exceeds its item count must
+	 * contribute only its item count to the destination */
+	big = WMCreateArray(4096);
+	for (i = 0; i < 2; i++)
+		WMAddToArray(big, (void *)(long)(7000 + i));
+	WMAppendArray(a, big);
+	CHECK(WMGetArrayItemCount(a) == 1003);
+	CHECK((long)WMGetFromArray(a, 1001) == 7000);
+	CHECK((long)WMGetFromArray(a, 1002) == 7001);
+	WMFreeArray(big);
+
+	/* repeated single-item appends grow correctly from tiny arrays */
+	WMFreeArray(a);
+	a = WMCreateArray(0);
+	for (i = 0; i < 40; i++) {
+		big = WMCreateArray(0);
+		WMAddToArray(big, (void *)(long)i);
+		WMAppendArray(a, big);
+		WMFreeArray(big);
+	}
+	CHECK(WMGetArrayItemCount(a) == 40);
+	for (i = 0; i < 40; i++)
+		CHECK((long)WMGetFromArray(a, i) == i);
+
+	/* destructor fires for every live item on free */
+	WMFreeArray(a);
+	array_growth_destructor_calls = 0;
+	a = WMCreateArrayWithDestructor(0, array_growth_destructor);
+	for (i = 0; i < 37; i++) {
+		value = wmalloc(sizeof(int));
+		*value = i;
+		WMAddToArray(a, value);
+	}
+	WMFreeArray(a);
+	CHECK(array_growth_destructor_calls == 37);
+}
+
 static void test_array_range(void)
 {
 	WMArray *a = WMCreateArray(0);
@@ -1080,6 +1147,7 @@ int main(void)
 	test_wpathdir();
 	test_intern();
 	test_array();
+	test_array_growth();
 	test_array_range();
 	test_userdefaults_sync();
 	test_bag();

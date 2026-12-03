@@ -12,13 +12,13 @@
  * proper credit is always appreciated :)
  */
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "WUtil.h"
 
 #define INITIAL_SIZE 8
-#define RESIZE_INCREMENT 8
 
 typedef struct W_Array {
 	void **items;		/* the array data */
@@ -26,6 +26,26 @@ typedef struct W_Array {
 	int allocSize;		/* allocated size of array */
 	WMFreeDataProc *destructor;	/* the destructor to free elements */
 } W_Array;
+
+static void reserveArray(WMArray *array, int required)
+{
+	int newSize;
+
+	if (required <= array->allocSize)
+		return;
+
+	newSize = array->allocSize > 0 ? array->allocSize : INITIAL_SIZE;
+	while (newSize < required) {
+		if (newSize > INT_MAX / 2) {
+			newSize = required;
+			break;
+		}
+		newSize *= 2;
+	}
+
+	array->items = wrealloc(array->items, sizeof(void *) * (size_t) newSize);
+	array->allocSize = newSize;
+}
 
 WMArray *WMCreateArray(int initialSize)
 {
@@ -105,10 +125,10 @@ void WMAppendArray(WMArray * array, WMArray * other)
 	if (other->itemCount == 0)
 		return;
 
-	if (array->itemCount + other->itemCount > array->allocSize) {
-		array->allocSize += other->allocSize;
-		array->items = wrealloc(array->items, sizeof(void *) * array->allocSize);
-	}
+	if ((long) array->itemCount + other->itemCount > INT_MAX)
+		return;
+
+	reserveArray(array, array->itemCount + other->itemCount);
 
 	memcpy(array->items + array->itemCount, other->items, sizeof(void *) * other->itemCount);
 	array->itemCount += other->itemCount;
@@ -120,8 +140,7 @@ void WMAddToArray(WMArray * array, void *item)
 		return;
 
 	if (array->itemCount >= array->allocSize) {
-		array->allocSize += RESIZE_INCREMENT;
-		array->items = wrealloc(array->items, sizeof(void *) * array->allocSize);
+		reserveArray(array, array->itemCount + 1);
 	}
 	array->items[array->itemCount] = item;
 
@@ -136,8 +155,7 @@ void WMInsertInArray(WMArray * array, int index, void *item)
 	wassertr(index >= 0 && index <= array->itemCount);
 
 	if (array->itemCount >= array->allocSize) {
-		array->allocSize += RESIZE_INCREMENT;
-		array->items = wrealloc(array->items, sizeof(void *) * array->allocSize);
+		reserveArray(array, array->itemCount + 1);
 	}
 	if (index < array->itemCount) {
 		memmove(array->items + index + 1, array->items + index,
