@@ -1,10 +1,10 @@
-pkgconf_DATA = WMRootMenu WMWindowAttributes WindowMaker WMState WMGLOBAL WMSound
+pkgconf_DATA = WMRootMenu WMWindowAttributes WindowMaker WMState WMGLOBAL WMSound WCompositor
 
 wpexecbindir = @wprefs_bindir@
 
-EXTRA_DIST = WMGLOBAL WMWindowAttributes.in WindowMaker.in WMState.in WMSound.in
+EXTRA_DIST = WMGLOBAL WMWindowAttributes.in WindowMaker.in WMState.in WMSound.in WCompositor.in
 
-CLEANFILES = WMWindowAttributes WindowMaker WMState WMRootMenu WMSound
+CLEANFILES = WMWindowAttributes WindowMaker WMState WMRootMenu WMSound WCompositor
 
 WMWindowAttributes: $(srcdir)/WMWindowAttributes.in
 	$(AM_V_GEN)sed -e "s:#extension#:@ICONEXT@:" \
@@ -27,3 +27,7 @@ WMRootMenu: ./../plmenu
 WMSound: $(srcdir)/WMSound.in
 	$(AM_V_GEN)sed -e "s:#pkgdatadir#:$(pkgdatadir):" $(srcdir)/WMSound.in > WMSound ; \
 	chmod 644 WMSound
+
+WCompositor: $(srcdir)/WCompositor.in
+	$(AM_V_GEN)sed -e "s:#pkgdatadir#:$(pkgdatadir):" $(srcdir)/WCompositor.in > WCompositor ; \
+	chmod 644 WCompositor

@@ -357,6 +357,7 @@ supported_xext=""
 supported_gfx=""
 supported_sound=""
 supported_input=""
+supported_compositor=""
 
 
 dnl Platform-specific Makefile setup
@@ -1246,6 +1247,31 @@ WM_OPTIONAL_DEP([WTOUCH], [libinput >= 1.19 libudev], [have_libinput],
     [BUILD_WTOUCH])
 
 
+dnl ==============================================
+dnl         Compositor daemon (Composite + Damage + Render)
+dnl ==============================================
+dnl wmcompd is a standalone compositing manager. Order-independence: it
+dnl links only xcb, xcb-composite, xcb-damage, xcb-render and cairo-xcb
+dnl plus libWUtil, and never touches libWINGs so it can be upgraded or
+dnl replaced independently of the running window manager.
+WM_OPTIONAL_DEP([WMCOMP], [xcb-composite xcb-damage xcb-render], [have_wmcomp],
+    [enable], [wmcompd],
+    [--enable-wmcompd@<:@=auto|yes|no@:>@],
+    [build the wmcompd compositing daemon @<:@default=auto@:>@],
+    [supported_compositor=" wmcompd"
+     PKG_CHECK_MODULES([XCB_PRESENT], [xcb-present],
+        [AC_DEFINE([HAVE_XCB_PRESENT], [1],
+                  [defined when xcb-present is available so wmcompd can present its back buffer instead of copying to root])
+         supported_compositor="$supported_compositor,Present"],
+        [XCB_PRESENT_CFLAGS=
+         XCB_PRESENT_LIBS=
+         supported_compositor="$supported_compositor,refresh-limited fallback only"])],
+    [wmcompd],
+    [BUILD_WMCOMPD])
+AC_SUBST(XCB_PRESENT_CFLAGS)
+AC_SUBST(XCB_PRESENT_LIBS)
+
+
 dnl
 dnl stdlib.h is checked here, because of conflict in jpeglib.h
 AC_CHECK_HEADERS(stdlib.h)
@@ -1429,6 +1455,7 @@ echo "Supported X extensions              :$supported_xext"
 echo "Supported graphic format libraries  :$supported_gfx"
 echo "Supported sound daemon              :$supported_sound"
 echo "Supported input daemon              :$supported_input"
+echo "Compositing daemon (wmcompd)        :$supported_compositor"
 echo "Unsupported features                :$unsupported"
 echo "Cairo / PangoCairo rendering        : `$PKG_CONFIG --modversion cairo` / `$PKG_CONFIG --modversion pangocairo`"
 echo "Integration-test tools found        :$drive_tools"

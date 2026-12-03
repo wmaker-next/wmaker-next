@@ -1,0 +1,85 @@
+{
+  /* Options for the wmcompd compositing daemon (see wmcompd(1)). The
+   * window manager handles the scroll and wireframe settings, wmcompd
+   * handles the remaining compositor settings. Invalid values are
+   * ignored and the previous valid value is kept. */
+
+  /* Allow a fullscreen window that wants it to bypass compositing.
+   * Still requires an opaque full-root cover. */
+  UnredirectFullscreen = YES;
+
+  /* Minimum continuous eligibility time before unredirecting, in
+   * milliseconds. Zero grants immediately, 100-250 avoids flicker.
+   * Re-direction is always immediate. */
+  UnredirectDelayMs = 0;
+
+  /* Paint and publish only the accumulated damaged area. NO forces a
+   * full repaint every frame as an escape hatch for buggy clients or
+   * drivers.  */
+  UseDamage = YES;
+
+  /* Disable compositing entirely while the daemon keeps running: the
+   * root redirection is torn down, every client renders directly to
+   * the screen, and nothing is painted until this is set back to NO
+   * and the configuration is reloaded. */
+  DisableComposite = NO;
+
+  /* Drop shadows on regular managed windows. */
+  ShowFrameShadow = YES;
+
+  /* Drop shadows on dock, clip and application icon windows. */
+  ShowDockShadow = YES;
+
+  /* Drop shadows on popup-classified windows. */
+  ShowPopupShadow = YES;
+
+  /* Drop shadows on notification-classified windows, such as the
+   * workspace-name label. Off by default because these are transient
+   * undecorated surfaces, not frames. */
+  ShowNotificationShadow = NO;
+
+  /* Shadow strength in percent, 0-100. */
+  ShadowOpacity = 50;
+
+  /* Shadow offset in pixels. */
+  ShadowOffsetX = 4;
+  ShadowOffsetY = 4;
+
+  /* Shadow color, "#rrggbb". */
+  ShadowColor = "#000000";
+
+  /* Darken unfocused regular windows toward black instead of fading
+   * them: RGB is multiplied by (1 - dim/100) at paint time and the
+   * window stays fully opaque. Greater than zero replaces the
+   * InactiveOpacity rule for unfocused regular windows. */
+  InactiveDim = 0;
+
+  /* Opacity of windows that are not the focused managed window, in
+   * percent, 0-100. 100 disables the rule. Dock, popup and WM helper
+   * windows never get this factor. */
+  InactiveOpacity = 75;
+
+  /* Opacity factor in percent for a managed window while it is being
+   * moved, 0-100. 100 disables the rule. */
+  MoveOpacity = 100;
+
+  /* Opacity factor in percent for a managed window while it is being
+   * resized, 0-100. 100 disables the rule. */
+  ResizeOpacity = 100;
+
+  /* Opacity factor in percent for popup-classified windows, 0-100.
+   * 100 disables the rule. */
+  PopupOpacity = 100;
+
+  /* Interior fill of the composited wireframe shown during non-opaque
+   * move/resize and snap previews. Zero opacity keeps only the outline. */
+  WireframeFillColor = "#336699";
+  WireframeFillOpacity = 30;
+
+  /* When YES, Mod+Shift+Button6/Button7 map to opacity down/up over
+   * client windows. */
+  HorizScrollOpacity = NO;
+
+  /* Opacity percent change per wheel notch or key press, 5-100. */
+  OpacityScrollStep = 5;
+}

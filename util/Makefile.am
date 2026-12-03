@@ -67,6 +67,15 @@ wmtouchd_LDADD = \
 	$(top_builddir)/WINGs/libWUtil.la \
 	@WTOUCH_LIBS@ $(liblist)
 endif
+if BUILD_WMCOMPD
+bin_PROGRAMS += wmcompd
+wmcompd_SOURCES = wmcompd.c wmcompd_config.h wmcompd_config.c \
+	wmcompd_shadow.h wmcompd_shadow.c
+wmcompd_CFLAGS = @WMCOMP_CFLAGS@ @XCB_PRESENT_CFLAGS@ @CAIRO_CFLAGS@
+wmcompd_LDADD = \
+	$(top_builddir)/WINGs/libWUtil.la \
+	@WMCOMP_LIBS@ @XCB_PRESENT_LIBS@ @CAIRO_LIBS@ -lxcb-randr -lxcb-shape -lxcb-xfixes @LIBM@ $(liblist)
+endif
 EXTRA_DIST += wmtouch_core.c wmtouch_core.h
 
 wxcopy_CFLAGS = @XCB_CORE_CFLAGS@

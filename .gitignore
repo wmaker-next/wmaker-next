@@ -70,6 +70,7 @@ util/wdwrite
 util/wmagnify
 util/wmaker.inst
 util/wmakermsg
+util/wmcompd
 util/wmclipd
 util/Tests/wmclipd_cliptest
 util/Tests/check_wmgenmenu
@@ -78,6 +79,7 @@ util/Tests/check_wtouch
 util/Tests/check_util_tools
 util/Tests/check_clip_geom
 util/Tests/check_wmclipd_history
+util/Tests/check_wmcompd_shadow
 util/wmgenmenu
 util/wmglyph
 util/wmiv
@@ -130,12 +132,14 @@ src/Tests/check_dockgeom
 src/Tests/check_wdefaults
 src/Tests/check_wprefs_schema
 src/Tests/check_desktopfile
+src/Tests/check_fontmatch
 src/Tests/check_cmdexpand
 src/Tests/check_layout
 src/Tests/check_xsmp
 src/Tests/check_geometry
 src/Tests/check_xlibfree
 src/Tests/check_xsettings
+src/Tests/check_keytree
 src/Tests/check_dockslots
 src/Tests/check_focusmodel
 src/Tests/check_placecompute
@@ -208,6 +212,7 @@ WindowMaker/wmmacros
 WindowMaker/Defaults/WMRootMenu
 WindowMaker/Defaults/WMState
 WindowMaker/Defaults/WMSound
+WindowMaker/Defaults/WCompositor
 WindowMaker/Defaults/WMWindowAttributes
 WindowMaker/Defaults/WindowMaker
 WindowMaker/IconSets/Default.iconset

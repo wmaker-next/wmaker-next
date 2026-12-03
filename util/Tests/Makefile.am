@@ -10,6 +10,8 @@ check_PROGRAMS += check_wmclipd_history
 TESTS += check_wmclipd_history
 check_PROGRAMS += check_wtouch
 TESTS += check_wtouch
+check_PROGRAMS += check_wmcompd_shadow
+TESTS += check_wmcompd_shadow
 check_PROGRAMS += check_util_tools
 TESTS += check_util_tools
 DRIVE_TESTS += wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipboard-paste.sh \
@@ -42,6 +44,10 @@ check_wmgenmenu_LDADD = $(top_builddir)/WINGs/libWUtil.la @INTLIBS@
 check_wmakermsg_SOURCES = check_wmakermsg.c
 check_wmakermsg_LDADD = $(top_builddir)/WINGs/libWUtil.la @INTLIBS@
 
+check_wmcompd_shadow_SOURCES = check_wmcompd_shadow.c ../wmcompd_shadow.c
+check_wmcompd_shadow_CFLAGS = @CAIRO_CFLAGS@
+check_wmcompd_shadow_LDADD = @CAIRO_LIBS@ -lm
+
 check_wtouch_SOURCES = check_wtouch.c ../wmtouch_core.c ../wmtouch_core.h
 check_wtouch_LDADD = $(top_builddir)/WINGs/libWUtil.la @INTLIBS@
 
@@ -58,7 +64,8 @@ TESTS_ENVIRONMENT = \
 	top_builddir='$(top_builddir)'; export top_builddir; \
 	top_srcdir='$(top_srcdir)'; export top_srcdir; \
 	builddir='$(builddir)'; export builddir; \
-	srcdir='$(srcdir)'; export srcdir;
+	srcdir='$(srcdir)'; export srcdir; \
+	LD_LIBRARY_PATH="$(top_builddir)/WINGs/.libs:$(top_builddir)/wrlib/.libs$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}"; export LD_LIBRARY_PATH;
 
 .PHONY: check-drive
 
