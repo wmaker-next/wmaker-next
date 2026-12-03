@@ -15,7 +15,8 @@ srcdir=${1:-.}
 builddir=${2:-.}
 fail=0
 
-for mf in $(find "$srcdir" -name Makefile.am); do
+# scratch copies of the tree (e.g. distcheck probes) are not scanned
+for mf in $(find "$srcdir" \( -path "$srcdir/tmp" -o -path "$srcdir/.git" \) -prune -o -name Makefile.am -print); do
 	dir=$(dirname "$mf")
 	# same subdirectory under the build tree, for BUILT_SOURCES that
 	# only exist there in a VPATH build (distcheck)
