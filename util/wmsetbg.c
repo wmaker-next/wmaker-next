@@ -1129,6 +1129,7 @@ static xcb_pixmap_t duplicatePixmap(RContext *rc, xcb_pixmap_t pixmap)
 	return XCB_NONE;
 }
 
+static void deleteColorPropertyLocked(void);
 static void setPixmapProperty(xcb_pixmap_t pixmap)
 {
 	static xcb_atom_t prop = XCB_ATOM_NONE;
@@ -1165,9 +1166,13 @@ static void setPixmapProperty(xcb_pixmap_t pixmap)
 	}
 	if (pixmap) {
 		uint32_t v = (uint32_t)pixmap;
+
 		WXSetFormat32N(xc, root, prop, XCB_ATOM_PIXMAP, &v, 1);
 		WXSetFormat32N(xc, root, eprop, XCB_ATOM_PIXMAP, &v, 1);
 		WXSetFormat32N(xc, root, zprop, XCB_ATOM_PIXMAP, &v, 1);
+		/* a solid color property from a previous solid background
+		 * must not survive alongside the image pixmap */
+		deleteColorPropertyLocked();
 	} else {
 		WXDeleteProperty(xc, root, prop);
 		WXDeleteProperty(xc, root, eprop);
@@ -1176,6 +1181,53 @@ static void setPixmapProperty(xcb_pixmap_t pixmap)
 
 	wXUngrabServer(xc);
 	wXFlush(xc);
+}
+
+static void deleteColorPropertyLocked(void)
+{
+	static xcb_atom_t cprop = XCB_ATOM_NONE;
+
+	if (cprop == XCB_ATOM_NONE)
+		cprop = WXInternAtom(xc, "_XROOTCOLOR_PIXEL");
+	WXDeleteProperty(xc, root, cprop);
+}
+
+static void setSolidColorProperty(uint32_t pixel)
+{
+	static xcb_atom_t cprop = XCB_ATOM_NONE;
+	static xcb_atom_t pprop = XCB_ATOM_NONE;
+	static xcb_atom_t eprop = XCB_ATOM_NONE;
+	static xcb_atom_t zprop = XCB_ATOM_NONE;
+
+	if (cprop == XCB_ATOM_NONE) {
+		cprop = WXInternAtom(xc, "_XROOTCOLOR_PIXEL");
+		pprop = WXInternAtom(xc, "_XROOTPMAP_ID");
+		eprop = WXInternAtom(xc, "ESETROOT_PMAP_ID");
+		zprop = WXInternAtom(xc, "_WMSETBG_RETAINED_PIXMAP");
+	}
+
+	wXGrabServer(xc);
+	/* the solid color is published in _XROOTCOLOR_PIXEL and the
+	 * pixmap property stays absent so a compositor can tell a solid
+	 * root background from an image */
+	WXSetFormat32N(xc, root, cprop, XCB_ATOM_CARDINAL, &pixel, 1);
+	WXDeleteProperty(xc, root, pprop);
+	WXDeleteProperty(xc, root, eprop);
+	WXDeleteProperty(xc, root, zprop);
+	wXUngrabServer(xc);
+	wXFlush(xc);
+}
+
+static bool publishSolidStillCurrent(uint32_t pixel)
+{
+	static xcb_atom_t cprop = XCB_ATOM_NONE;
+	uint32_t v;
+
+	if (cprop == XCB_ATOM_NONE)
+		cprop = WXInternAtom(xc, "_XROOTCOLOR_PIXEL");
+	if (!WXGetFormat32N(xc, root, cprop, XCB_ATOM_CARDINAL, &v, 1) || v != pixel)
+		return false;
+	return true;
 }
 
 static bool publishStillCurrent(xcb_pixmap_t pixmap)
@@ -1218,6 +1270,18 @@ static void changeTexture(RContext *rc, BackgroundTexture * texture)
 	xcb_clear_area(xc, 0, root, 0, 0, 0, 0);
 
 	wXSync(xc);
+
+	/* the solid color publishes in its own property and drops the
+	 * pixmap one, image backgrounds go through the pixmap path */
+	if (texture->solid) {
+		if (texture == applied_texture
+		    && publishSolidStillCurrent(texture->color.pixel))
+			return;
+		setSolidColorProperty(texture->color.pixel);
+		applied_texture = texture;
+		applied_pixmap = XCB_NONE;
+		return;
+	}
 
 	/* the expensive duplicate is only needed when the texture
 	 * changed or another setter replaced the published pixmap */

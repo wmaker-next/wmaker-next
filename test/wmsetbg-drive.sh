@@ -60,7 +60,10 @@ wdwrite() {
 }
 
 prop_exists() {
-    DISPLAY=$DPY xprop -root "$1" 2>/dev/null | grep -q "$1"
+    DISPLAY=$DPY xprop -root 2>/dev/null | grep -q "^$1("
+}
+prop_absent() {
+    ! DISPLAY=$DPY xprop -root 2>/dev/null | grep -q "^$1("
 }
 prop_value() {
     DISPLAY=$DPY xprop -root "$1" 2>/dev/null \
@@ -116,30 +119,44 @@ SOCKET=$(LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 wait_for 80 ipc_ready || fatal "wmaker IPC did not come up"
 sleep 0.5
 
-# --- 1. wmsetbg -p sets _XROOTPMAP_ID and ESETROOT_PMAP_ID ------------------
+# --- 1. wmsetbg -p (solid) publishes _XROOTCOLOR_PIXEL, not a pixmap --------
 note "wmsetbg -p (solid, #404040)"
 LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     DISPLAY=$DPY "$WMSETBG" -p '(solid, "#404040")' >>"$LOG" 2>&1
 sleep 0.5
-check "_XROOTPMAP_ID is set on root" prop_exists _XROOTPMAP_ID
-check "ESETROOT_PMAP_ID is set on root" prop_exists ESETROOT_PMAP_ID
-
-# Both atoms should hold the same pixmap XID
-xroot_val=$(prop_value _XROOTPMAP_ID)
-eset_val=$(prop_value ESETROOT_PMAP_ID)
-check "_XROOTPMAP_ID and ESETROOT_PMAP_ID hold the same value" \
-    [ "$xroot_val" = "$eset_val" ]
-check "pixmap XID is non-zero" [ -n "$xroot_val" ]
+check "_XROOTCOLOR_PIXEL is set on root" prop_exists _XROOTCOLOR_PIXEL
+check "_XROOTPMAP_ID is not set for a solid background" \
+    prop_absent _XROOTPMAP_ID
+check "ESETROOT_PMAP_ID is not set for a solid background" \
+    prop_absent ESETROOT_PMAP_ID
 
 # --- 2. WorkspaceBack reconfigure via wdwrite + reconfigure ----------------
 note "WorkspaceBack reconfigure"
 wdwrite WindowMaker WorkspaceBack '(solid, "rgb:60/20/20")'
 msg -q reconfigure || fail "reconfigure rejected"
 sleep 1.0
-check "_XROOTPMAP_ID still set after WorkspaceBack reconfigure" \
+check "_XROOTCOLOR_PIXEL still set after solid reconfigure" \
+    prop_exists _XROOTCOLOR_PIXEL
+check "_XROOTPMAP_ID still absent after solid reconfigure" \
+    prop_absent _XROOTPMAP_ID
+
+# --- 3. switching to a second solid keeps the color property current -------
+note "second solid reconfigure"
+wdwrite WindowMaker WorkspaceBack '(solid, "rgb:20/60/20")'
+msg -q reconfigure || fail "reconfigure rejected"
+sleep 1.0
+check "_XROOTCOLOR_PIXEL still set after second solid" \
+    prop_exists _XROOTCOLOR_PIXEL
+
+# --- 4. image background publishes the pixmap path, clears the color -------
+note "image background reconfigure"
+wdwrite WindowMaker WorkspaceBack "(spixmap, \"$ROOT/wrlib/Tests/test.png\", \"black\")"
+msg -q reconfigure || fail "reconfigure rejected"
+sleep 1.0
+check "_XROOTPMAP_ID set after image reconfigure" \
     prop_exists _XROOTPMAP_ID
-check "ESETROOT_PMAP_ID still set after WorkspaceBack reconfigure" \
-    prop_exists ESETROOT_PMAP_ID
+check "_XROOTCOLOR_PIXEL cleared after image reconfigure" \
+    prop_absent _XROOTCOLOR_PIXEL
 check "wmaker alive after wmsetbg drive" ipc_ready
 
 # --- teardown ----------------------------------------------------------------
