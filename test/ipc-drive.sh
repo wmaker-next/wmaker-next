@@ -257,6 +257,10 @@ check "get_version exits 0" [ $? -eq 0 ]
 msg -q frob >/dev/null 2>&1
 check "unknown verb exits 2" [ $? -eq 2 ]
 
+# a misspelled event name is rejected client-side before any frame is sent
+msg -q -m bogus >/dev/null 2>&1
+check "unknown event name exits 1" [ $? -eq 1 ]
+
 LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 	"$WMAKERMSG" -s "$RUNTIME/nonexistent" -q get_version >/dev/null 2>&1
 check "transport failure exits 1" [ $? -eq 1 ]

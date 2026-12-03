@@ -18,7 +18,7 @@
  *  with this program; if not, see <https://www.gnu.org/licenses/>.
  *
  *  Exit status: 0 success, 1 transport failure (connect/read/write/
- *  protocol), 2 server replied success=NO to a COMMAND.
+ *  protocol), 2 server replied success=NO to a COMMAND or SUBSCRIBE.
  */
 
 #include <errno.h>
@@ -88,10 +88,24 @@ static int do_monitor(int fd, int argc, char **argv, int quiet)
 		return 1;
 	}
 
+	/* surface the subscribe reply; a refused subscription would
+	 * otherwise leave the event stream silent forever */
+	if (wIPCRecv(fd, &type, &body, &len) < 0) {
+		fprintf(stderr, "%s: subscribe recv: %s\n", prog, strerror(errno));
+		return 1;
+	}
+	if (!reply_is_success(body)) {
+		fprintf(stderr, "%s: subscribe failed: %s\n", prog,
+			body && *body ? body : "(empty reply)");
+		wfree(body);
+		return 2;
+	}
+	wfree(body);
+
 	/* one event per line, flushed, so a `| while read -r` consumer
-	 * never stalls on stdio buffering when stdout is a pipe, the
-	 * SUBSCRIBE reply and any other non-event frame is dropped so
-	 * the documented "events only" output shape holds */
+	 * never stalls on stdio buffering when stdout is a pipe, any
+	 * non-event frame is dropped so the documented "events only"
+	 * output shape holds */
 	for (;;) {
 		if (wIPCRecv(fd, &type, &body, &len) < 0)
 			return errno == ECONNRESET ? 0 : 1;
@@ -167,6 +181,32 @@ int main(int argc, char **argv)
 	if (argc < 1 && !monitor) {
 		usage(stderr);
 		return 1;
+	}
+
+	if (monitor) {
+		int j, known;
+
+		if (argc < 1) {
+			fprintf(stderr, "%s: -m requires at least one EVENT\n", prog);
+			usage(stderr);
+			return 1;
+		}
+		for (i = 0; i < argc; i++) {
+			known = 0;
+			for (j = 0; j < WIPC_EV_COUNT; j++) {
+				if (strcmp(argv[i], wIPCEventNames[j]) == 0) {
+					known = 1;
+					break;
+				}
+			}
+			if (!known) {
+				fprintf(stderr, "%s: unknown event \"%s\" (valid:", prog, argv[i]);
+				for (j = 0; j < WIPC_EV_COUNT; j++)
+					fprintf(stderr, "%s%s", j ? "," : "", wIPCEventNames[j]);
+				fprintf(stderr, ")\n");
+				return 1;
+			}
+		}
 	}
 
 	path = socket_path ? wstrdup(socket_path) : wIPCSocketPath(NULL);
