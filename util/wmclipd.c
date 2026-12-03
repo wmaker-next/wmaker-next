@@ -55,7 +55,10 @@
 #include "xcconn.h"
 #include "../src/wconfig.h"
 
-#define IPC_RECONNECT_MS   1000
+#define IPC_RECONNECT_MIN_MS 250
+#define IPC_RECONNECT_MAX_MS 8000
+#define IPC_STABLE_MS        5000
+#define IPC_GIVEUP_MS        (10LL * 60 * 1000)
 #define SELECTION_WAIT_MS  1000
 #define INCR_WAIT_MS       5000
 #define PRIMARY_DEBOUNCE_MS 300
@@ -171,6 +174,10 @@ static long long popup_last_close_ms;
  * loop is running, so it can rebuild its list */
 static int popup_history_dirty;
 static int popup_ipc_fd = -1;
+static long long ipc_stable_ms;
+static long long giveup_deadline_ms;
+static int ipc_backoff_ms = IPC_RECONNECT_MIN_MS;
+static long long next_ipc_connect;
 static WMScreen *popup_wscr;
 static WMWindow *popup_win;
 static WMList *popup_list;
@@ -3166,6 +3173,49 @@ static int connect_ipc(void)
 	return fd;
 }
 
+static long long ipc_note_failure(long long stable_ms,
+				  long long *deadline_ms,
+				  int *backoff_ms, long long now)
+{
+	if (stable_ms > 0 && now - stable_ms >= IPC_STABLE_MS) {
+		*deadline_ms = now + IPC_GIVEUP_MS;
+		*backoff_ms = IPC_RECONNECT_MIN_MS;
+		return *backoff_ms;
+	}
+	if (*backoff_ms < IPC_RECONNECT_MAX_MS) {
+		*backoff_ms *= 2;
+		if (*backoff_ms > IPC_RECONNECT_MAX_MS)
+			*backoff_ms = IPC_RECONNECT_MAX_MS;
+	}
+	if (now >= *deadline_ms)
+		return -1;
+	return *backoff_ms;
+}
+
+/* Exits in screenshot mode, otherwise re-arms the deadline. Returns
+ * the delay or -1 to exit. */
+static long long ipc_note_failure_policy(long long now)
+{
+	long long delay = ipc_note_failure(ipc_stable_ms,
+					  &giveup_deadline_ms,
+					  &ipc_backoff_ms, now);
+	ipc_stable_ms = 0;
+	if (delay >= 0)
+		return delay;
+	if (run_screenshots) {
+		fprintf(stderr,
+			"%s: no usable IPC socket after 10 min, giving up\n",
+			prog);
+		return -1;
+	}
+	fprintf(stderr,
+		"%s: no usable IPC socket after 10 min, keeping clipboard alive\n",
+		prog);
+	giveup_deadline_ms = now + IPC_GIVEUP_MS;
+	ipc_backoff_ms = IPC_RECONNECT_MAX_MS;
+	return IPC_RECONNECT_MAX_MS;
+}
+
 static int handle_ipc_frame(int fd)
 {
 	uint32_t type, len;
@@ -4059,9 +4109,16 @@ static void drain_popup_ipc(void)
 			continue;
 		}
 		if (pfd.revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL)) {
+			long long drop_now = clip_monotonic_ms(), delay;
+
 			debug_log("IPC disconnected during popup drain");
 			close(popup_ipc_fd);
 			popup_ipc_fd = -1;
+			delay = ipc_note_failure_policy(drop_now);
+			if (delay < 0)
+				running = 0;
+			else
+				next_ipc_connect = drop_now + delay;
 		}
 		return;
 	}
@@ -4735,8 +4792,10 @@ int main(int argc, char **argv)
 {
 	struct pollfd fds[2];
 	int parse_rc, nfds, x_index, ipc_index, rc, timeout;
-	long long next_ipc_connect = 0, now;
+	long long now;
 	xcb_generic_event_t *xev = NULL;
+
+	giveup_deadline_ms = clip_monotonic_ms() + IPC_GIVEUP_MS;
 
 	prog = argv[0];
 	parse_rc = parse_args(argc, argv);
@@ -4794,9 +4853,19 @@ int main(int argc, char **argv)
 		now = clip_monotonic_ms();
 		if ((run_screenshots || history_enabled) &&
 		    popup_ipc_fd < 0 && now >= next_ipc_connect) {
+			long long delay;
+
 			popup_ipc_fd = connect_ipc();
-			if (popup_ipc_fd < 0)
-				next_ipc_connect = now + IPC_RECONNECT_MS;
+			if (popup_ipc_fd < 0) {
+				delay = ipc_note_failure_policy(now);
+				if (delay < 0)
+					running = 0;
+				else
+					next_ipc_connect = now + delay;
+			} else {
+				ipc_stable_ms = now;
+				ipc_backoff_ms = IPC_RECONNECT_MIN_MS;
+			}
 		}
 
 		nfds = 0;
@@ -4876,18 +4945,27 @@ int main(int argc, char **argv)
 		history_expire_entries();
 
 		if (ipc_index >= 0 && fds[ipc_index].revents) {
+			int drop = 0;
+
 			if (fds[ipc_index].revents & POLLIN) {
 				if (!handle_ipc_frame(popup_ipc_fd)) {
 					debug_log("IPC disconnected; will reconnect");
-					close(popup_ipc_fd);
-					popup_ipc_fd = -1;
-					next_ipc_connect = clip_monotonic_ms() + IPC_RECONNECT_MS;
+					drop = 1;
 				}
 			} else if (fds[ipc_index].revents & (POLLERR | POLLHUP | POLLNVAL)) {
 				debug_log("IPC poll error; will reconnect");
+				drop = 1;
+			}
+			if (drop) {
+				long long drop_now = clip_monotonic_ms(), delay;
+
 				close(popup_ipc_fd);
 				popup_ipc_fd = -1;
-				next_ipc_connect = clip_monotonic_ms() + IPC_RECONNECT_MS;
+				delay = ipc_note_failure_policy(drop_now);
+				if (delay < 0)
+					running = 0;
+				else
+					next_ipc_connect = drop_now + delay;
 			}
 			service_popup_tick();
 		}

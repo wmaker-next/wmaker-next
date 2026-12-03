@@ -31,6 +31,16 @@ Capturing an entry already in the ring moves the existing entry to the front
 and refreshes its age while preserving its pin state. Entries match only if
 their content type, bytes, and any path and URI metadata match.
 .PP
+When subscribed to IPC events, wmclipd reconnects to the Window Maker
+socket with exponential backoff after a disconnect or a failed connect.
+A connection that survives at least five seconds resets the backoff. If
+the socket stays unusable for ten minutes in a row (for example because
+the window manager was killed without broadcasting shutdown), wmclipd
+gives up on IPC: in screenshot mode it exits, otherwise it keeps serving
+the clipboard without the popup and keeps retrying. A restarted window
+manager is tolerated and picked up automatically, usually within a
+second.
+.PP
 Screenshot payloads are offered as
 .B image/png
 or
