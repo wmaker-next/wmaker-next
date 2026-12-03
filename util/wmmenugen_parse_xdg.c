@@ -266,35 +266,34 @@ static bool appendArgChar(char **buf, size_t *len, size_t *cap, char c)
 
 static char *join_argv(char **argv, int argc)
 {
-	char *result, *p, *quoted;
+	char *result, *p, **quotes;
 	size_t total = 0;
 	int i;
 
+	quotes = wmalloc(sizeof(char *) * (size_t) argc);
 	for (i = 0; i < argc; i++) {
-		quoted = wshellquote(argv[i]);
-		if (!quoted)
+		quotes[i] = wshellquote(argv[i]);
+		if (!quotes[i]) {
+			while (--i >= 0)
+				wfree(quotes[i]);
+			wfree(quotes);
 			return NULL;
-		total += strlen(quoted) + (i ? 1 : 0);
-		wfree(quoted);
+		}
+		total += strlen(quotes[i]) + (i ? 1 : 0);
 	}
 
 	result = wmalloc(total + 1);
 	p = result;
 	for (i = 0; i < argc; i++) {
-		size_t len;
+		size_t len = strlen(quotes[i]);
 
-		quoted = wshellquote(argv[i]);
-		if (!quoted) {
-			wfree(result);
-			return NULL;
-		}
-		len = strlen(quoted);
 		if (i)
 			*p++ = ' ';
-		memcpy(p, quoted, len);
+		memcpy(p, quotes[i], len);
 		p += len;
-		wfree(quoted);
+		wfree(quotes[i]);
 	}
+	wfree(quotes);
 	*p = '\0';
 	return result;
 }
