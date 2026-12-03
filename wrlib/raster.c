@@ -572,6 +572,9 @@ RImage *RMakeTiledImage(RImage * tile, unsigned width, unsigned height)
 		image = RGetSubImage(tile, 0, 0, width, height);
 	else {
 		int has_alpha = HAS_ALPHA(tile);
+		int bpp = has_alpha ? 4 : 3;
+		size_t row_bytes = (size_t) width * bpp;
+		int rows = tile->height < (int) height ? tile->height : (int) height;
 
 		image = RCreateImage(width, height, has_alpha);
 		if (!image)
@@ -580,22 +583,20 @@ RImage *RMakeTiledImage(RImage * tile, unsigned width, unsigned height)
 		d = image->data;
 		s = tile->data;
 
-		for (y = 0; y < height; y++) {
+		for (y = 0; y < rows; y++) {
 			for (x = 0; x < width; x += tile->width) {
 
 				w = (width - x < tile->width) ? width - x : tile->width;
 
-				if (has_alpha) {
-					w *= 4;
-					memcpy(d, s + tx * 4, w);
-				} else {
-					w *= 3;
-					memcpy(d, s + tx * 3, w);
-				}
-				d += w;
+				memcpy(d, s + tx * bpp, (size_t) w * bpp);
+				d += (size_t) w * bpp;
 			}
 
 			tx = (tx + tile->width) % tile_size;
+		}
+		for (; y < (int) height; y++) {
+			memcpy(d, d - (size_t) tile->height * row_bytes, row_bytes);
+			d += row_bytes;
 		}
 	}
 	return image;

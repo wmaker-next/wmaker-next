@@ -269,6 +269,67 @@ static void test_tile(void)
 	RReleaseImage(tile);
 }
 
+static void check_tile_matches(RImage *tile, unsigned int width, unsigned int height)
+{
+	RImage *out;
+	int bpp = (tile->format == RRGBAFormat) ? 4 : 3;
+	unsigned int x, y;
+	int c;
+
+	out = RMakeTiledImage(tile, width, height);
+	CHECK(out != NULL);
+	if (!out)
+		return;
+	CHECK(out->width == width && out->height == height);
+	CHECK(out->data != NULL);
+	for (y = 0; y < height; y++)
+		for (x = 0; x < width; x++)
+			for (c = 0; c < bpp; c++) {
+				const unsigned char *src = tile->data +
+				    ((y % tile->height) * tile->width + (x % tile->width)) * bpp + c;
+				CHECK(out->data[(y * width + x) * bpp + c] == *src);
+			}
+	RReleaseImage(out);
+}
+
+static void test_tile_exact_bytes(void)
+{
+	RImage *rgb, *rgba;
+	int x, y;
+
+	/* 3x2 tile with distinct bytes everywhere, RGB and RGBA variants */
+	rgb = RCreateImage(3, 2, 0);
+	rgba = RCreateImage(3, 2, 1);
+	for (y = 0; y < 2; y++)
+		for (x = 0; x < 3; x++) {
+			int v = y * 3 + x;
+
+			put_rgb(rgb, x, y, v + 1, v + 30, v + 60);
+			rgba->data[(y * 3 + x) * 4 + 0] = v + 1;
+			rgba->data[(y * 3 + x) * 4 + 1] = v + 30;
+			rgba->data[(y * 3 + x) * 4 + 2] = v + 60;
+			rgba->data[(y * 3 + x) * 4 + 3] = 200 + v;
+		}
+
+	/* exact vertical period, multiple horizontal tiles */
+	check_tile_matches(rgb, 6, 4);
+	/* one partial vertical period (5 = 2*2 + 1 rows) */
+	check_tile_matches(rgb, 7, 5);
+	/* non-multiple width forces a cropped trailing tile */
+	check_tile_matches(rgb, 7, 2);
+	check_tile_matches(rgb, 4, 5);
+	/* output smaller than the tile in one axis but bigger in the other */
+	check_tile_matches(rgb, 1, 7);
+	check_tile_matches(rgb, 8, 2);
+	/* odd widths and heights with alpha */
+	check_tile_matches(rgba, 6, 4);
+	check_tile_matches(rgba, 7, 5);
+	check_tile_matches(rgba, 4, 5);
+
+	RReleaseImage(rgb);
+	RReleaseImage(rgba);
+}
+
 static void test_center(void)
 {
 	RImage *src, *out;
@@ -583,6 +644,7 @@ int main(void)
 	test_flip();
 	test_rotate();
 	test_tile();
+	test_tile_exact_bytes();
 	test_center();
 	test_hsv();
 	test_combine_color();

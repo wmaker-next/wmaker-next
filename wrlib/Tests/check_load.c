@@ -616,6 +616,61 @@ static void test_pnm_reject(void)
 	CHECK(img == NULL);
 }
 
+static void test_pnm_bulk(void)
+{
+	static const unsigned char raster[3 * 2 * 3] = {
+		0, 1, 2, 3, 4, 5, 6, 7, 8,
+		9, 10, 11, 12, 13, 14, 15, 16, 17
+	};
+	const char *s;
+	char *p;
+	RImage *img;
+
+	/* 3x2 max-255 P6 decodes byte-identically through the raw path */
+	s = "P6\n3 2\n255\n";
+	p = write_sample("bulk.ppm", s, strlen(s));
+	append_bytes(p, raster, sizeof(raster));
+	img = load_noctx(p);
+	CHECK(img != NULL);
+	if (img) {
+		CHECK(img->width == 3 && img->height == 2);
+		CHECK(memcmp(img->data, raster, sizeof(raster)) == 0);
+		RReleaseImage(img);
+	}
+
+	/* CRLF after maxval: the separator is \r\n, raster starts after it */
+	s = "P6\n1 1\n255\r\n";
+	p = write_sample("crlf.ppm", s, strlen(s));
+	append_bytes(p, (const unsigned char[]){10, 20, 30}, 3);
+	expect_image("P6 CRLF separator", load_noctx(p), 1, 1, 10, 20, 30);
+
+	/* lone CR separator whose next byte isn't LF pushes that byte back;
+	 * it must come out as the first raster byte */
+	s = "P6\n1 1\n255\r";
+	p = write_sample("crpush.ppm", s, strlen(s));
+	append_bytes(p, (const unsigned char[]){0, 20, 30}, 3);
+	expect_image("P6 lone CR separator", load_noctx(p), 1, 1, 0, 20, 30);
+
+	/* a whitespace first raster byte with a CR separator lands in pushback */
+	s = "P6\n1 1\n255\r";
+	p = write_sample("crws.ppm", s, strlen(s));
+	append_bytes(p, (const unsigned char[]){0x20, 20, 30}, 3);
+	expect_image("P6 whitespace first raster", load_noctx(p), 1, 1, 0x20, 20, 30);
+
+	/* a newline first raster byte with a newline separator is raster data */
+	s = "P6\n1 1\n255\n";
+	p = write_sample("nlextra.ppm", s, strlen(s));
+	append_bytes(p, (const unsigned char[]){0x0A, 20, 30}, 3);
+	expect_image("P6 LF first raster", load_noctx(p), 1, 1, 0x0A, 20, 30);
+
+	/* a truncated raw raster is rejected, not partially loaded */
+	s = "P6\n2 2\n255\n";
+	p = write_sample("bulkcut.ppm", s, strlen(s));
+	append_bytes(p, (const unsigned char[]){1, 2, 3, 4, 5}, 5);
+	img = load_noctx(p);
+	CHECK(img == NULL);
+}
+
 static void test_xpm_transparent(void)
 {
 	/* 2x1 XPM, first pixel transparent (None), second red */
@@ -1202,6 +1257,7 @@ int main(void)
 	test_pnm_edges();
 	test_pnm_golden();
 	test_pnm_reject();
+	test_pnm_bulk();
 	test_working_set_limits();
 	test_load_budget();
 	test_limited_load();

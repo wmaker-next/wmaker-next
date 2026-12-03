@@ -270,6 +270,26 @@ static RImage *load_binary_pnm(PmReader *reader, int w, int h, int max, int chan
 	}
 
 	ptr = image->data;
+
+	/* P6 with max == 255 stores exactly the packed RGB bytes, no per-sample
+	 * scaling is needed; honor a pending pushback byte before reading raw */
+	if (channels == 3 && max == 255) {
+		size_t need = (size_t) w * h * 3;
+		size_t got = 0;
+
+		if (reader->has_pushback) {
+			reader->has_pushback = 0;
+			*ptr++ = (unsigned char) reader->pushback;
+			got = 1;
+		}
+		got += fread(ptr, 1, need - got, reader->file);
+		if (got != need) {
+			RErrorCode = RERR_BADIMAGEFILE;
+			RReleaseImage(image);
+			return NULL;
+		}
+		return image;
+	}
 	for (y = 0; y < h; y++) {
 		for (x = 0; x < w; x++) {
 			if (channels == 1) {
