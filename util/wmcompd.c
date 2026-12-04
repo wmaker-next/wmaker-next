@@ -166,6 +166,8 @@ struct surface {
 	int opaque_region_count;		/* rects stored, 0 when absent/invalid */
 
 	uint32_t bypass_compositor;	/* 0/1/2, see _NET_WM_BYPASS_COMPOSITOR */
+	uint32_t gtk_frame_extents[4];
+	bool gtk_frame_extents_valid;
 
 	/* cached bounding-shape rects, refreshed at surface_refresh and
 	 * on ShapeNotify. This saves one round trip per shadowed window per
@@ -313,6 +315,7 @@ struct wmc_globals {
 	xcb_atom_t net_wm_state_fullscreen;
 	xcb_atom_t net_wm_opaque_region;
 	xcb_atom_t net_wm_bypass_compositor;
+	xcb_atom_t gtk_frame_extents;
 	xcb_atom_t net_active_window;
 	xcb_atom_t xrootpmap;
 	xcb_atom_t xrootcolorpixel;
@@ -726,6 +729,7 @@ static void intern_atoms(void)
 	A(net_wm_state_fullscreen, "_NET_WM_STATE_FULLSCREEN");
 	A(net_wm_opaque_region, "_NET_WM_OPAQUE_REGION");
 	A(net_wm_bypass_compositor, "_NET_WM_BYPASS_COMPOSITOR");
+	A(gtk_frame_extents, "_GTK_FRAME_EXTENTS");
 	A(net_active_window, "_NET_ACTIVE_WINDOW");
 	A(xrootpmap, "_XROOTPMAP_ID");
 	A(xrootcolorpixel, "_XROOTCOLOR_PIXEL");
@@ -1060,6 +1064,13 @@ static void surface_read_bypass(struct surface *sf)
 		sf->bypass_compositor = 0;
 }
 
+static void surface_read_gtk_frame_extents(struct surface *sf)
+{
+	sf->gtk_frame_extents_valid =
+		read_format32(g.conn, sf->window, g.gtk_frame_extents,
+			      XCB_ATOM_CARDINAL, sf->gtk_frame_extents, 4, true) == 4;
+}
+
 static void surface_read_opaque_region(struct surface *sf)
 {
 	xcb_window_t target = sf->client != XCB_WINDOW_NONE ? sf->client : sf->window;
@@ -1215,6 +1226,7 @@ static void surface_refresh(struct root_screen *s, struct surface *sf)
 		surface_classify(sf);
 		surface_read_opacity(sf);
 		surface_read_bypass(sf);
+		surface_read_gtk_frame_extents(sf);
 		surface_read_opaque_region(sf);
 		sf->props_dirty = false;
 	}
@@ -1582,6 +1594,16 @@ static bool surface_inactive_dim(const struct root_screen *s,
 /* shadow rule for the class, returns true when shadows apply */
 static bool surface_show_shadow(const struct surface *sf)
 {
+	const uint32_t *ext = sf->gtk_frame_extents;
+	int inner_width = sf->width - 2 * sf->border_width;
+	int inner_height = sf->height - 2 * sf->border_width;
+
+	if (sf->depth == 32 && sf->gtk_frame_extents_valid
+	    && inner_width > 0 && inner_height > 0
+	    && (ext[0] || ext[1] || ext[2] || ext[3])
+	    && (uint64_t)ext[0] + ext[1] < (uint64_t)inner_width
+	    && (uint64_t)ext[2] + ext[3] < (uint64_t)inner_height)
+		return false;
 	switch (sf->cls) {
 	case CLASS_REGULAR:
 		return g.cfg.show_frame_shadow;
@@ -3804,6 +3826,13 @@ static void surface_property_notify(struct root_screen *s, xcb_window_t w,
 
 	sf->props_dirty = true;
 
+	if (atom == g.gtk_frame_extents && w == sf->window) {
+		surface_read_gtk_frame_extents(sf);
+		damage_add_box(s, sf->x, sf->y, sf->width, sf->height);
+		s->need_repaint = true;
+		reevaluate_unredirect(s);
+		return;
+	}
 	if (atom == g.net_wm_window_opacity) {
 		surface_read_opacity(sf);
 		damage_add_box(s, sf->x, sf->y, sf->width, sf->height);

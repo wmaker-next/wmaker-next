@@ -217,6 +217,15 @@ pixel_at() {
 		| sed -n 's/.*\(#[0-9A-Fa-f]\{6\}\).*/\1/p'
 }
 
+pixel_is() {
+	[ "$(pixel_at "$1" "$2")" = "$3" ]
+}
+
+pixel_is_not() {
+	pixel_value=$(pixel_at "$1" "$2")
+	[ -n "$pixel_value" ] && [ "$pixel_value" != "$3" ]
+}
+
 wireframe_drag() {
 	WF_CID=$1
 	WF_DX=$2
@@ -724,6 +733,116 @@ sleep 0.3
 DISPLAY=$DPY wmctrl -i -c "$(DISPLAY=$DPY wmctrl -l | awk '$NF == "STRIP_PROBE" { print $1; exit }')" >>"$LOG" 2>&1
 wait_for 50 sh -c "! DISPLAY=$DPY wmctrl -l | grep -q STRIP_PROBE" \
 	|| fatal "strip probe xterm did not exit"
+
+note "client-drawn shadows do not gain a rectangular compositor shadow"
+RELOADS_BEFORE=$(grep -c 'configuration reloaded' "$COMPLOG" 2>/dev/null)
+"$WDWRITE" WCompositor ShowFrameShadow YES >>"$LOG" 2>&1 \
+	|| fatal "could not enable frame shadows"
+"$WDWRITE" WCompositor ShowPopupShadow YES >>"$LOG" 2>&1 \
+	|| fatal "could not enable popup shadows"
+msg -q reconfigure >>"$LOG" 2>&1 || fatal "shadow reconfigure failed"
+wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $RELOADS_BEFORE ]" \
+	|| fatal "wmcompd did not reload shadow settings"
+sleep 0.5
+SHADOW_BASE=$(pixel_at 598 530)
+SHADOW_BODY_BASE=$(pixel_at 700 530)
+DISPLAY=$DPY "$COVER" --shadow-probe >"$COVERLOG" 2>&1 &
+SHADOW_PID=$!
+echo "$SHADOW_PID" >> "$PIDFILE"
+wait_for 50 sh -c "grep -q '^win=' '$COVERLOG'" \
+	|| fatal "shadow probe did not map"
+SHADOW_WIN=$(sed -n 's/^win=//p' "$COVERLOG" | head -n1)
+check "ARGB probe is composited" wait_for 50 pixel_is_not 700 530 "$SHADOW_BODY_BASE"
+check "initial client shadow margins suppress the extra shadow" \
+	wait_for 50 pixel_is 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xdotool windowsize "$SHADOW_WIN" 40 160 >>"$LOG" 2>&1 \
+	|| fatal "could not resize shadow probe"
+check "margins outside resized geometry retain the compositor shadow" \
+	wait_for 50 pixel_is_not 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xdotool windowsize "$SHADOW_WIN" 200 160 >>"$LOG" 2>&1 \
+	|| fatal "could not restore shadow probe size"
+check "margins valid after resize suppress the shadow" \
+	wait_for 50 pixel_is 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -remove _GTK_FRAME_EXTENTS >>"$LOG" 2>&1 \
+	|| fatal "could not remove shadow margins"
+check "removing margins restores the compositor shadow" \
+	wait_for 50 pixel_is_not 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -f _GTK_FRAME_EXTENTS 32c \
+	-set _GTK_FRAME_EXTENTS '24, 24, 12, 36' >>"$LOG" 2>&1 \
+	|| fatal "could not restore shadow margins"
+check "adding margins repaints the old shadow extent" \
+	wait_for 50 pixel_is 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -f _GTK_FRAME_EXTENTS 32c \
+	-set _GTK_FRAME_EXTENTS '0, 0, 0, 0' >>"$LOG" 2>&1 \
+	|| fatal "could not set zero shadow margins"
+check "zero margins retain the compositor shadow" \
+	wait_for 50 pixel_is_not 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -f _GTK_FRAME_EXTENTS 32c \
+	-set _GTK_FRAME_EXTENTS '24, 24, 12, 36' >>"$LOG" 2>&1 \
+	|| fatal "could not restore shadow margins"
+check "valid margins remove the shadow again" \
+	wait_for 50 pixel_is 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -f _GTK_FRAME_EXTENTS 32c \
+	-set _GTK_FRAME_EXTENTS '200, 1, 0, 0' >>"$LOG" 2>&1 \
+	|| fatal "could not set oversized shadow margins"
+check "out-of-bounds margins retain the compositor shadow" \
+	wait_for 50 pixel_is_not 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -f _GTK_FRAME_EXTENTS 32c \
+	-set _GTK_FRAME_EXTENTS '24, 24, 12, 36' >>"$LOG" 2>&1 \
+	|| fatal "could not restore shadow margins"
+check "valid margins remove the shadow after an invalid value" \
+	wait_for 50 pixel_is 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -f _GTK_FRAME_EXTENTS 8c \
+	-set _GTK_FRAME_EXTENTS '1, 1, 1, 1' >>"$LOG" 2>&1 \
+	|| fatal "could not set malformed shadow margins"
+check "wrong-format margins retain the compositor shadow" \
+	wait_for 50 pixel_is_not 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -f _GTK_FRAME_EXTENTS 32c \
+	-set _GTK_FRAME_EXTENTS '24, 24, 12, 36' >>"$LOG" 2>&1 \
+	|| fatal "could not restore shadow margins"
+check "valid margins remove the shadow after a wrong format" \
+	wait_for 50 pixel_is 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -f _GTK_FRAME_EXTENTS 32c \
+	-set _GTK_FRAME_EXTENTS '24, 24, 12, 36, 1' >>"$LOG" 2>&1 \
+	|| fatal "could not set overlong shadow margins"
+check "overlong margins retain the compositor shadow" \
+	wait_for 50 pixel_is_not 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -f _NET_WM_WINDOW_TYPE 32a \
+	-set _NET_WM_WINDOW_TYPE _NET_WM_WINDOW_TYPE_POPUP_MENU >>"$LOG" 2>&1 \
+	|| fatal "could not change shadow probe type"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -f _GTK_FRAME_EXTENTS 32c \
+	-set _GTK_FRAME_EXTENTS '24, 24, 12, 36' >>"$LOG" 2>&1 \
+	|| fatal "could not restore popup shadow margins"
+check "client shadow margins also suppress popup shadows" \
+	wait_for 50 pixel_is 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xprop -id "$SHADOW_WIN" -remove _GTK_FRAME_EXTENTS >>"$LOG" 2>&1 \
+	|| fatal "could not remove popup shadow margins"
+check "popup without margins has a compositor shadow" \
+	wait_for 50 pixel_is_not 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xdotool windowkill "$SHADOW_WIN" >>"$LOG" 2>&1 \
+	|| fatal "could not close shadow probe"
+wait_for 50 pid_gone "$SHADOW_PID" || fatal "shadow probe did not exit"
+check "closing the ARGB probe restores the backdrop" \
+	wait_for 50 pixel_is 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY "$COVER" --shadow-probe-rgb >"$COVERLOG" 2>&1 &
+SHADOW_PID=$!
+echo "$SHADOW_PID" >> "$PIDFILE"
+wait_for 50 sh -c "grep -q '^win=' '$COVERLOG'" \
+	|| fatal "RGB shadow probe did not map"
+SHADOW_WIN=$(sed -n 's/^win=//p' "$COVERLOG" | head -n1)
+check "non-ARGB windows keep their compositor shadows" \
+	wait_for 50 pixel_is_not 598 530 "$SHADOW_BASE"
+DISPLAY=$DPY xdotool windowkill "$SHADOW_WIN" >>"$LOG" 2>&1 \
+	|| fatal "could not close RGB shadow probe"
+wait_for 50 pid_gone "$SHADOW_PID" || fatal "RGB shadow probe did not exit"
+RELOADS_BEFORE=$(grep -c 'configuration reloaded' "$COMPLOG" 2>/dev/null)
+"$WDWRITE" WCompositor ShowFrameShadow NO >>"$LOG" 2>&1 \
+	|| fatal "could not disable frame shadows"
+"$WDWRITE" WCompositor ShowPopupShadow NO >>"$LOG" 2>&1 \
+	|| fatal "could not disable popup shadows"
+msg -q reconfigure >>"$LOG" 2>&1 || fatal "shadow reset failed"
+wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $RELOADS_BEFORE ]" \
+	|| fatal "wmcompd did not reload shadow reset"
 
 note "wireframe fill color and opacity are configurable"
 DISPLAY=$DPY xterm -title WIREFRAME_FILL_PROBE -geometry 40x8+120+120 \

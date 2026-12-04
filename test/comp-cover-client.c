@@ -19,9 +19,11 @@
 #define _POSIX_C_SOURCE 200809L
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
+#include <X11/Xutil.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -42,10 +44,50 @@ static void on_usr1(int sig)
 	repaint = 1;
 }
 
+static int shadow_probe(Display *dpy, int argb)
+{
+	XVisualInfo visual;
+	XSetWindowAttributes attr;
+	Window win;
+	Atom type, menu, extents;
+	XEvent event;
+	Visual *window_visual;
+	int depth;
+	unsigned long margins[] = { 24, 24, 12, 36 };
+
+	if (argb && !XMatchVisualInfo(dpy, DefaultScreen(dpy), 32, TrueColor, &visual)) {
+		fprintf(stderr, "comp-cover-client: no 32-bit visual\n");
+		return 1;
+	}
+	window_visual = argb ? visual.visual : DefaultVisual(dpy, DefaultScreen(dpy));
+	depth = argb ? 32 : DefaultDepth(dpy, DefaultScreen(dpy));
+	attr.override_redirect = True;
+	attr.background_pixel = 0xff808080;
+	attr.border_pixel = 0;
+	attr.colormap = XCreateColormap(dpy, DefaultRootWindow(dpy),
+				       window_visual, AllocNone);
+	win = XCreateWindow(dpy, DefaultRootWindow(dpy), 600, 450, 200, 160, 0,
+			    depth, InputOutput, window_visual,
+			    CWOverrideRedirect | CWBackPixel | CWBorderPixel | CWColormap, &attr);
+	type = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
+	menu = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_MENU", False);
+	extents = XInternAtom(dpy, "_GTK_FRAME_EXTENTS", False);
+	XChangeProperty(dpy, win, type, XA_ATOM, 32, PropModeReplace,
+			(unsigned char *)&menu, 1);
+	XChangeProperty(dpy, win, extents, XA_CARDINAL, 32, PropModeReplace,
+			(unsigned char *)margins, 4);
+	XMapWindow(dpy, win);
+	XSync(dpy, False);
+	printf("win=0x%lx\n", (unsigned long)win);
+	fflush(stdout);
+	for (;;)
+		XNextEvent(dpy, &event);
+}
+
 /* Two override-redirect windows: a lower 160x100 black window fully
  * covered by an upper black window. SIGUSR1 repaints only the lower
  * window, which leaves it with damage entirely under the upper one */
-int main(void)
+int main(int argc, char **argv)
 {
 	Display *dpy;
 	Window root, lower, upper;
@@ -58,6 +100,10 @@ int main(void)
 		fprintf(stderr, "comp-cover-client: cannot open display\n");
 		return 1;
 	}
+	if (argc == 2 && strcmp(argv[1], "--shadow-probe") == 0)
+		return shadow_probe(dpy, 1);
+	if (argc == 2 && strcmp(argv[1], "--shadow-probe-rgb") == 0)
+		return shadow_probe(dpy, 0);
 	signal(SIGUSR1, on_usr1);
 	root = DefaultRootWindow(dpy);
 	attr.override_redirect = True;
