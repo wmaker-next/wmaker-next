@@ -30,6 +30,7 @@
 #include <limits.h>
 #include <errno.h>
 #include <stdint.h>
+#include <strings.h>
 
 #include "WINGsP.h"
 #include "wconfig.h"
@@ -383,12 +384,9 @@ WMRunModalFilePanelForDirectory(WMFilePanel * panel, WMWindow * owner, const cha
 
 	WMChangePanelOwner(panel->win, owner);
 
-	WMSetFilePanelDirectory(panel, path);
-
 	switch (panel->flags.panelType) {
 	case WP_OPEN:
-		if (fileTypes)
-			panel->flags.filtered = 1;
+		panel->flags.filtered = (fileTypes != NULL);
 		panel->fileTypes = fileTypes;
 		if (name == NULL)
 			name = _("Open");
@@ -402,6 +400,9 @@ WMRunModalFilePanelForDirectory(WMFilePanel * panel, WMWindow * owner, const cha
 	default:
 		break;
 	}
+
+	/* load after assigning the filter so the initial columns honor it */
+	WMSetFilePanelDirectory(panel, path);
 
 	WMSetLabelText(panel->titleLabel, name);
 
@@ -500,6 +501,20 @@ static char *get_name_from_path(const char *path)
 	return wstrdup(&(path[size]));
 }
 
+static bool fileTypeMatches(const char *name, char **fileTypes)
+{
+	const char *ext = strrchr(name, '.');
+
+	if (!ext || ext == name || ext[1] == '\0')
+		return false;
+	ext++;
+	for (; fileTypes && *fileTypes; fileTypes++) {
+		if (strcasecmp(ext, *fileTypes) == 0)
+			return true;
+	}
+	return false;
+}
+
 #define CAST(item) (*((WMListItem**)item))
 static int comparer(const void *a, const void *b)
 {
@@ -520,6 +535,7 @@ static void listDirectoryOnColumn(WMFilePanel * panel, int column, const char *p
 	struct stat stat_buf;
 	char pbuf[PATH_MAX + 16];
 	char *name;
+	bool filtered;
 
 	assert(column >= 0);
 	assert(path != NULL);
@@ -528,6 +544,8 @@ static void listDirectoryOnColumn(WMFilePanel * panel, int column, const char *p
 	name = get_name_from_path(path);
 	WMSetBrowserColumnTitle(bPtr, column, name);
 	wfree(name);
+
+	filtered = panel->flags.filtered && panel->fileTypes && !panel->flags.showAllFiles;
 
 	dir = opendir(path);
 
@@ -560,6 +578,9 @@ static void listDirectoryOnColumn(WMFilePanel * panel, int column, const char *p
 			int isDirectory;
 
 			isDirectory = S_ISDIR(stat_buf.st_mode);
+			if (!isDirectory && filtered
+			    && !fileTypeMatches(dentry->d_name, panel->fileTypes))
+				continue;
 			WMInsertBrowserItem(bPtr, column, -1, dentry->d_name, isDirectory);
 		}
 	}
@@ -913,11 +934,11 @@ static void buttonClick(WMWidget *widget, void *p_panel)
 	WMRange range;
 
 	if (bPtr == panel->okButton) {
+		char *file = NULL;
+
 		if (!validOpenFile(panel))
 			return;
 		if (panel->flags.fileMustExist) {
-			char *file;
-
 			file = getCurrentFileName(panel);
 			if (access(file, F_OK) != 0) {
 				WMRunAlertPanel(WMWidgetScreen(panel->win), panel->win,
@@ -925,8 +946,27 @@ static void buttonClick(WMWidget *widget, void *p_panel)
 				wfree(file);
 				return;
 			}
-			wfree(file);
 		}
+		if (panel->flags.filtered && panel->fileTypes
+		    && !panel->flags.showAllFiles) {
+			struct stat st;
+			const char *base;
+
+			if (!file)
+				file = getCurrentFileName(panel);
+			if (file && stat(file, &st) == 0 && S_ISREG(st.st_mode)) {
+				base = strrchr(file, '/');
+				base = base ? base + 1 : file;
+				if (!fileTypeMatches(base, panel->fileTypes)) {
+					WMRunAlertPanel(WMWidgetScreen(panel->win), panel->win,
+							_("Error"), _("File type is not allowed."),
+							_("OK"), NULL, NULL);
+					wfree(file);
+					return;
+				}
+			}
+		}
+		wfree(file);
 		panel->flags.canceled = 0;
 	} else
 		panel->flags.canceled = 1;
