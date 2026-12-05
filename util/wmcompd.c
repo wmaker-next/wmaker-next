@@ -1365,10 +1365,6 @@ static struct surface *surface_new(struct root_screen *s, xcb_window_t w)
 	if (sf->mapped) {
 		surface_init_pixmap(sf);
 		surface_init_damage(sf);
-		/* pixels drawn before the damage existed never generate a
-		 * notification. Force an expose so the client redraws
-		 * through the damage path */
-		xcb_clear_area(g.conn, 1, sf->window, 0, 0, 0, 0);
 		/* select property changes for classification-relevant hints */
 		xcb_change_window_attributes(g.conn, w, XCB_CW_EVENT_MASK,
 				     (const uint32_t[]){ XCB_EVENT_MASK_PROPERTY_CHANGE });
