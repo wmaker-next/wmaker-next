@@ -951,7 +951,7 @@ void wScreenUpdateRootEventMask(WScreen *scr)
 	xcb_change_window_attributes(wdisp->conn, scr->root_win, XCB_CW_EVENT_MASK, (const uint32_t[]){ mask });
 }
 
-void wScreenUpdateUsableArea(WScreen *scr)
+void wScreenUpdateUsableAreaEx(WScreen *scr, bool apply_layout)
 {
 	/*
 	 * scr->totalUsableArea[] will become the usableArea used for Windowplacement,
@@ -1036,7 +1036,15 @@ void wScreenUpdateUsableArea(WScreen *scr)
 	 * placement, the EWMH property is for other clients */
 	wDockPublishStrut(scr);
 
-	wLayoutApply(scr, scr->current_workspace);
+	/* workspace switches run their own apply/restore after the usable
+	 * area settles, so they opt out of this pass */
+	if (apply_layout)
+		wLayoutApply(scr, scr->current_workspace);
+}
+
+void wScreenUpdateUsableArea(WScreen *scr)
+{
+	wScreenUpdateUsableAreaEx(scr, true);
 }
 
 static char *sessionStatePath(WScreen *scr)

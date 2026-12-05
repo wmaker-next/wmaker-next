@@ -489,6 +489,7 @@ WScreen *wScreenForWindow(xcb_window_t window);   /* slower than above functions
 void wScreenDestroy(WScreen *scr);
 void wScreenApplyIconSize(WScreen *scr);
 void wScreenUpdateUsableArea(WScreen *scr);
+void wScreenUpdateUsableAreaEx(WScreen *scr, bool apply_layout);
 void wScreenUpdateRootEventMask(WScreen *scr);
 
 /* logical <-> device px for wm-side layout that mixes WMFontHeight()

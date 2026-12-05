@@ -1108,7 +1108,7 @@ void wWorkspaceForceChange(WScreen * scr, int workspace)
 	else if (scr->clip_icon != NULL) {
 		wClipIconPaint(scr->clip_icon);
 	}
-	wScreenUpdateUsableArea(scr);
+	wScreenUpdateUsableAreaEx(scr, false);
 	wNETWMUpdateDesktop(scr);
 	showWorkspaceName(scr, workspace);
 	if (scr->workspaces[workspace]->layout == WLAYOUT_FLOAT)
@@ -1330,7 +1330,7 @@ void wWorkspaceForceChangeOnHead(WScreen *scr, int workspace, int head)
 	} else if (scr->clip_icon != NULL) {
 		wClipIconPaint(scr->clip_icon);
 	}
-	wScreenUpdateUsableArea(scr);
+	wScreenUpdateUsableAreaEx(scr, false);
 	wNETWMUpdateDesktop(scr);
 	wNETWMUpdateCurrentDesktop(scr);
 	showWorkspaceName(scr, workspace);
