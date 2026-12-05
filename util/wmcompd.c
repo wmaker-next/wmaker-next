@@ -1075,8 +1075,11 @@ static void surface_read_bypass(struct surface *sf)
 
 static void surface_read_gtk_frame_extents(struct surface *sf)
 {
+	xcb_window_t target = sf->client != XCB_WINDOW_NONE ? sf->client
+							 : sf->window;
+
 	sf->gtk_frame_extents_valid =
-		read_format32(g.conn, sf->window, g.gtk_frame_extents,
+		read_format32(g.conn, target, g.gtk_frame_extents,
 			      XCB_ATOM_CARDINAL, sf->gtk_frame_extents, 4, true) == 4;
 }
 
@@ -1600,18 +1603,34 @@ static bool surface_inactive_dim(const struct root_screen *s,
 	return true;
 }
 
+/* extents describe client-drawn margins in the client's coordinate
+ * space, so validate them against the client geometry. An undecorated
+ * root child doubles as its own client, whose geometry on the wire
+ * excludes the border */
+static void surface_client_geometry(const struct surface *sf,
+				     int *cw, int *ch)
+{
+	if (sf->client != XCB_WINDOW_NONE && sf->client != sf->window) {
+		*cw = sf->client_width;
+		*ch = sf->client_height;
+		return;
+	}
+	*cw = sf->width - 2 * sf->border_width;
+	*ch = sf->height - 2 * sf->border_width;
+}
+
 /* shadow rule for the class, returns true when shadows apply */
 static bool surface_show_shadow(const struct surface *sf)
 {
 	const uint32_t *ext = sf->gtk_frame_extents;
-	int inner_width = sf->width - 2 * sf->border_width;
-	int inner_height = sf->height - 2 * sf->border_width;
+	int cw, ch;
 
+	surface_client_geometry(sf, &cw, &ch);
 	if (sf->depth == 32 && sf->gtk_frame_extents_valid
-	    && inner_width > 0 && inner_height > 0
+	    && cw > 0 && ch > 0
 	    && (ext[0] || ext[1] || ext[2] || ext[3])
-	    && (uint64_t)ext[0] + ext[1] < (uint64_t)inner_width
-	    && (uint64_t)ext[2] + ext[3] < (uint64_t)inner_height)
+	    && (uint64_t)ext[0] + ext[1] < (uint64_t)cw
+	    && (uint64_t)ext[2] + ext[3] < (uint64_t)ch)
 		return false;
 	switch (sf->cls) {
 	case CLASS_REGULAR:
@@ -3861,7 +3880,7 @@ static void surface_property_notify(struct root_screen *s, xcb_window_t w,
 
 	sf->props_dirty = true;
 
-	if (atom == g.gtk_frame_extents && w == sf->window) {
+	if (atom == g.gtk_frame_extents) {
 		surface_read_gtk_frame_extents(sf);
 		damage_add_box(s, sf->x, sf->y, sf->width, sf->height);
 		s->need_repaint = true;
