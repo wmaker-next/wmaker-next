@@ -188,6 +188,13 @@ struct surface {
 	long long interaction_stamp_ms;
 	bool interaction_from_ipc;
 
+	/* cached wrapper for the hierarchy pixmap, the pixmap XID is
+	 * unique per storage so a match identifies the same pixmap */
+	cairo_surface_t *paint_surface;
+	xcb_pixmap_t paint_pixmap;
+	int paint_w, paint_h;
+	xcb_visualtype_t *paint_visual;
+
 	struct surface *next;
 };
 
@@ -228,6 +235,11 @@ struct root_screen {
 	xcb_pixmap_t wallpaper_pixmap;
 	cairo_surface_t *wallpaper_cairo;
 	uint32_t root_bg_pixel;
+
+	/* cached wrapper for the root-copy destination */
+	cairo_surface_t *root_cairo;
+	int root_cairo_w, root_cairo_h;
+	xcb_visualtype_t *root_cairo_visual;
 
 	struct surface *surfaces;
 	bool need_repaint;
@@ -964,6 +976,8 @@ static void surface_free(struct root_screen *s, struct surface *sf)
 		xcb_damage_destroy(g.conn, sf->damage);
 	if (sf->client_damage)
 		xcb_damage_destroy(g.conn, sf->client_damage);
+	if (sf->paint_surface)
+		cairo_surface_destroy(sf->paint_surface);
 	wfree(sf->shape_rects);
 	wfree(sf->client_shape_rects);
 	wfree(sf);
@@ -2186,6 +2200,11 @@ static void backbuf_drop(struct root_screen *s)
 		}
 		s->buf_painted[i] = false;
 	}
+	if (s->root_cairo) {
+		cairo_surface_destroy(s->root_cairo);
+		s->root_cairo = NULL;
+	}
+	s->root_cairo_visual = NULL;
 	s->backbuf_index = 0;
 }
 
@@ -2705,11 +2724,28 @@ static void paint_one_window(struct root_screen *s, cairo_t *cr,
 		return;
 
 	wv = pick_visual(s, sf);
-	src = cairo_xcb_surface_create(g.conn, sf->pixmap, wv,
-				       sf->width > 0 ? sf->width : 1,
-				       sf->height > 0 ? sf->height : 1);
-	if (cairo_surface_status(src) != CAIRO_STATUS_SUCCESS)
-		debug_log("  src surface error: %s", cairo_status_to_string(cairo_surface_status(src)));
+	if (sf->paint_surface && sf->paint_pixmap == sf->pixmap
+	    && sf->paint_w == sf->width && sf->paint_h == sf->height
+	    && sf->paint_visual == wv) {
+		src = sf->paint_surface;
+	} else {
+		if (sf->paint_surface)
+			cairo_surface_destroy(sf->paint_surface);
+		src = cairo_xcb_surface_create(g.conn, sf->pixmap, wv,
+					       sf->width > 0 ? sf->width : 1,
+					       sf->height > 0 ? sf->height : 1);
+		if (cairo_surface_status(src) == CAIRO_STATUS_SUCCESS) {
+			sf->paint_surface = src;
+			sf->paint_pixmap = sf->pixmap;
+			sf->paint_w = sf->width;
+			sf->paint_h = sf->height;
+			sf->paint_visual = wv;
+		} else {
+			debug_log("  src surface error: %s", cairo_status_to_string(cairo_surface_status(src)));
+			cairo_surface_destroy(src);
+			return;
+		}
+	}
 
 	cairo_save(cr);
 
@@ -2777,8 +2813,6 @@ static void paint_one_window(struct root_screen *s, cairo_t *cr,
 		}
 	}
 	cairo_restore(cr);
-
-	cairo_surface_destroy(src);
 }
 
 static bool paint_screen(struct root_screen *s, long long schedule_lag_ms,
@@ -2972,19 +3006,33 @@ static bool paint_screen(struct root_screen *s, long long schedule_lag_ms,
 		/* copy backbuf to root so root-capture and screenshot
 		 * tools see the composited image. Only the frame damage
 		 * leaves the buffer; the swap repaint stays internal */
-		cairo_surface_t *root_cs = cairo_xcb_surface_create(g.conn,
-								 s->root,
-								 s->root_visual,
-								 s->width, s->height);
-		cairo_t *rc = cairo_create(root_cs);
+		if (!s->root_cairo || s->root_cairo_w != s->width
+		    || s->root_cairo_h != s->height
+		    || s->root_cairo_visual != s->root_visual) {
+			if (s->root_cairo)
+				cairo_surface_destroy(s->root_cairo);
+			s->root_cairo = cairo_xcb_surface_create(g.conn,
+									 s->root,
+									 s->root_visual,
+									 s->width, s->height);
+			if (cairo_surface_status(s->root_cairo) != CAIRO_STATUS_SUCCESS) {
+				cairo_surface_destroy(s->root_cairo);
+				s->root_cairo = NULL;
+			}
+			s->root_cairo_w = s->width;
+			s->root_cairo_h = s->height;
+			s->root_cairo_visual = s->root_cairo ? s->root_visual : NULL;
+		}
+		if (s->root_cairo) {
+			cairo_t *rc = cairo_create(s->root_cairo);
 
-		if (!dfull)
-			clip_to_rects(rc, drects, fcount);
-		cairo_set_operator(rc, CAIRO_OPERATOR_SOURCE);
-		cairo_set_source_surface(rc, s->backbuf_cairo[buffer], 0, 0);
-		cairo_paint(rc);
-		cairo_destroy(rc);
-		cairo_surface_destroy(root_cs);
+			if (!dfull)
+				clip_to_rects(rc, drects, fcount);
+			cairo_set_operator(rc, CAIRO_OPERATOR_SOURCE);
+			cairo_set_source_surface(rc, s->backbuf_cairo[buffer], 0, 0);
+			cairo_paint(rc);
+			cairo_destroy(rc);
+		}
 		published = true;
 	}
 	/* damage_region was already consumed in damage_fetch_rects; the
