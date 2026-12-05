@@ -2233,6 +2233,11 @@ External wallpaper setters are not tracked and their images may be replaced
 by the configured background. Set WorkspaceBack and WorkspaceSpecificBack
 to empty arrays to leave the wallpaper to another application.
 
+After a RandR change, a mapped window that no longer fits inside a
+surviving head is snapped onto the nearest head and nudged clear of the
+dock, drawers and clips, shrinking only when necessary. Windows that
+already overlapped those boxes keep the user's arrangement.
+
 
 Titlebar language button revamp
 -------------------------------

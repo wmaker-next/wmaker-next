@@ -24,6 +24,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 #include <xcb/randr.h>
 
 #include "randr.h"
@@ -295,6 +296,242 @@ static bool wRandR_ApplyToXinerama(WScreen *scr)
 	return true;
 }
 
+typedef struct {
+	int x1, y1, x2, y2;
+} WAvoidBox;
+
+static bool rectIntersects(int x, int y, int w, int h, const WAvoidBox *box)
+{
+	return x < box->x2 && x + w > box->x1 && y < box->y2 && y + h > box->y1;
+}
+
+/* Bounding boxes of the dock, its drawers and the clips visible on the
+ * shown workspaces. Empty boxes are never emitted, so a screen with no
+ * dock and no clips yields zero. */
+static int wRandR_CollectAvoidBoxes(WScreen *scr, WAvoidBox *boxes, int max_boxes)
+{
+	int n = 0;
+	int i;
+	WDrawerChain *dc;
+
+	if (!(scr->dock && !(scr->dock->auto_hide && scr->dock->hidden)))
+		goto clips;
+
+	{
+		int min_x = INT_MAX, min_y = INT_MAX, max_x = INT_MIN, max_y = INT_MIN;
+		bool any = false;
+
+		for (i = 0; i < scr->dock->max_icons; i++) {
+			WAppIcon *btn = scr->dock->icon_array[i];
+
+			if (!btn)
+				continue;
+			any = true;
+			if (btn->x_pos < min_x)
+				min_x = btn->x_pos;
+			if (btn->y_pos < min_y)
+				min_y = btn->y_pos;
+			if (btn->x_pos + (int)w_global.config->icon_size > max_x)
+				max_x = btn->x_pos + (int)w_global.config->icon_size;
+			if (btn->y_pos + (int)w_global.config->icon_size > max_y)
+				max_y = btn->y_pos + (int)w_global.config->icon_size;
+		}
+		for (dc = scr->drawers; dc != NULL && n < max_boxes; dc = dc->next) {
+			WDock *drawer = dc->adrawer;
+
+			for (i = 0; i < drawer->max_icons; i++) {
+				WAppIcon *btn = drawer->icon_array[i];
+
+				if (!btn)
+					continue;
+				any = true;
+				if (btn->x_pos < min_x)
+					min_x = btn->x_pos;
+				if (btn->y_pos < min_y)
+					min_y = btn->y_pos;
+				if (btn->x_pos + (int)w_global.config->icon_size > max_x)
+					max_x = btn->x_pos + (int)w_global.config->icon_size;
+				if (btn->y_pos + (int)w_global.config->icon_size > max_y)
+					max_y = btn->y_pos + (int)w_global.config->icon_size;
+			}
+		}
+		if (any) {
+			boxes[n].x1 = min_x - DOCK_EXTRA_SPACE;
+			boxes[n].y1 = min_y - DOCK_EXTRA_SPACE;
+			boxes[n].x2 = max_x + DOCK_EXTRA_SPACE;
+			boxes[n].y2 = max_y + DOCK_EXTRA_SPACE;
+			n++;
+		}
+	}
+
+clips:
+	for (i = 0; i < wHeadCount(scr) && n < max_boxes; i++) {
+		int ws = w_global.config->per_head_workspaces ? scr->head_workspace[i]
+							  : scr->current_workspace;
+		WDock *clip;
+		int k;
+		bool seen = false;
+
+		if (ws < 0 || ws >= scr->workspace_count || !scr->workspaces[ws])
+			continue;
+		clip = scr->workspaces[ws]->clip;
+		if (!clip)
+			continue;
+		for (k = 0; k < n; k++) {
+			if (boxes[k].x1 == clip->x_pos - DOCK_EXTRA_SPACE
+				    && boxes[k].y1 == clip->y_pos - DOCK_EXTRA_SPACE
+				    && boxes[k].x2 == clip->x_pos + (int)w_global.config->icon_size + DOCK_EXTRA_SPACE
+				    && boxes[k].y2 == clip->y_pos + (int)w_global.config->icon_size + DOCK_EXTRA_SPACE) {
+				seen = true;
+				break;
+			}
+		}
+		if (seen)
+			continue;
+		boxes[n].x1 = clip->x_pos - DOCK_EXTRA_SPACE;
+		boxes[n].y1 = clip->y_pos - DOCK_EXTRA_SPACE;
+		boxes[n].x2 = clip->x_pos + (int)w_global.config->icon_size + DOCK_EXTRA_SPACE;
+		boxes[n].y2 = clip->y_pos + (int)w_global.config->icon_size + DOCK_EXTRA_SPACE;
+		n++;
+	}
+
+	return n;
+}
+
+/* Find the head containing the largest part of the rectangle, for clamping. */
+static int boxHeadForRect(WScreen *scr, int x, int y, int w, int h)
+{
+	WMRect rect;
+	int flags;
+
+	rect.pos.x = x;
+	rect.pos.y = y;
+	rect.size.width = w;
+	rect.size.height = h;
+	return wGetRectPlacementInfo(scr, rect, &flags);
+}
+
+/* Move a freshly relocated window out of the dock/clip boxes, shrinking
+ * it only if moving is not enough. Windows that were already overlapping
+ * before the monitor change are left alone. */
+static void wRandR_AvoidBoxes(WScreen *scr, WWindow *wwin, int old_x, int old_y)
+{
+	WAvoidBox boxes[1 + WM_MAX_HEADS * 2];
+	int nboxes;
+	int bw, wx, wy, ww, wh;
+	int frame_ext_w, frame_ext_h, client_w, client_h;
+	int b;
+
+	bw = HAS_BORDER(wwin) ? wFrameBorderWidth(wwin) : 0;
+	wx = wwin->frame_x;
+	wy = wwin->frame_y;
+	ww = (int)wwin->frame->core->width + 2 * bw;
+	wh = (int)wwin->frame->core->height + 2 * bw;
+
+	nboxes = wRandR_CollectAvoidBoxes(scr, boxes, (int)wlengthof(boxes));
+	if (nboxes == 0)
+		return;
+
+	/* a window that was already overlapping a box before the monitor
+	 * change keeps the user's arrangement */
+	for (b = 0; b < nboxes; b++) {
+		if (rectIntersects(old_x, old_y, ww, wh, &boxes[b]))
+			return;
+	}
+
+	client_w = (int)wwin->client.width;
+	client_h = (int)wwin->client.height;
+	frame_ext_w = ww - client_w;
+	frame_ext_h = wh - client_h;
+
+	for (b = 0; b < nboxes; b++) {
+		const WAvoidBox *box = &boxes[b];
+		WMRect head;
+		int hx1, hy1, hx2, hy2;
+		bool horizontal = (box->x2 - box->x1) >= (box->y2 - box->y1);
+		int new_x = wx, new_y = wy, new_cw = client_w, new_ch = client_h;
+		bool moved = false, resized = false;
+		int attempt;
+
+		if (!rectIntersects(wx, wy, ww, wh, box))
+			continue;
+
+		head = wGetRectForHead(scr, boxHeadForRect(scr, wx, wy, ww, wh));
+		hx1 = head.pos.x;
+		hy1 = head.pos.y;
+		hx2 = hx1 + (int)head.size.width;
+		hy2 = hy1 + (int)head.size.height;
+
+		for (attempt = 0; attempt < 2 && !moved && !resized; attempt++) {
+			bool squarish = (2 * (box->x2 - box->x1) < 3 * (box->y2 - box->y1))
+				&& (2 * (box->y2 - box->y1) < 3 * (box->x2 - box->x1));
+
+			if (attempt == 1 && !squarish)
+				break;
+
+			if (horizontal ^ (attempt == 1)) {
+				int below = hy2 - box->y2;
+				int above = box->y1 - hy1;
+
+				if (below >= wh) {
+					new_y = box->y2;
+					moved = true;
+				} else if (above >= wh) {
+					new_y = box->y1 - wh;
+					moved = true;
+				} else if (!wwin->flags.shaded) {
+					int side = below > above ? below : above;
+					int min_h = wwin->normal_hints && wwin->normal_hints->min_height > 0
+						? wwin->normal_hints->min_height : MIN_WINDOW_SIZE;
+
+					if (side >= min_h + frame_ext_h) {
+						new_ch = side - frame_ext_h;
+						new_y = below > above ? box->y2 : box->y1 - (new_ch + frame_ext_h);
+						new_x = wx;
+						resized = true;
+					}
+				}
+			} else {
+				int right = hx2 - box->x2;
+				int left = box->x1 - hx1;
+
+				if (right >= ww) {
+					new_x = box->x2;
+					moved = true;
+				} else if (left >= ww) {
+					new_x = box->x1 - ww;
+					moved = true;
+				} else if (!wwin->flags.shaded) {
+					int side = right > left ? right : left;
+					int min_w = wwin->normal_hints && wwin->normal_hints->min_width > 0
+						? wwin->normal_hints->min_width : MIN_WINDOW_SIZE;
+
+					if (side >= min_w + frame_ext_w) {
+						new_cw = side - frame_ext_w;
+						new_x = right > left ? box->x2 : box->x1 - (new_cw + frame_ext_w);
+						new_y = wy;
+						resized = true;
+					}
+				}
+			}
+		}
+
+		if (resized) {
+			wWindowConfigure(wwin, new_x, new_y, new_cw, new_ch);
+			ww = new_cw + frame_ext_w;
+			wh = new_ch + frame_ext_h;
+			wx = new_x;
+			wy = new_y;
+			client_w = new_cw;
+			client_h = new_ch;
+		} else if (moved && (new_x != wx || new_y != wy)) {
+			wWindowMove(wwin, new_x, new_y);
+			wx = new_x;
+			wy = new_y;
+		}
+	}
+}
+
 /* Bring any off-screen windows in */
 static void wRandR_BringAllWindowsInside(WScreen *scr)
 {
@@ -325,8 +562,13 @@ static void wRandR_BringAllWindowsInside(WScreen *scr)
 			}
 		}
 
-		if (!fully_inside)
+		if (!fully_inside) {
+			int old_x = wwin->frame_x;
+			int old_y = wwin->frame_y;
+
 			wWindowSnapToHead(wwin);
+			wRandR_AvoidBoxes(scr, wwin, old_x, old_y);
+		}
 	}
 }
 
