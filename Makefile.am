@@ -236,6 +236,7 @@ DRIVE_TESTS += test/urgent-bounce-drive.sh
 DRIVE_TESTS += test/appicon-cycle-drive.sh
 DRIVE_TESTS += test/comp-swap-drive.sh
 DRIVE_TESTS += test/comp-damage-drive.sh
+DRIVE_TESTS += test/comp-pause-drive.sh
 DRIVE_TESTS += test/opacity-session-drive.sh
 if BUILD_ACCENTPICKER
 DRIVE_TESTS += test/accent-picker-drive.sh

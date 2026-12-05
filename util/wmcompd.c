@@ -354,7 +354,9 @@ struct wmc_globals {
 	long long start_ms;
 	bool startup_repaint_done;
 	long long no_wmaker_deadline_ms;
-	bool paused;			/* wmaker gone, redirect torn down */
+	bool paused;			/* redirect torn down */
+	bool pause_manual;		/* pause requested via the control socket */
+	bool pause_shutdown;		/* wmaker gone; auto-resume when it answers */
 	bool cfg_suspended;		/* DisableComposite, redirect torn down */
 
 #ifdef HAVE_INOTIFY
@@ -381,8 +383,9 @@ static void soft_resume(struct root_screen *s);
 static void surfaces_free_all(struct root_screen *s);
 static int surface_opaque_rects(struct root_screen *s, struct surface *sf,
 			      struct occ_rect *out, int max);
-static void enter_pause(void);
+static void enter_pause(bool from_wm);
 static void leave_pause(void);
+static void pause_auto_resume(void);
 static void sync_disable_composite(void);
 static void surface_init_pixmap(struct surface *sf);
 static void surface_init_damage(struct surface *sf);
@@ -3310,12 +3313,10 @@ static void resume_screen(struct root_screen *s)
 	debug_log("screen %d: compositing resumed", s->number);
 }
 
-static void enter_pause(void)
+static void pause_teardown(void)
 {
 	struct root_screen *s;
 
-	if (g.paused)
-		return;
 	g.paused = true;
 	fprintf(stderr, WMCOMPD_PROG ": compositing paused\n");
 	/* hand the pointer devices back to their original transform:
@@ -3326,12 +3327,10 @@ static void enter_pause(void)
 		suspend_screen(s);
 }
 
-static void leave_pause(void)
+static void pause_restore(void)
 {
 	struct root_screen *s;
 
-	if (!g.paused)
-		return;
 	g.paused = false;
 	if (g.cfg_suspended)
 		return; /* kept torn down by DisableComposite */
@@ -3340,6 +3339,41 @@ static void leave_pause(void)
 		resume_screen(s);
 	for (s = g.screens; s; s = s->next)
 		reevaluate_unredirect(s);
+}
+
+static void enter_pause(bool from_wm)
+{
+	if (from_wm) {
+		if (g.pause_shutdown)
+			return;
+		g.pause_shutdown = true;
+	} else {
+		if (g.pause_manual)
+			return;
+		g.pause_manual = true;
+	}
+	if (g.paused)
+		return;
+	pause_teardown();
+}
+
+static void leave_pause(void)
+{
+	g.pause_manual = false;
+	g.pause_shutdown = false;
+	if (!g.paused)
+		return;
+	pause_restore();
+}
+
+/* wmaker answers again: drop only the shutdown cause, an explicit
+ * manual pause stays in effect until a resume command */
+static void pause_auto_resume(void)
+{
+	g.pause_shutdown = false;
+	if (g.pause_manual || !g.paused)
+		return;
+	pause_restore();
 }
 
 /* apply or revert the DisableComposite domain key: tear the
@@ -3533,7 +3567,7 @@ static void ipc_handle_shutdown(struct root_screen *s, const char *body)
 		v = WMGetFromPLDictionaryByName(pl, "change");
 		change = (v && WMIsPLString(v)) ? WMGetFromPLString(v) : NULL;
 		if (change && strcmp(change, "exit") == 0) {
-			enter_pause();
+			enter_pause(true);
 			/* drop the dying connection and wait for wmaker to be
 			 * gone for good before trying again, otherwise the first
 			 * retry lands in the backlog of the WM that is about to
@@ -3630,7 +3664,7 @@ static void ctrl_service(struct root_screen *s)
 	buf[n] = '\0';
 
 	if (strcmp(buf, "pause") == 0) {
-		enter_pause();
+		enter_pause(false);
 		return;
 	}
 	if (strcmp(buf, "resume") == 0) {
@@ -4961,10 +4995,10 @@ static void main_loop(void)
 		}
 
 		/* paused after wmaker exited: resume once wmaker answers */
-		if (g.paused)
+		if (g.pause_shutdown)
 			for (s = g.screens; s; s = s->next)
 				if (s->ipc_fd >= 0) {
-					leave_pause();
+					pause_auto_resume();
 					break;
 				}
 

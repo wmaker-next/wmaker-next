@@ -127,10 +127,10 @@ not tear-free rendering.
 .TP
 .B \-\-pause
 Pause compositing immediately: the root redirection is torn down and
-wmcompd stops publishing frames, like the automatic pause on a
-Window Maker shutdown. The daemon keeps running; send
-.B \-\-resume
-(or start Window Maker) to re-enable compositing.
+wmcompd stops publishing frames. The pause requested this way is
+explicit, unlike the automatic pause on a Window Maker shutdown: it
+stays in effect across Window Maker restarts and is lifted only by
+.BR \-\-resume .
 .TP
 .B \-\-resume
 Resume compositing after a pause: the root is redirected again,
