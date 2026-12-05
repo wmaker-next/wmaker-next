@@ -55,6 +55,9 @@ static unsigned int NumLockMask, ScrollLockMask;
  * keyboard change so grab and spare-keycode scans stay local */
 static unsigned char modifier_keycodes[256];
 
+/* modifier-map slot bitmask per keycode, bit N is slot N, rebuilt with modifier_keycodes */
+static unsigned char modifier_slot_mask[256];
+
 /* modifier-map slot indexes, the Xlib ShiftMapIndex..Mod5MapIndex
  * values; xcb's modifier mapping is the same slot order */
 enum {
@@ -84,23 +87,30 @@ static void refreshModifierKeycodes(void)
 	xcb_get_modifier_mapping_cookie_t ck;
 	xcb_get_modifier_mapping_reply_t *rep;
 	xcb_keycode_t *map;
+	unsigned char keycodes[256];
+	unsigned char slotmask[256];
 	int per_mod, i, total;
 
-	memset(modifier_keycodes, 0, sizeof(modifier_keycodes));
 	ck = xcb_get_modifier_mapping(wdisp->conn);
 	rep = xcb_get_modifier_mapping_reply(wdisp->conn, ck, NULL);
 	if (!rep)
 		return;
+	memset(keycodes, 0, sizeof(keycodes));
+	memset(slotmask, 0, sizeof(slotmask));
 	per_mod = rep->keycodes_per_modifier;
 	total = per_mod * 8;
 	map = xcb_get_modifier_mapping_keycodes(rep);
 	for (i = 0; i < total; i++) {
 		xcb_keycode_t kc = map[i];
 
-		if (kc != 0)
-			modifier_keycodes[kc] = 1;
+		if (kc != 0) {
+			keycodes[kc] = 1;
+			slotmask[kc] |= (unsigned char)(1u << (i / per_mod));
+		}
 	}
 	free(rep);
+	memcpy(modifier_keycodes, keycodes, sizeof(modifier_keycodes));
+	memcpy(modifier_slot_mask, slotmask, sizeof(modifier_slot_mask));
 }
 
 /* the shared classification against the local keymap, recomputed on
@@ -879,12 +889,9 @@ bool wXkbTypeText(const char *utf8)
 
 static bool modifierDown(unsigned int mask)
 {
-	xcb_get_modifier_mapping_cookie_t ck;
-	xcb_get_modifier_mapping_reply_t *rep;
-	xcb_keycode_t *map;
 	char keys[32];
 	xcb_query_keymap_reply_t *krep;
-	int per, slot, i;
+	int slot, i;
 	bool down = false;
 
 	if (mask == 0)
@@ -902,21 +909,13 @@ static bool modifierDown(unsigned int mask)
 	memcpy(keys, krep->keys, sizeof(keys));
 	free(krep);
 
-	ck = xcb_get_modifier_mapping(wdisp->conn);
-	rep = xcb_get_modifier_mapping_reply(wdisp->conn, ck, NULL);
-	if (!rep)
-		return false;
-	per = rep->keycodes_per_modifier;
-	map = xcb_get_modifier_mapping_keycodes(rep);
-	for (i = 0; i < per; i++) {
-		xcb_keycode_t kc = map[slot * per + i];
-
-		if (kc != 0 && keyDown(keys, kc)) {
+	for (i = 0; i < 256; i++) {
+		if ((modifier_slot_mask[i] & (unsigned char)(1u << slot))
+		    && keyDown(keys, (xcb_keycode_t)i)) {
 			down = true;
 			break;
 		}
 	}
-	free(rep);
 	return down;
 }
 
