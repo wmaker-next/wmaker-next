@@ -78,7 +78,6 @@
 #define MAX_TYPE_ATOMS 16
 #define MAX_STATE_ATOMS 32
 #define MAX_OPAQUE_REGION_RECTS 128
-#define MAX_SHADOW_CLIP_RECTS 64
 #define OCC_MAX_RECTS 128
 #define MAX_DAMAGE_FETCH_RECTS 256
 #define MAX_TREE_CHILDREN 512
@@ -169,18 +168,15 @@ struct surface {
 	uint32_t gtk_frame_extents[4];
 	bool gtk_frame_extents_valid;
 
-	/* cached bounding-shape rects, refreshed at surface_refresh and
-	 * on ShapeNotify. This saves one round trip per shadowed window per
-	 * frame */
-	xcb_rectangle_t shape_rects[MAX_SHADOW_CLIP_RECTS];
+	/* cached bounding-shape rects, refreshed at surface_refresh() and
+	 * on ShapeNotify. The list is stored dynamically and complete,
+	 * the paint path relies on every rectangle */
+	xcb_rectangle_t *shape_rects;
 	int shape_rect_count;
 	bool shape_rects_valid;
-	bool shape_fallback;		/* rects came from the interior default
-					 * instead of the server */
-	xcb_rectangle_t client_shape_rects[MAX_SHADOW_CLIP_RECTS];
+	xcb_rectangle_t *client_shape_rects;
 	int client_shape_count;
 	bool client_shape_valid;
-	bool client_shape_fallback;
 	int client_border;
 
 	/* solid-state for unredirection */
@@ -968,6 +964,8 @@ static void surface_free(struct root_screen *s, struct surface *sf)
 		xcb_damage_destroy(g.conn, sf->damage);
 	if (sf->client_damage)
 		xcb_damage_destroy(g.conn, sf->client_damage);
+	wfree(sf->shape_rects);
+	wfree(sf->client_shape_rects);
 	wfree(sf);
 }
 
@@ -2349,13 +2347,33 @@ static void paint_wallpaper(struct root_screen *s, cairo_t *cr)
 
 /* an unshaped window reports a synthetic bounding rect that falls short
  * of the border box by a column and a row, use the full interior rect */
-static int shape_get_rects(xcb_window_t w, int iw, int ih,
-			   xcb_rectangle_t *out, int max)
+static xcb_rectangle_t *shape_interior_rect(int iw, int ih, int *count_out)
+{
+	xcb_rectangle_t *out;
+
+	*count_out = 0;
+	if (iw <= 0 || ih <= 0)
+		return NULL;
+	out = wmalloc(sizeof(*out));
+	out->x = 0;
+	out->y = 0;
+	out->width = (uint16_t)iw;
+	out->height = (uint16_t)ih;
+	*count_out = 1;
+	return out;
+}
+
+/* fetch the full bounding shape. Returns a heap-allocated list
+ * with *count_out entries, or NULL with *count_out 0 when no
+ * rectangle is available (zero-sized interior or alloc failure) */
+static xcb_rectangle_t *shape_get_rects(xcb_window_t w, int iw, int ih,
+				   int *count_out)
 {
 	xcb_shape_get_rectangles_reply_t *rep;
-	xcb_rectangle_t *rects;
+	xcb_rectangle_t *rects, *out;
 	int n;
 
+	*count_out = 0;
 	if (g.shape_event_base >= 0) {
 		xcb_shape_query_extents_cookie_t eck;
 		xcb_shape_query_extents_reply_t *q;
@@ -2366,15 +2384,8 @@ static int shape_get_rects(xcb_window_t w, int iw, int ih,
 			bool shaped = q->bounding_shaped != 0;
 
 			free(q);
-			if (!shaped) {
-				if (iw <= 0 || ih <= 0)
-					return 0;
-				out[0].x = 0;
-				out[0].y = 0;
-				out[0].width = (uint16_t)iw;
-				out[0].height = (uint16_t)ih;
-				return 1;
-			}
+			if (!shaped)
+				return shape_interior_rect(iw, ih, count_out);
 		}
 	}
 	rep = xcb_shape_get_rectangles_reply(g.conn,
@@ -2384,21 +2395,15 @@ static int shape_get_rects(xcb_window_t w, int iw, int ih,
 	if (!rep || xcb_shape_get_rectangles_rectangles_length(rep) == 0) {
 		if (rep)
 			free(rep);
-		if (iw <= 0 || ih <= 0)
-			return 0;
-		out[0].x = 0;
-		out[0].y = 0;
-		out[0].width = (uint16_t)iw;
-		out[0].height = (uint16_t)ih;
-		return 1;
+		return shape_interior_rect(iw, ih, count_out);
 	}
 	rects = xcb_shape_get_rectangles_rectangles(rep);
 	n = xcb_shape_get_rectangles_rectangles_length(rep);
-	if (n > max)
-		n = max;
-	memcpy(out, rects, (size_t)n * sizeof(xcb_rectangle_t));
+	out = wmalloc((size_t)n * sizeof(*out));
+	memcpy(out, rects, (size_t)n * sizeof(*out));
 	free(rep);
-	return n;
+	*count_out = n;
+	return out;
 }
 
 /* true when bounding shape is exactly the interior rect, i.e. unshaped */
@@ -2409,52 +2414,40 @@ static bool shape_rects_full(const xcb_rectangle_t *vrects, int vn,
 	       && (int)vrects[0].width == iw && (int)vrects[0].height == ih;
 }
 
-/* effective visible region as up to MAX_SHADOW_CLIP_RECTS rectangles,
- * relative to the window's interior origin (the same coordinate space
- * the server uses for ShapeRectangles and Damage areas). Callers add
- * the interior origin (sf->x + sf->border_width) to reach root space.
- * Return the count, using the single interior rectangle as a fallback.
- * Rects are cached on the surface and refreshed at surface_refresh()
- * and on ShapeNotify */
-static int surface_visible_rects(struct surface *sf, xcb_rectangle_t *out, int max)
+/* effective visible region, relative to the window's interior origin
+ * (the same coordinate space the server uses for ShapeRectangles and
+ * Damage areas). Callers add the interior origin (sf->x + sf->border_width)
+ * to reach root space. Returns the cached complete list; *count_out
+ * gets the entry count and 0 with a NULL return when the shape could
+ * not be read. Rects are cached on the surface and refreshed at
+ * surface_refresh() and on ShapeNotify */
+static const xcb_rectangle_t *surface_visible_rects(struct surface *sf,
+						    int *count_out)
 {
-	if (sf->shape_rects_valid) {
-		int c = sf->shape_rect_count < max ? sf->shape_rect_count : max;
-
-		memcpy(out, sf->shape_rects, (size_t)c * sizeof(xcb_rectangle_t));
-		return c;
+	if (!sf->shape_rects_valid) {
+		wfree(sf->shape_rects);
+		sf->shape_rects = shape_get_rects(sf->window,
+					      (int)sf->width - 2 * sf->border_width,
+					      (int)sf->height - 2 * sf->border_width,
+					      &sf->shape_rect_count);
+		sf->shape_rects_valid = true;
 	}
-	sf->shape_rect_count = shape_get_rects(sf->window,
-					     (int)sf->width - 2 * sf->border_width,
-					     (int)sf->height - 2 * sf->border_width,
-					     sf->shape_rects, MAX_SHADOW_CLIP_RECTS);
-	sf->shape_rects_valid = true;
-	{
-		int c = sf->shape_rect_count < max ? sf->shape_rect_count : max;
-
-		memcpy(out, sf->shape_rects, (size_t)c * sizeof(xcb_rectangle_t));
-		return c;
-	}
+	*count_out = sf->shape_rect_count;
+	return sf->shape_rects;
 }
 
-static int client_visible_rects(struct surface *sf, xcb_rectangle_t *out, int max)
+static const xcb_rectangle_t *client_visible_rects(struct surface *sf,
+						   int *count_out)
 {
-	if (sf->client_shape_valid) {
-		int c = sf->client_shape_count < max ? sf->client_shape_count : max;
-
-		memcpy(out, sf->client_shape_rects, (size_t)c * sizeof(xcb_rectangle_t));
-		return c;
+	if (!sf->client_shape_valid) {
+		wfree(sf->client_shape_rects);
+		sf->client_shape_rects = shape_get_rects(sf->client,
+						    sf->client_width, sf->client_height,
+						    &sf->client_shape_count);
+		sf->client_shape_valid = true;
 	}
-	sf->client_shape_count = shape_get_rects(sf->client,
-					      sf->client_width, sf->client_height,
-					      sf->client_shape_rects, MAX_SHADOW_CLIP_RECTS);
-	sf->client_shape_valid = true;
-	{
-		int c = sf->client_shape_count < max ? sf->client_shape_count : max;
-
-		memcpy(out, sf->client_shape_rects, (size_t)c * sizeof(xcb_rectangle_t));
-		return c;
-	}
+	*count_out = sf->client_shape_count;
+	return sf->client_shape_rects;
 }
 
 /* clip one root-space rectangle to the screen and append it */
@@ -2493,7 +2486,7 @@ static int opaque_rect_emit(struct root_screen *s, struct occ_rect *out,
 static int surface_opaque_rects(struct root_screen *s, struct surface *sf,
 				struct occ_rect *out, int max)
 {
-	xcb_rectangle_t vrects[MAX_SHADOW_CLIP_RECTS];
+	const xcb_rectangle_t *vrects;
 	int vn, i, count = 0;
 
 	if (max <= 0 || sf->input_only)
@@ -2507,8 +2500,8 @@ static int surface_opaque_rects(struct root_screen *s, struct surface *sf,
 		return 0;
 	if (surface_opacity(s, sf) < 1.0)
 		return 0;
-	vn = surface_visible_rects(sf, vrects, MAX_SHADOW_CLIP_RECTS);
-	if (vn <= 0)
+	vrects = surface_visible_rects(sf, &vn);
+	if (!vrects || vn <= 0)
 		return 0;
 	if (sf->depth != 32) {
 		/* no alpha channel: the visible region is opaque */
@@ -2595,11 +2588,11 @@ static void add_border_frame(cairo_t *cr, int x, int y, int w, int h, int bw)
  * for a window with no shape configured */
 static void clip_to_window_shape(cairo_t *cr, struct surface *sf)
 {
-	xcb_rectangle_t vrects[MAX_SHADOW_CLIP_RECTS];
+	const xcb_rectangle_t *vrects;
 	int vn, i, bw = sf->border_width;
 
-	vn = surface_visible_rects(sf, vrects, MAX_SHADOW_CLIP_RECTS);
-	if (vn <= 0) {
+	vrects = surface_visible_rects(sf, &vn);
+	if (!vrects || vn <= 0) {
 		cairo_rectangle(cr, 0, 0, 0, 0);
 		cairo_clip(cr);
 		return;
@@ -2621,11 +2614,11 @@ static void clip_to_window_shape(cairo_t *cr, struct surface *sf)
  * stale hierarchy pixels into the cutouts */
 static void clip_to_client_shape(cairo_t *cr, struct surface *sf)
 {
-	xcb_rectangle_t vrects[MAX_SHADOW_CLIP_RECTS];
+	const xcb_rectangle_t *vrects;
 	int vn, i, cb = sf->client_border;
 
-	vn = client_visible_rects(sf, vrects, MAX_SHADOW_CLIP_RECTS);
-	if (vn <= 0) {
+	vrects = client_visible_rects(sf, &vn);
+	if (!vrects || vn <= 0) {
 		cairo_rectangle(cr, 0, 0, 0, 0);
 		cairo_clip(cr);
 		return;
@@ -3076,7 +3069,7 @@ static void unredirect_drop_all(struct root_screen *s)
 static bool surface_unredirect_eligible(struct root_screen *s,
 					struct surface *sf)
 {
-	xcb_rectangle_t vrects[MAX_SHADOW_CLIP_RECTS];
+	const xcb_rectangle_t *vrects;
 	struct surface *u;
 	int vn;
 
@@ -3100,8 +3093,8 @@ static bool surface_unredirect_eligible(struct root_screen *s,
 
 	/* rectangular visible region: a single rect spanning the
 	 * interior exactly */
-	vn = surface_visible_rects(sf, vrects, MAX_SHADOW_CLIP_RECTS);
-	if (vn != 1)
+	vrects = surface_visible_rects(sf, &vn);
+	if (!vrects || vn != 1)
 		return false;
 	if (vrects[0].x != 0 || vrects[0].y != 0
 	    || vrects[0].width != sf->width - 2 * sf->border_width

@@ -17,6 +17,7 @@
  *  with this program; if not, see <https://www.gnu.org/licenses/>.
  */
 #define _POSIX_C_SOURCE 200809L
+#include <X11/extensions/shape.h>
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
@@ -42,6 +43,47 @@ static void on_usr1(int sig)
 {
 	(void)sig;
 	repaint = 1;
+}
+
+/* window painting a full opaque rectangle, then shaped to 65 disjoint
+ * one-pixel bands: stale pixels linger in the shape cutouts and in the
+ * bands beyond the 64th rectangle. The compositor must clip body
+ * painting to every band */
+static int shape_probe(Display *dpy)
+{
+	Window win;
+	XSetWindowAttributes attr;
+	GC gc;
+	XGCValues gcv;
+	XRectangle rects[65];
+	XEvent event;
+	int i;
+
+	attr.override_redirect = True;
+	attr.background_pixel = BlackPixel(dpy, DefaultScreen(dpy));
+	attr.border_pixel = 0;
+	attr.event_mask = 0;
+	win = XCreateWindow(dpy, DefaultRootWindow(dpy), 600, 450, 200, 256, 0,
+			    CopyFromParent, InputOutput, CopyFromParent,
+			    CWOverrideRedirect | CWBackPixel | CWBorderPixel, &attr);
+	XMapWindow(dpy, win);
+	gc = XCreateGC(dpy, win, 0, &gcv);
+	XSetForeground(dpy, gc, WhitePixel(dpy, DefaultScreen(dpy)));
+	XFillRectangle(dpy, win, gc, 0, 0, 200, 256);
+	for (i = 0; i < 65; i++) {
+		rects[i].x = 0;
+		rects[i].y = (short)(i * 3);
+		rects[i].width = 200;
+		rects[i].height = 1;
+	}
+	XShapeCombineRectangles(dpy, win, ShapeBounding, 0, 0,
+				rects, 65, ShapeSet, YXBanded);
+	XFillRectangle(dpy, win, gc, 0, 0, 200, 256);
+	XSync(dpy, False);
+	printf("win=0x%lx\n", (unsigned long)win);
+	fflush(stdout);
+	for (;;)
+		XNextEvent(dpy, &event);
 }
 
 static int shadow_probe(Display *dpy, int argb)
@@ -100,6 +142,8 @@ int main(int argc, char **argv)
 		fprintf(stderr, "comp-cover-client: cannot open display\n");
 		return 1;
 	}
+	if (argc == 2 && strcmp(argv[1], "--shape-probe") == 0)
+		return shape_probe(dpy);
 	if (argc == 2 && strcmp(argv[1], "--shadow-probe") == 0)
 		return shadow_probe(dpy, 1);
 	if (argc == 2 && strcmp(argv[1], "--shadow-probe-rgb") == 0)

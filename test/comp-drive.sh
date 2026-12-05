@@ -284,7 +284,7 @@ command -v "${CC:-cc}" >/dev/null 2>&1 || skip_all "no C compiler"
 [ -x "$WDWRITE" ] || skip_all "util/.libs/wdwrite not built"
 [ -x "$WMCOMPD" ] || skip_all "util/.libs/wmcompd not built (--disable-wmcompd?)"
 [ -x "$ROOT/src/.libs/wmaker" ] || skip_all "src/.libs/wmaker not built"
-${CC:-cc} -std=c99 "$ROOT/test/comp-cover-client.c" -o "$COVER" -lX11 \
+${CC:-cc} -std=c99 "$ROOT/test/comp-cover-client.c" -o "$COVER" -lX11 -lXext \
 	>>"$LOG" 2>&1 || fatal "could not build comp-cover-client"
 ${CC:-cc} -std=c99 "$ROOT/test/comp-burst-client.c" -o "$BURST" -lX11 \
 	>>"$LOG" 2>&1 || fatal "could not build comp-burst-client"
@@ -843,6 +843,26 @@ RELOADS_BEFORE=$(grep -c 'configuration reloaded' "$COMPLOG" 2>/dev/null)
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "shadow reset failed"
 wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $RELOADS_BEFORE ]" \
 	|| fatal "wmcompd did not reload shadow reset"
+
+note "window with more than 64 shape rectangles keeps its far bands"
+SHAPE_BG=$(pixel_at 700 643)
+DISPLAY=$DPY "$COVER" --shape-probe >"$COVERLOG" 2>&1 &
+SHAPE_PID=$!
+echo "$SHAPE_PID" >> "$PIDFILE"
+wait_for 50 sh -c "grep -q '^win=' '$COVERLOG'" \
+	|| fatal "shape probe did not map"
+SHAPE_WIN=$(sed -n 's/^win=//p' "$COVERLOG" | head -n1)
+sleep 1
+for DBGY in 450 451 453 639 642 645; do
+	printf 'shape-debug y=%s pixel=%s\n' "$DBGY" "$(pixel_at 700 "$DBGY")" | tee -a "$LOG"
+done
+check "shape band beyond the 64th rectangle is visible" \
+	wait_for 50 pixel_is 700 642 '#FFFFFF'
+check "gap beyond the 64th rectangle shows the backdrop" \
+	wait_for 50 pixel_is 700 643 "$SHAPE_BG"
+DISPLAY=$DPY xdotool windowkill "$SHAPE_WIN" >>"$LOG" 2>&1 \
+	|| fatal "could not close shape probe"
+wait_for 50 pid_gone "$SHAPE_PID" || fatal "shape probe did not exit"
 
 note "wireframe fill color and opacity are configurable"
 DISPLAY=$DPY xterm -title WIREFRAME_FILL_PROBE -geometry 40x8+120+120 \
