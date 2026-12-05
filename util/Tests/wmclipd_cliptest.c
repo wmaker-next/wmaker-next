@@ -545,6 +545,85 @@ static int receive_paste_keys(void)
 	return 1;
 }
 
+static int window_geom(const char *window_id)
+{
+	xcb_get_geometry_reply_t *g;
+	xcb_translate_coordinates_reply_t *t;
+	xcb_window_t target = (xcb_window_t)strtoul(window_id, NULL, 0);
+
+	g = xcb_get_geometry_reply(xc, xcb_get_geometry(xc, target), NULL);
+	if (!g) {
+		fprintf(stderr, "window-geom: cannot get geometry\n");
+		return 2;
+	}
+	t = xcb_translate_coordinates_reply(xc,
+			xcb_translate_coordinates(xc, target, root_window, 0, 0),
+			NULL);
+	if (!t) {
+		fprintf(stderr, "window-geom: cannot translate\n");
+		free(g);
+		return 2;
+	}
+	printf("%d %d %u %u\n", t->dst_x, t->dst_y, g->width, g->height);
+	free(t);
+	free(g);
+	return 0;
+}
+
+static int warp_pointer(int x, int y)
+{
+	xcb_query_pointer_reply_t *pr;
+
+	xcb_warp_pointer(xc, XCB_NONE, root_window, 0, 0, 0, 0,
+			 (int16_t)x, (int16_t)y);
+	xcb_flush(xc);
+
+	pr = xcb_query_pointer_reply(xc, xcb_query_pointer(xc, root_window), NULL);
+	if (!pr) {
+		printf("warped: query failed\n");
+		return 2;
+	}
+	printf("warped: %d,%d\n", pr->root_x, pr->root_y);
+	fflush(stdout);
+	free(pr);
+
+	/* hold the connection: nested servers can resync the pointer from
+	 * their host window when the warping client disconnects */
+	for (;;)
+		pause();
+	return 0;
+}
+
+static int print_monotonic(void)
+{
+	printf("%lld\n", clip_monotonic_ms());
+	return 0;
+}
+
+static int show_pointer(void)
+{
+	xcb_query_pointer_reply_t *pr;
+	xcb_get_input_focus_reply_t *fr;
+
+	pr = xcb_query_pointer_reply(xc, xcb_query_pointer(xc, root_window), NULL);
+	if (!pr) {
+		printf("pointer: query failed\n");
+		return 2;
+	}
+	printf("pointer: %d,%d child 0x%x\n", pr->root_x, pr->root_y,
+	       (unsigned int)pr->child);
+	free(pr);
+
+	fr = xcb_get_input_focus_reply(xc, xcb_get_input_focus(xc), NULL);
+	if (!fr) {
+		printf("focus: query failed\n");
+		return 2;
+	}
+	printf("focus: 0x%x\n", (unsigned int)fr->focus);
+	free(fr);
+	return 0;
+}
+
 /* accept-and-close stub for the backoff drive test: bind sockpath,
  * accept count connections, log monotonic ms per accept */
 static int stub_ipc(const char *sockpath, const char *logpath, int count)
@@ -599,60 +678,6 @@ static int stub_ipc(const char *sockpath, const char *logpath, int count)
 	unlink(sockpath);
 	close(lfd);
 	fclose(log);
-	return 0;
-}
-
-static int print_monotonic(void)
-{
-	printf("%lld\n", clip_monotonic_ms());
-	return 0;
-}
-
-static int warp_pointer(int x, int y)
-{
-	xcb_query_pointer_reply_t *pr;
-
-	xcb_warp_pointer(xc, XCB_NONE, root_window, 0, 0, 0, 0,
-			 (int16_t)x, (int16_t)y);
-	xcb_flush(xc);
-
-	pr = xcb_query_pointer_reply(xc, xcb_query_pointer(xc, root_window), NULL);
-	if (!pr) {
-		printf("warped: query failed\n");
-		return 2;
-	}
-	printf("warped: %d,%d\n", pr->root_x, pr->root_y);
-	fflush(stdout);
-	free(pr);
-
-	/* hold the connection: nested servers can resync the pointer from
-	 * their host window when the warping client disconnects */
-	for (;;)
-		pause();
-	return 0;
-}
-
-static int show_pointer(void)
-{
-	xcb_query_pointer_reply_t *pr;
-	xcb_get_input_focus_reply_t *fr;
-
-	pr = xcb_query_pointer_reply(xc, xcb_query_pointer(xc, root_window), NULL);
-	if (!pr) {
-		printf("pointer: query failed\n");
-		return 2;
-	}
-	printf("pointer: %d,%d child 0x%x\n", pr->root_x, pr->root_y,
-	       (unsigned int)pr->child);
-	free(pr);
-
-	fr = xcb_get_input_focus_reply(xc, xcb_get_input_focus(xc), NULL);
-	if (!fr) {
-		printf("focus: query failed\n");
-		return 2;
-	}
-	printf("focus: 0x%x\n", (unsigned int)fr->focus);
-	free(fr);
 	return 0;
 }
 
@@ -812,6 +837,10 @@ int main(int argc, char **argv)
 					atoi(argv[4]), atoi(argv[5]));
 	if (argc >= 4 && strcmp(argv[1], "warp") == 0)
 		return warp_pointer(atoi(argv[2]), atoi(argv[3]));
+	if (argc >= 3 && strcmp(argv[1], "window-geom") == 0)
+		return window_geom(argv[2]);
+	if (argc >= 2 && strcmp(argv[1], "monotonic") == 0)
+		return print_monotonic();
 	if (argc >= 2 && strcmp(argv[1], "pointer") == 0)
 		return show_pointer();
 	if (argc >= 2 && strcmp(argv[1], "receive-paste") == 0)
@@ -820,12 +849,10 @@ int main(int argc, char **argv)
 		return send_stale_clear(strcmp(argv[2], "primary") == 0 ? atom_primary : atom_clipboard);
 	if (argc >= 5 && strcmp(argv[1], "stub-ipc") == 0)
 		return stub_ipc(argv[2], argv[3], atoi(argv[4]));
-	if (argc >= 2 && strcmp(argv[1], "monotonic") == 0)
-		return print_monotonic();
 	if (argc >= 2 && strcmp(argv[1], "fake-tick") == 0)
 		return fake_tick(argc < 3 || strcmp(argv[2], "unkeyed") != 0);
 
-	fprintf(stderr, "usage: %s serve-primary-direct|serve-primary-incr|serve-clipboard-file|serve-clipboard-file-incr|serve-clipboard-typed|serve-string|send-ctrl-v|forge-key <window> <b|s|Delete|Return> <shift|none>|read-clipboard|heads|map-window|warp|pointer|receive-paste|stale-clear|fake-tick [unkeyed]|stub-ipc <sock> <log> <count>|monotonic\n",
+	fprintf(stderr, "usage: %s serve-primary-direct|serve-primary-incr|serve-clipboard-file|serve-clipboard-file-incr|serve-clipboard-typed|serve-string|send-ctrl-v|forge-key <window> <b|s|Delete|Return> <shift|none>|read-clipboard|heads|window-geom <window>|map-window|warp|pointer|receive-paste|stale-clear|fake-tick [unkeyed]|stub-ipc <sock> <log> <count>|monotonic\n",
 		argv[0]);
 	return 2;
 }

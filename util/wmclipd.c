@@ -3517,7 +3517,9 @@ static int parse_args(int argc, char **argv)
 /* --- Clipboard popup -------------------------------------------------- */
 
 static int popup_clicked_row = -1;
-static int popup_x, popup_y, popup_w, popup_h;
+/* popup_w/popup_h are logical WINGs units; popup_dev_w/popup_dev_h are
+ * the device pixels the realized window will occupy on the root window */
+static int popup_x, popup_y, popup_w, popup_h, popup_dev_w, popup_dev_h;
 /* placement anchor and clamp area, snapshotted when the popup opens so
  * history refreshes cannot move it while it is on screen */
 static int popup_anchor_x, popup_anchor_y;
@@ -3828,40 +3830,51 @@ static void place_popup(int rows)
 {
 	int ax = popup_clamp_x, ay = popup_clamp_y;
 	int aw = popup_clamp_w, ah = popup_clamp_h;
+	double scale = WMScreenUIScale(popup_wscr);
+	int lav = (int)(aw / scale), hav = (int)(ah / scale);
 
-	popup_w = aw * 40 / 100;
+	if (lav < 1)
+		lav = 1;
+	if (hav < 1)
+		hav = 1;
+
+	popup_w = lav * 40 / 100;
 	if (popup_w > 400)
 		popup_w = 400;
 	if (popup_w < 200)
 		popup_w = 200;
-	if (popup_w > aw)
-		popup_w = aw;
+	if (popup_w > lav)
+		popup_w = lav;
 
 	popup_h = rows * popup_item_h + 4;
-	if (popup_h > ah)
-		popup_h = ah;
+	if (popup_h > hav)
+		popup_h = hav;
+
+	popup_dev_w = (int)(popup_w * scale + 0.5);
+	popup_dev_h = (int)(popup_h * scale + 0.5);
 
 	if (popup_anchor_on_focus) {
 		wplacepopupnearrect(popup_focus_x, popup_focus_y,
 				    popup_focus_w, popup_focus_h,
-				    popup_w, popup_h,
+				    popup_dev_w, popup_dev_h,
 				    ax, ay, aw, ah, &popup_x, &popup_y);
 	} else {
-		popup_x = popup_anchor_x - popup_w / 2;
-		popup_y = popup_anchor_y - popup_item_h / 2;
+		popup_x = popup_anchor_x - popup_dev_w / 2;
+		popup_y = popup_anchor_y - (int)(popup_item_h * scale + 0.5) / 2;
 	}
 
-	if (popup_x + popup_w > ax + aw)
-		popup_x = ax + aw - popup_w;
+	if (popup_x + popup_dev_w > ax + aw)
+		popup_x = ax + aw - popup_dev_w;
 	if (popup_x < ax)
 		popup_x = ax;
-	if (popup_y + popup_h > ay + ah)
-		popup_y = ay + ah - popup_h;
+	if (popup_y + popup_dev_h > ay + ah)
+		popup_y = ay + ah - popup_dev_h;
 	if (popup_y < ay)
 		popup_y = ay;
 
-	debug_log("popup placed at %d,%d %dx%d anchor=%s",
-		  popup_x, popup_y, popup_w, popup_h,
+	debug_log("popup placed at %d,%d %dx%d (logical %dx%d) anchor=%s",
+		  popup_x, popup_y, popup_dev_w, popup_dev_h,
+		  popup_w, popup_h,
 		  popup_anchor_on_focus ? "focus" : "pointer");
 }
 
@@ -4714,8 +4727,8 @@ static void show_clipboard_popup(bool keyed)
 			break;
 		case XCB_BUTTON_PRESS:
 			rx = (((xcb_button_press_event_t *)ev)->root_x); ry = (((xcb_button_press_event_t *)ev)->root_y);
-			if (rx < popup_x || rx >= popup_x + popup_w ||
-			    ry < popup_y || ry >= popup_y + popup_h) {
+			if (rx < popup_x || rx >= popup_x + popup_dev_w ||
+			    ry < popup_y || ry >= popup_y + popup_dev_h) {
 				done = true;
 				esc_cancel = true;
 			} else {

@@ -165,7 +165,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 	skip_all "display $DPY is already in use"
 fi
 
-Xvfb "$HOSTDPY" -screen 0 640x480x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$HOSTDPY" -screen 0 640x480x24 -ac -noreset >>"$LOG" 2>&1 &
 HOST_PID=$!
 echo "$HOST_PID" >> "$PIDFILE"
 
@@ -176,7 +176,7 @@ host_ready()
 }
 wait_for 40 host_ready || fail "Xvfb failed to start"
 
-DISPLAY=$HOSTDPY Xephyr "$DPY" +xinerama -screen 400x600 -screen 400x600 \
+DISPLAY=$HOSTDPY Xephyr "$DPY" +xinerama -screen 400x600 -screen 400x600 -noreset \
 	>>"$LOG" 2>&1 &
 XEPHYR_PID=$!
 echo "$XEPHYR_PID" >> "$PIDFILE"
@@ -271,3 +271,68 @@ stop_pid "$FOCUS_PID"
 stop_pid "$WARP_PID"
 stop_pid "$TICK_PID"
 printf 'PASS: small-window popup flipped below the focused window (%s)\n' "$line"
+
+# Case 4: with Xft.dpi 192 WINGs realizes the popup at 2x device pixels.
+# Pointer on the focus head near the head edge: the realized window must
+# stay inside the left head even though its device footprint is larger
+# than the logical allowance the placement reserved.
+if command -v xrdb >/dev/null 2>&1; then
+	printf 'Xft.dpi: 192\n' | DISPLAY=$DPY xrdb -merge ||
+		fail "cannot set Xft.dpi on the test display"
+
+	start_wmclipd
+	populate_history
+	start_focus_window 150 150 60 40
+	start_warp 250 100
+	send_tick
+
+	line=$(placed_line)
+	printf '%s\n' "$line" | grep -qF "anchor=pointer" ||
+		fail "scaled popup did not stay at the pointer: $line"
+	popWin=$(sed -n 's/.*popup window \(0x[0-9a-f]*\).*/\1/p' "$LOG" | tail -n 1)
+	[ -n "$popWin" ] || fail "scaled popup window was not reported"
+	geom=$(DISPLAY=$DPY "$CLIPTEST" window-geom "$popWin") ||
+		fail "cannot query scaled popup geometry"
+	set -- $geom
+	RG_X=$1; RG_Y=$2; RG_W=$3; RG_H=$4
+	placed_fields "$line"
+	[ "$RG_W" = "$PLACE_W" ] && [ "$RG_H" = "$PLACE_H" ] ||
+		fail "realized ${RG_W}x${RG_H} does not match reported ${PLACE_W}x${PLACE_H}"
+	[ "$RG_X" -ge 0 ] && [ "$((RG_X + RG_W))" -le 400 ] ||
+		fail "scaled pointer popup left the focus head: $line realized ${RG_X},${RG_Y} ${RG_W}x${RG_H}"
+	stop_pid "$WMCLIPD_PID"
+	stop_pid "$FOCUS_PID"
+	stop_pid "$WARP_PID"
+	stop_pid "$TICK_PID"
+	printf 'PASS: scaled pointer popup stays inside the focus head (%s)\n' "$line"
+
+	# Case 5: focus anchor with the pointer on the other head; the
+	# 2x-realized window must still fit the focus (left) head.
+	start_wmclipd
+	populate_history
+	start_focus_window 150 150 60 40
+	start_warp 600 300
+	send_tick
+
+	line=$(placed_line)
+	printf '%s\n' "$line" | grep -qF "anchor=focus" ||
+		fail "scaled popup did not anchor to the focus window: $line"
+	popWin=$(sed -n 's/.*popup window \(0x[0-9a-f]*\).*/\1/p' "$LOG" | tail -n 1)
+	[ -n "$popWin" ] || fail "scaled focus popup window was not reported"
+	geom=$(DISPLAY=$DPY "$CLIPTEST" window-geom "$popWin") ||
+		fail "cannot query scaled focus popup geometry"
+	set -- $geom
+	RG_X=$1; RG_Y=$2; RG_W=$3; RG_H=$4
+	placed_fields "$line"
+	[ "$RG_W" = "$PLACE_W" ] && [ "$RG_H" = "$PLACE_H" ] ||
+		fail "realized ${RG_W}x${RG_H} does not match reported ${PLACE_W}x${PLACE_H}"
+	[ "$RG_X" -ge 0 ] && [ "$((RG_X + RG_W))" -le 400 ] ||
+		fail "scaled focus popup left the focus head: $line realized ${RG_X},${RG_Y} ${RG_W}x${RG_H}"
+	stop_pid "$WMCLIPD_PID"
+	stop_pid "$FOCUS_PID"
+	stop_pid "$WARP_PID"
+	stop_pid "$TICK_PID"
+	printf 'PASS: scaled focus popup stays inside the focus head (%s)\n' "$line"
+else
+	printf 'SKIP: scaled UI cases (xrdb not found)\n'
+fi
