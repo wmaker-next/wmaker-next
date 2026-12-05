@@ -323,6 +323,10 @@ struct wmc_globals {
 	xcb_atom_t type_dock;
 	xcb_atom_t type_popup_menu;
 	xcb_atom_t type_dropdown_menu;
+	xcb_atom_t type_menu;
+	xcb_atom_t type_tooltip;
+	xcb_atom_t type_combo;
+	xcb_atom_t type_dnd;
 	xcb_atom_t type_notification;
 	xcb_atom_t manager_atom;
 
@@ -740,6 +744,10 @@ static void intern_atoms(void)
 	A(type_dock, "_NET_WM_WINDOW_TYPE_DOCK");
 	A(type_popup_menu, "_NET_WM_WINDOW_TYPE_POPUP_MENU");
 	A(type_dropdown_menu, "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU");
+	A(type_menu, "_NET_WM_WINDOW_TYPE_MENU");
+	A(type_tooltip, "_NET_WM_WINDOW_TYPE_TOOLTIP");
+	A(type_combo, "_NET_WM_WINDOW_TYPE_COMBO");
+	A(type_dnd, "_NET_WM_WINDOW_TYPE_DND");
 	A(type_notification, "_NET_WM_WINDOW_TYPE_NOTIFICATION");
 	A(manager_atom, "MANAGER");
 #undef A
@@ -1120,7 +1128,11 @@ static void surface_classify(struct surface *sf)
 			return;
 		}
 		if (sf->type_atoms[i] == g.type_popup_menu
-		    || sf->type_atoms[i] == g.type_dropdown_menu) {
+		    || sf->type_atoms[i] == g.type_dropdown_menu
+		    || sf->type_atoms[i] == g.type_menu
+		    || sf->type_atoms[i] == g.type_tooltip
+		    || sf->type_atoms[i] == g.type_combo
+		    || sf->type_atoms[i] == g.type_dnd) {
 			sf->cls = CLASS_POPUP;
 			return;
 		}
