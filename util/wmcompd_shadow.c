@@ -116,9 +116,9 @@ static double kernel_edge_weight(int r, double sigma)
 	return edge / sum;
 }
 
-/* largest sigma in (0, 2r] whose kernel edge stays below half an
- * 8-bit level, so the kernel truncation leaves no visible seam; the
- * edge weight grows monotonically with sigma */
+/* smoothness of the shadow falloff in (0, 2r]: pick the largest
+ * sigma whose one-dimensional erf tails at the mask edge stay
+ * imperceptible, the edge weight grows monotonically with sigma */
 static double shadow_sigma(int r)
 {
 	const double limit = 0.5 / 256.0;
@@ -138,103 +138,72 @@ static double shadow_sigma(int r)
 	return (lo + hi) / 2.0;
 }
 
-/* evaluate a one-dimensional Gaussian once for the given radius */
-static void gaussian_kernel(double *k, int r, double sigma)
+/* exact one-dimensional Gaussian mass between a and b seen from x:
+ * integral of g(t - x) over [a, b], g being the normalized N(0, sigma)
+ * density. Evaluated with erf so the tails are exact instead of
+ * kernel-truncated */
+static double gaussian_span(double a, double b, double x, double sigma)
 {
-	double sum = 0.0;
-	int i;
+	double z0 = (a - x) / (sigma * sqrt(2.0));
+	double z1 = (b - x) / (sigma * sqrt(2.0));
 
-	for (i = -r; i <= r; i++) {
-		k[i + r] = exp(-(double)(i * i) / (2.0 * sigma * sigma));
-		sum += k[i + r];
-	}
-	for (i = 0; i <= 2 * r; i++)
-		k[i] /= sum;
+	return 0.5 * (erf(z1) - erf(z0));
 }
 
 /* build a shadow mask: a filled w x h rect blurred by a Gaussian,
- * scaled to opacity. Two-pass separable convolution is used. The
- * radius is small (16 px), so the direct kernel walk is cheap enough
- * and exact */
+ * scaled to opacity. The 2-D Gaussian factorizes, so the mask is the
+ * outer product of two one-dimensional spans; the whole mask costs
+ * O(w + h) erf evaluations plus one multiply per pixel and no
+ * workspaces */
 static cairo_surface_t *mask_build(int w, int h, double opacity)
 {
 	const int R = WMC_SHADOW_RADIUS;
 	const int sw = w + 2 * R, sh = h + 2 * R;
-	size_t npix = (size_t)sw * (size_t)sh;
 	cairo_surface_t *surface;
-	double kernel[2 * WMC_SHADOW_RADIUS + 1];
-	float *src, *tmp;
-	uint8_t *data;
-	int x, y, i;
 	double sigma = shadow_sigma(R);
+	double *fx, *fy;
+	uint8_t *data;
+	int x, y;
 	double norm = opacity;
 	int stride;
 
+	fx = malloc((size_t)sw * sizeof(*fx));
+	fy = malloc((size_t)sh * sizeof(*fy));
 	surface = cairo_image_surface_create(CAIRO_FORMAT_A8, sw, sh);
-	if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
-		cairo_surface_destroy(surface);
+	if (!fx || !fy || cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
+		free(fx);
+		free(fy);
+		if (surface)
+			cairo_surface_destroy(surface);
 		return NULL;
 	}
-	src = calloc(npix, sizeof(*src));
-	tmp = calloc(npix, sizeof(*tmp));
-	if (!src || !tmp) {
-		free(src);
-		free(tmp);
-		cairo_surface_destroy(surface);
-		return NULL;
-	}
-	gaussian_kernel(kernel, R, sigma);
 
-	/* seed: filled rect at (R, R) */
-	for (y = R; y < R + h; y++)
-		for (x = R; x < R + w; x++)
-			src[(size_t)y * sw + x] = 1.0f;
+	for (x = 0; x < sw; x++)
+		fx[x] = gaussian_span((double)R, (double)(R + w), (double)x, sigma);
+	for (y = 0; y < sh; y++)
+		fy[y] = gaussian_span((double)R, (double)(R + h), (double)y, sigma);
 
-	/* horizontal pass: src -> tmp */
-	for (y = 0; y < sh; y++) {
-		float *dst_row = tmp + (size_t)y * sw;
-		const float *src_row = src + (size_t)y * sw;
-
-		for (x = 0; x < sw; x++) {
-			double sum = 0.0;
-
-			for (i = -R; i <= R; i++) {
-				int sx = x + i;
-
-				if (sx >= 0 && sx < sw)
-					sum += (double)src_row[sx] * kernel[i + R];
-			}
-			dst_row[x] = (float)sum;
-		}
-	}
-
-	/* vertical pass: tmp -> surface data, applying opacity */
 	data = cairo_image_surface_get_data(surface);
 	stride = cairo_image_surface_get_stride(surface);
 	for (y = 0; y < sh; y++) {
 		uint8_t *dst_row = data + (size_t)y * (size_t)stride;
+		double fyv = fy[y] * norm * 255.0;
 
 		for (x = 0; x < sw; x++) {
-			double sum = 0.0;
+			double sum = fx[x] * fyv;
 
-			for (i = -R; i <= R; i++) {
-				int sy = y + i;
-
-				if (sy >= 0 && sy < sh)
-					sum += (double)tmp[(size_t)sy * sw + x] * kernel[i + R];
-			}
-			sum *= norm * 255.0;
-			if (sum < 0.0)
-				sum = 0.0;
-			else if (sum > 255.0)
-				sum = 255.0;
-			dst_row[x] = (uint8_t)(sum + 0.5);
+			if (sum <= 0.0)
+				dst_row[x] = 0;
+			else if (sum >= 255.0)
+				dst_row[x] = 255;
+			else
+				dst_row[x] = (uint8_t)(sum + 0.5);
 		}
 	}
 	cairo_surface_mark_dirty(surface);
 
-	free(tmp);
-	free(src);
+	free(fy);
+	free(fx);
 	return surface;
 }
 
