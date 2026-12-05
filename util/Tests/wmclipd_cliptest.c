@@ -369,15 +369,27 @@ static int send_ctrl_v(const char *window_id)
 	return 0;
 }
 
-static int send_popup_b(const char *window_id)
+static int forge_key(const char *window_id, const char *key_name, int shift)
 {
 	xcb_key_press_event_t event;
 	xcb_generic_error_t *error;
 	xcb_keycode_t keycode;
 	xcb_window_t target;
+	xkb_keysym_t sym;
+
+	if (strcmp(key_name, "b") == 0)
+		sym = XKB_KEY_b;
+	else if (strcmp(key_name, "s") == 0)
+		sym = XKB_KEY_s;
+	else if (strcmp(key_name, "Delete") == 0)
+		sym = XKB_KEY_Delete;
+	else if (strcmp(key_name, "Return") == 0)
+		sym = XKB_KEY_Return;
+	else
+		return 2;
 
 	target = (xcb_window_t)strtoul(window_id, NULL, 0);
-	keycode = keycode_for_keysym(xc, XKB_KEY_b);
+	keycode = keycode_for_keysym(xc, sym);
 	if (!target || !keycode)
 		return 2;
 	memset(&event, 0, sizeof(event));
@@ -385,6 +397,7 @@ static int send_popup_b(const char *window_id)
 	event.event = target;
 	event.root = root_window;
 	event.detail = keycode;
+	event.state = shift ? XCB_MOD_MASK_SHIFT : 0;
 	error = xcb_request_check(xc, xcb_send_event_checked(xc, 0, target,
 							    XCB_EVENT_MASK_KEY_PRESS,
 							    (char *)&event));
@@ -788,8 +801,8 @@ int main(int argc, char **argv)
 		return serve_string(argc >= 3 ? argv[2] : "wmclipd cliptest");
 	if (argc >= 3 && strcmp(argv[1], "send-ctrl-v") == 0)
 		return send_ctrl_v(argv[2]);
-	if (argc >= 3 && strcmp(argv[1], "send-popup-b") == 0)
-		return send_popup_b(argv[2]);
+	if (argc >= 5 && strcmp(argv[1], "forge-key") == 0)
+		return forge_key(argv[2], argv[3], strcmp(argv[4], "shift") == 0);
 	if (argc >= 2 && strcmp(argv[1], "read-clipboard") == 0)
 		return read_clipboard();
 	if (argc >= 2 && strcmp(argv[1], "heads") == 0)
@@ -812,7 +825,7 @@ int main(int argc, char **argv)
 	if (argc >= 2 && strcmp(argv[1], "fake-tick") == 0)
 		return fake_tick(argc < 3 || strcmp(argv[2], "unkeyed") != 0);
 
-	fprintf(stderr, "usage: %s serve-primary-direct|serve-primary-incr|serve-clipboard-file|serve-clipboard-file-incr|serve-clipboard-typed|serve-string|send-ctrl-v|send-popup-b|read-clipboard|heads|map-window|warp|pointer|receive-paste|stale-clear|fake-tick [unkeyed]|stub-ipc <sock> <log> <count>|monotonic\n",
+	fprintf(stderr, "usage: %s serve-primary-direct|serve-primary-incr|serve-clipboard-file|serve-clipboard-file-incr|serve-clipboard-typed|serve-string|send-ctrl-v|forge-key <window> <b|s|Delete|Return> <shift|none>|read-clipboard|heads|map-window|warp|pointer|receive-paste|stale-clear|fake-tick [unkeyed]|stub-ipc <sock> <log> <count>|monotonic\n",
 		argv[0]);
 	return 2;
 }

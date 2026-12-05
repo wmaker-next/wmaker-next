@@ -545,6 +545,57 @@ stop_owned "$CLIPSOURCE" || fail "cannot stop oversized image source"
 CLIPSOURCE=
 stop_owned "$DAEMON" || fail "cannot stop Base64 daemon"
 DAEMON=
+rm -f "$SOCKET"
+: > "$LOG"
+DISPLAY=$DPY HOME="$RUNTIME" XDG_RUNTIME_DIR="$RUNTIME" \
+XDG_DATA_HOME="$RUNTIME/data" XDG_STATE_HOME="$RUNTIME/state" \
+WMAKER_USER_ROOT="$RUNTIME/config" WMAKER_USER_XDG=1 WMAKER_IPC_SOCKET="$SOCKET" \
+LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+	"$WMCLIPD" --clipboard --history 2 --debug >>"$LOG" 2>&1 &
+DAEMON=$!
+echo "$DAEMON" >> "$PIDFILE"
+wait_log "monitoring CLIPBOARD and PRIMARY" || fail "forged-key daemon did not start"
+DISPLAY=$DPY "$CLIPTEST" serve-string "first forged" >>"$LOG" 2>&1 &
+SOURCE=$!
+echo "$SOURCE" >> "$PIDFILE"
+wait_added 1 || fail "first forged entry was not captured"
+DISPLAY=$DPY "$CLIPTEST" serve-string "second forged" >>"$LOG" 2>&1 &
+SOURCE2=$!
+echo "$SOURCE2" >> "$PIDFILE"
+wait_added 2 || fail "second forged entry was not captured"
+DISPLAY=$DPY WMAKER_IPC_SOCKET="$SOCKET" "$CLIPTEST" fake-tick unkeyed >>"$LOG" 2>&1 &
+IPC=$!
+echo "$IPC" >> "$PIDFILE"
+wait_log "keyboard grab succeeded" || fail "forged-key popup did not open"
+popup=$(sed -n 's/.*popup window \(0x[0-9a-f]*\).*/\1/p' "$LOG" | tail -n 1)
+[ -n "$popup" ] || fail "forged-key popup window was not reported"
+DISPLAY=$DPY "$CLIPTEST" forge-key "$popup" b none || fail "cannot forge Base64 key"
+DISPLAY=$DPY "$CLIPTEST" forge-key "$popup" s none || fail "cannot forge save key"
+DISPLAY=$DPY "$CLIPTEST" forge-key "$popup" Delete none || fail "cannot forge Delete"
+DISPLAY=$DPY "$CLIPTEST" forge-key "$popup" Delete shift || fail "cannot forge Shift+Delete"
+sleep 0.5
+if grep -qF "published Base64 text to CLIPBOARD and PRIMARY" "$LOG"; then
+	fail "forged Base64 key was accepted"
+fi
+if grep -qF "saved clipboard entry and copied its path" "$LOG"; then
+	fail "forged save key was accepted"
+fi
+[ "$(DISPLAY=$DPY xclip -selection primary -target STRING -o)" = "second forged" ] ||
+	fail "forged keys changed PRIMARY"
+DISPLAY=$DPY xdotool key Return || fail "cannot activate forged-key popup"
+wait_log "activated history entry 0" || fail "forged Delete removed an entry"
+[ "$(DISPLAY=$DPY xclip -selection primary -target STRING -o)" = "second forged" ] ||
+	fail "forged Delete or Shift+Delete changed history"
+printf 'PASS: forged popup keys are ignored and real activation still works\n'
+stop_owned "$IPC" || fail "cannot stop forged-key IPC server"
+IPC=
+stop_owned "$SOURCE" || fail "cannot stop first forged source"
+SOURCE=
+stop_owned "$SOURCE2" || fail "cannot stop second forged source"
+SOURCE2=
+stop_owned "$DAEMON" || fail "cannot stop forged-key daemon"
+DAEMON=
+
 stop_owned "$XSVR" || fail "cannot stop first test display"
 XSVR=
 DPY=${WMCLIPD_ACTIONS_FALLBACK_DISPLAY:-:172}
@@ -574,10 +625,6 @@ LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 DAEMON=$!
 echo "$DAEMON" >> "$PIDFILE"
 wait_log "monitoring CLIPBOARD and PRIMARY" || fail "fallback daemon did not start"
-DISPLAY=$DPY "$CLIPTEST" receive-paste >>"$LOG" 2>&1 &
-RECEIVER=$!
-echo "$RECEIVER" >> "$PIDFILE"
-wait_log "paste receiver ready" || fail "fallback receiver did not start"
 DISPLAY=$DPY "$CLIPTEST" serve-string "fallback" >>"$LOG" 2>&1 &
 SOURCE=$!
 echo "$SOURCE" >> "$PIDFILE"
@@ -588,8 +635,17 @@ echo "$IPC" >> "$PIDFILE"
 wait_log "keyboard grab succeeded" || fail "fallback popup did not open"
 popup=$(sed -n 's/.*popup window \(0x[0-9a-f]*\).*/\1/p' "$LOG" | tail -n 1)
 [ -n "$popup" ] || fail "fallback popup window was not reported"
-DISPLAY=$DPY "$CLIPTEST" send-popup-b "$popup" || fail "cannot send fallback Base64 key"
-wait_log "paste key state=0x1 synthetic=1" || fail "synthetic Shift+Insert was not delivered"
-[ "$(DISPLAY=$DPY xclip -selection clipboard -target UTF8_STRING -o)" = \
-	"data:text/plain;charset=utf-8;base64,ZmFsbGJhY2s=" ] || fail "fallback Base64 output differs"
-printf 'PASS: Base64 paste falls back to checked synthetic events without XTest\n'
+DISPLAY=$DPY "$CLIPTEST" forge-key "$popup" b none || fail "cannot forge fallback Base64 key"
+DISPLAY=$DPY "$CLIPTEST" forge-key "$popup" s none || fail "cannot forge fallback save key"
+DISPLAY=$DPY "$CLIPTEST" forge-key "$popup" Delete none || fail "cannot forge fallback Delete"
+DISPLAY=$DPY "$CLIPTEST" forge-key "$popup" Delete shift || fail "cannot forge fallback Shift+Delete"
+sleep 0.5
+if grep -qF "published Base64 text to CLIPBOARD and PRIMARY" "$LOG"; then
+	fail "forged Base64 key was accepted without XTest"
+fi
+if grep -qF "saved clipboard entry and copied its path" "$LOG"; then
+	fail "forged save key was accepted without XTest"
+fi
+[ "$(DISPLAY=$DPY xclip -selection primary -target STRING -o)" = "fallback" ] ||
+	fail "forged keys changed the fallback clipboard"
+printf 'PASS: forged popup keys are ignored without XTest\n'

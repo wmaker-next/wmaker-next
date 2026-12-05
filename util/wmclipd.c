@@ -4556,6 +4556,21 @@ static void show_clipboard_popup(bool keyed)
 			continue;
 		}
 
+		{
+			int ev_type = ev->response_type & 0x7f;
+
+			/* XSendEvent forgeries must not drive popup actions;
+			 * genuine XTEST input does not carry the send_event bit */
+			if ((ev->response_type & 0x80) &&
+			    (ev_type == XCB_KEY_PRESS || ev_type == XCB_KEY_RELEASE ||
+			     ev_type == XCB_BUTTON_PRESS || ev_type == XCB_BUTTON_RELEASE ||
+			     ev_type == XCB_MOTION_NOTIFY)) {
+				free(ev);
+				ev = NULL;
+				continue;
+			}
+		}
+
 		switch ((ev->response_type & 0x7f)) {
 		case XCB_KEY_PRESS:
 			row = WMGetListSelectedItemRow(popup_list);
