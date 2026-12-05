@@ -327,6 +327,7 @@ static bool storeData(_Panel *panel)
 		WMReleasePropList(tmp);
 	}
 	SetObjectForKey(list, "HotCornerActions");
+	WMReleasePropList(list);
 
 	return true;
 }

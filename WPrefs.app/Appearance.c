@@ -2298,6 +2298,7 @@ static void prepareForClose(_Panel * panel)
 		WMReleasePropList(pl_path);
 
 		WMAddToPLArray(textureList, texture);
+		WMReleasePropList(texture);
 	}
 
 	WMSetUDObjectForKey(udb, textureList, "TextureList");
