@@ -2167,6 +2167,20 @@ library is present at build time. The feature can be toggled at
 configure time with --enable-jxl/--disable-jxl.
 
 
+wmiv: delete the current image
+------------------------------
+
+wmiv gains a Delete key that permanently deletes the file of the
+currently displayed image and advances to the next image in the list.
+The default is a two-step confirmation: the first press arms a short
+window and the title bar shows the pending delete, a second press
+within the window deletes, and any other key, mouse press, focus loss
+or the timeout disarms it. A held Delete key never chains deletes
+through autorepeat. Only regular files are unlinked. Directories,
+symlinks and other special files are refused. A new -n, --no-confirm
+flag deletes on the first press for users who want one-key deletion.
+
+
 wmiv: archive files and unknown format handling
 -----------------------------------------------
 

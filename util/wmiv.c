@@ -21,6 +21,7 @@
 #include <xcb/xcb.h>
 #include <xcb/xcb_icccm.h>
 #include <xcb/randr.h>
+#include <xcb/xkb.h>
 #include <xkbcommon/xkbcommon.h>
 #include <xkbcommon/xkbcommon-x11.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -130,6 +131,7 @@ bool fullscreen_flag = false;
 bool focus = true;
 bool back_from_fullscreen = false;
 bool ignore_unknown_file_format = false;
+bool confirm_delete = true;
 
 #ifdef HAVE_PTHREAD
 static pthread_mutex_t slideshow_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -1797,6 +1799,21 @@ RImage *load_oriented_image(RContext *context, const char *file, int index)
 	return image;
 }
 
+#define DELETE_CONFIRM_TIMEOUT_MS 4000
+#define DELETE_CONFIRM_NAME_MAX 200
+
+static bool delete_armed;
+static struct timespec delete_armed_until;
+static bool delete_key_held;
+static xcb_timestamp_t delete_last_release_time;
+static bool delete_autorepeat_fallback;
+
+static void set_wm_name(const char *title)
+{
+	xcb_icccm_set_wm_name(xc, win, atom_utf8_string, 8,
+			      strlen(title), title);
+}
+
 /*
 	Change window title
 	Returns EXIT_SUCCESS on success, EXIT_FAILURE on failure
@@ -1814,10 +1831,36 @@ int change_title(char *filename)
 			if (asprintf(&combined_title, "%s - %u/%u", APPNAME, current_index, max_index) < 0)
 				return EXIT_FAILURE;
 	}
-	xcb_icccm_set_wm_name(xc, win, atom_utf8_string, 8,
-			      strlen(combined_title), combined_title);
+	set_wm_name(combined_title);
 	free(combined_title);
 	return EXIT_SUCCESS;
+}
+
+static void disarm_delete(void)
+{
+	delete_armed = false;
+	if (current_link)
+		change_title((char *) current_link->data);
+	else
+		set_wm_name(APPNAME);
+}
+
+static void arm_delete(void)
+{
+	char prompt[256];
+	const char *slash;
+	const char *name;
+
+	if (!current_link)
+		return;
+	slash = strrchr((char *) current_link->data, '/');
+	name = slash ? slash + 1 : (char *) current_link->data;
+	snprintf(prompt, sizeof(prompt),
+		 "%s - DELETE %.*s? press Delete again to confirm",
+		 APPNAME, DELETE_CONFIRM_NAME_MAX, name);
+	delete_armed = true;
+	wmiv_set_deadline(&delete_armed_until, DELETE_CONFIRM_TIMEOUT_MS);
+	set_wm_name(prompt);
 }
 
 /* the old pixmap is kept when the conversion fails */
@@ -2301,6 +2344,106 @@ void linked_list_free(linked_list_t *list)
 		free(link);
 	}
 	current_link = NULL;
+}
+
+static int delete_current_image(void)
+{
+	link_t *succ;
+	link_t *walk;
+	const char *path;
+	RImage *new_img;
+	struct stat st;
+	int old_img_width = img ? img->width : 0;
+	int old_img_height = img ? img->height : 0;
+	unsigned int i;
+
+	if (!current_link)
+		return EXIT_FAILURE;
+	path = current_link->data;
+	if (lstat(path, &st) != 0) {
+		fprintf(stderr, "Error: cannot stat %s: %s\n", path, strerror(errno));
+		disarm_delete();
+		return EXIT_FAILURE;
+	}
+	if (!S_ISREG(st.st_mode)) {
+		fprintf(stderr, "Error: %s is not a regular file, refusing to delete\n", path);
+		disarm_delete();
+		return EXIT_FAILURE;
+	}
+	if (unlink(path) != 0) {
+		fprintf(stderr, "Error: cannot delete %s: %s\n", path, strerror(errno));
+		disarm_delete();
+		return EXIT_FAILURE;
+	}
+	succ = current_link->next;
+	if (!succ)
+		succ = current_link->prev;
+	linked_list_del(&list, current_link);
+	current_link = succ;
+
+	if (!succ) {
+		current_link = NULL;
+		max_index = 0;
+		current_index = 0;
+		if (img)
+			RReleaseImage(img);
+		img = draw_failed_image();
+		if (img && set_image_pixmap(img)) {
+			clear_window(win);
+			redraw_window(fullscreen_flag);
+		}
+		set_wm_name(APPNAME);
+		delete_armed = false;
+		return EXIT_SUCCESS;
+	}
+
+	max_index = (unsigned int) list.count;
+	current_index = 0;
+	for (walk = list.first, i = 1; walk; walk = walk->next, i++) {
+		if (walk == current_link) {
+			current_index = i;
+			break;
+		}
+	}
+	new_img = load_oriented_image(ctx, current_link->data, 0);
+	if (new_img)
+		merge_with_background(new_img);
+	else
+		new_img = draw_failed_image();
+	if (img)
+		RReleaseImage(img);
+	img = new_img;
+	if (!img) {
+		delete_armed = false;
+		return EXIT_FAILURE;
+	}
+	rescale_image();
+	if (!fullscreen_flag) {
+		if ((old_img_width != img->width) || (old_img_height != img->height))
+			resize_window(win, img->width, img->height);
+		else
+			redraw_window(0);
+		change_title((char *) current_link->data);
+	} else {
+		clear_window(win);
+		redraw_window(1);
+	}
+	delete_armed = false;
+	return EXIT_SUCCESS;
+}
+
+static void handle_delete_key(void)
+{
+	if (confirm_delete) {
+		if (delete_armed && wmiv_deadline_remaining_ms(&delete_armed_until) > 0) {
+			delete_armed = false;
+			delete_current_image();
+		} else {
+			arm_delete();
+		}
+	} else {
+		delete_current_image();
+	}
 }
 
 /*
@@ -3214,7 +3357,7 @@ static xkb_keysym_t keycode_to_keysym(xcb_keycode_t keycode, int level)
 	return n > 0 ? syms[0] : XKB_KEY_NoSymbol;
 }
 
-static void init_xkb(void)
+static int init_xkb(void)
 {
 	int32_t device_id;
 
@@ -3223,22 +3366,21 @@ static void init_xkb(void)
 					 XKB_X11_MIN_MINOR_XKB_VERSION,
 					 XKB_X11_SETUP_XKB_EXTENSION_NO_FLAGS,
 					 NULL, NULL, NULL, NULL))
-		return;
+		return 0;
 
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 
 	if (!xkb_ctx)
-		return;
+		return 1;
 
 	device_id = xkb_x11_get_core_keyboard_device_id(xc);
 
 	if (device_id < 0)
-		return;
+		return 1;
 
 	xkb_keymap = xkb_x11_keymap_new_from_device(xkb_ctx, xc, device_id,
-						    XKB_KEYMAP_COMPILE_NO_FLAGS);
-	if (!xkb_keymap)
-		return;
+					    XKB_KEYMAP_COMPILE_NO_FLAGS);
+	return 1;
 }
 
 /*
@@ -3273,12 +3415,13 @@ int main(int argc, char **argv)
 	static struct option long_options[] = {
 		{"help", no_argument, 0, 'h'},
 		{"ignore-unknown", no_argument, 0, 'i'},
+		{"no-confirm", no_argument, 0, 'n'},
 		{"version", no_argument, 0, 'v'},
 		{0, 0, 0, 0}
 	};
 	int option_index = 0;
 
-	option = getopt_long (argc, argv, "hiv", long_options, &option_index);
+	option = getopt_long (argc, argv, "hivn", long_options, &option_index);
 	if (option != -1) {
 		switch (option) {
 		case 'h':
@@ -3286,6 +3429,7 @@ int main(int argc, char **argv)
 			"Options:\n"
 			"  -h, --help            display this help and exit\n"
 			"  -i, --ignore-unknown  ignore unknown image format\n"
+			"  -n, --no-confirm      delete without asking for confirmation\n"
 			"  -v, --version         print version\n"
 			"\nKeys:\n\n"
 			"  [+]            zoom in\n"
@@ -3300,6 +3444,7 @@ int main(int argc, char **argv)
 #ifdef HAVE_PTHREAD
 			"  [D]            start slideshow\n"
 #endif
+			"  [Delete]       permanently delete current image (press twice to confirm)\n"
 			"  [Esc]          actual size\n"
 			"  [F]            toggle full-screen mode\n"
 			"  [L]            rotate image on the left\n"
@@ -3312,6 +3457,9 @@ int main(int argc, char **argv)
 			return EXIT_SUCCESS;
 		case 'i':
 			ignore_unknown_file_format = true;
+			break;
+		case 'n':
+			confirm_delete = false;
 			break;
 		case '?':
 			return EXIT_FAILURE;
@@ -3344,7 +3492,20 @@ int main(int argc, char **argv)
 	max_height = screen->height_in_pixels;
 
 	/* Initialize XKB keyboard mapping */
-	init_xkb();
+	if (init_xkb()) {
+		/* detectable autorepeat so held Delete cannot chain deletes */
+		xcb_xkb_per_client_flags_cookie_t ck;
+		xcb_xkb_per_client_flags_reply_t *rep;
+
+		ck = xcb_xkb_per_client_flags(xc, XCB_XKB_ID_USE_CORE_KBD,
+					      XCB_XKB_PER_CLIENT_FLAG_DETECTABLE_AUTO_REPEAT,
+					      XCB_XKB_PER_CLIENT_FLAG_DETECTABLE_AUTO_REPEAT,
+					      0, 0, 0);
+		rep = xcb_xkb_per_client_flags_reply(xc, ck, NULL);
+		if (!rep || !(rep->value & XCB_XKB_PER_CLIENT_FLAG_DETECTABLE_AUTO_REPEAT))
+			delete_autorepeat_fallback = true;
+		free(rep);
+	}
 
 	/* Initialize clipboard atoms */
 	clipboard_atom = intern_atom("CLIPBOARD");
@@ -3418,6 +3579,7 @@ int main(int argc, char **argv)
 	/* Create window */
 	screen = xcconn_screen(xc, screen_num);
 	event_mask = XCB_EVENT_MASK_KEY_PRESS |
+		     XCB_EVENT_MASK_KEY_RELEASE |
 		     XCB_EVENT_MASK_STRUCTURE_NOTIFY |
 		     XCB_EVENT_MASK_EXPOSURE |
 		     XCB_EVENT_MASK_BUTTON_PRESS |
@@ -3517,14 +3679,28 @@ int main(int argc, char **argv)
 
 	/* Main event loop */
 	while (!quit) {
-		xcb_generic_event_t *ev = wmiv_q_wait(incr.active ?
-			CLIP_DEFAULT_INCR_SEND_TIMEOUT_MS : -1);
+		int wait_ms = incr.active ? CLIP_DEFAULT_INCR_SEND_TIMEOUT_MS : -1;
+		int arm_remaining = -1;
+		xcb_generic_event_t *ev;
+
+		if (delete_armed)
+			arm_remaining = wmiv_deadline_remaining_ms(&delete_armed_until);
+		if (arm_remaining >= 0 && (wait_ms < 0 || arm_remaining < wait_ms))
+			wait_ms = arm_remaining;
+
+		ev = wmiv_q_wait(wait_ms);
 
 		if (!ev) {
 			if (caught_signal)
 				break;
-			if (xcb_connection_has_error(xc) || !incr.active)
+			if (delete_armed && !xcb_connection_has_error(xc)) {
+				disarm_delete();
+				if (!incr.active)
+					continue;
+				/* an INCR send may also have timed out, check it below */
+			} else if (xcb_connection_has_error(xc) || !incr.active) {
 				break;
+			}
 			if (clip_incr_send_check(xc, &incr, clip_monotonic_ms(),
 						 CLIP_DEFAULT_INCR_SEND_TIMEOUT_MS)) {
 				if (WMIV_DEBUG)
@@ -3537,7 +3713,8 @@ int main(int argc, char **argv)
 
 		/* synthetic key and button events are not real input */
 		if ((ev->response_type & 0x80) &&
-		    (rt == XCB_KEY_PRESS || rt == XCB_BUTTON_PRESS ||
+		    (rt == XCB_KEY_PRESS || rt == XCB_KEY_RELEASE ||
+		     rt == XCB_BUTTON_PRESS ||
 		     rt == XCB_BUTTON_RELEASE || rt == XCB_MOTION_NOTIFY)) {
 			free(ev);
 			continue;
@@ -3650,6 +3827,9 @@ int main(int argc, char **argv)
 		}
 		if (rt == XCB_FOCUS_OUT) {
 			focus = false;
+			delete_key_held = false;
+			if (delete_armed)
+				disarm_delete();
 			free(ev);
 			continue;
 		}
@@ -3684,10 +3864,17 @@ int main(int argc, char **argv)
 			if (win_h > max_height)
 				win_h = max_height;
 
-			/* there is no file loaded and the window is resized */
+			/* empty list and the window is resized, regenerate the placeholder */
 			if (!current_link) {
-				if (img)
-					resize_window(win, img->width, img->height);
+				RImage *new_img = draw_failed_image();
+
+				if (new_img) {
+					if (img)
+						RReleaseImage(img);
+					img = new_img;
+					if (set_image_pixmap(img))
+						redraw_window(0);
+				}
 				free(ev);
 				continue;
 			}
@@ -3755,6 +3942,8 @@ int main(int argc, char **argv)
 		if (rt == XCB_BUTTON_PRESS) {
 			xcb_button_press_event_t *be = (xcb_button_press_event_t *)ev;
 
+			if (delete_armed)
+				disarm_delete();
 			switch (be->detail) {
 			case 1: {
 				/* Store button press for potential drag operation */
@@ -3812,6 +4001,17 @@ int main(int argc, char **argv)
 			free(ev);
 			continue;
 		}
+		if (rt == XCB_KEY_RELEASE) {
+			xcb_key_press_event_t *ke = (xcb_key_press_event_t *) ev;
+			int level = (ke->state & XCB_KEY_BUT_MASK_SHIFT) ? 1 : 0;
+
+			if (keycode_to_keysym(ke->detail, level) == XKB_KEY_Delete) {
+				delete_key_held = false;
+				delete_last_release_time = ke->time;
+			}
+			free(ev);
+			continue;
+		}
 		if (rt == XCB_KEY_PRESS) {
 			xcb_key_press_event_t *ke = (xcb_key_press_event_t *)ev;
 			int level = (ke->state & XCB_KEY_BUT_MASK_SHIFT) ? 1 : 0;
@@ -3820,6 +4020,23 @@ int main(int argc, char **argv)
 #ifdef HAVE_PTHREAD
 			slideshow_stop();
 #endif
+			if (keysym == XKB_KEY_Delete &&
+			    !(ke->state & (XCB_KEY_BUT_MASK_CONTROL |
+					   XCB_KEY_BUT_MASK_MOD_1 |
+					   XCB_KEY_BUT_MASK_MOD_4))) {
+				if (delete_autorepeat_fallback &&
+				    delete_last_release_time != 0 &&
+				    ke->time == delete_last_release_time) {
+					/* synthetic autorepeat pair, ignore it */
+				} else if (!delete_key_held) {
+					delete_key_held = true;
+					handle_delete_key();
+				}
+				free(ev);
+				continue;
+			}
+			if (delete_armed)
+				disarm_delete();
 			/* Detect Ctrl+C: state contains ControlMask */
 			if ((ke->state & XCB_KEY_BUT_MASK_CONTROL) && (keysym == XKB_KEY_c || keysym == XKB_KEY_C)) {
 				copy_current_image_to_clipboard();

@@ -6,13 +6,17 @@ wmiv \- quick image viewer using wrlib
 .RI [ \,image(s)\/ | \,directory\/ | \,archive\/]
 .SH OPTIONS
 .TP
-.B \-\-help
+.BR \-\-help | \-h
 display this help
 .TP
-.B \-\-ignore-unknown
+.BR \-\-ignore-unknown | \-i
 ignore unknown image format
 .TP
-.B \-\-version
+.BR \-\-no-confirm | \-n
+delete the current image without asking for confirmation. The file is
+permanently deleted.
+.TP
+.BR \-\-version | \-v
 print version
 .SH KEYS
 .TP
@@ -45,6 +49,12 @@ reset zoom
 .TP
 [D]
 start slideshow
+.TP
+[Delete]
+permanently delete the current image, then show the next image. Press
+Delete twice within a few seconds to confirm. Only regular files are
+deleted. Directories, symlinks and other special files are refused.
+With \fB\-n\fR a single press deletes without confirmation.
 .TP
 [Esc]
 actual size
