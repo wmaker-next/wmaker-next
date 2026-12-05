@@ -227,10 +227,12 @@ void WMSetBrowserMaxVisibleColumns(WMBrowser * bPtr, int columns)
 		}
 		/* browser loaded and columns < curMaxVisibleColumns */
 	} else {
-		newFirstVisibleColumn = bPtr->firstVisibleColumn;
-		if (newFirstVisibleColumn + columns >= bPtr->usedColumnCount) {
-			removeColumn(bPtr, newFirstVisibleColumn + columns);
-		}
+		/* keep the deepest columns visible: shift the visible window
+		 * right instead of destroying the columns the user navigated to */
+		if (bPtr->usedColumnCount > columns)
+			newFirstVisibleColumn = bPtr->usedColumnCount - columns;
+		else
+			newFirstVisibleColumn = 0;
 	}
 	WMResizeWidget(bPtr, bPtr->view->size.width, bPtr->view->size.height);
 	if (bPtr->flags.loaded) {
