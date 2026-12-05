@@ -17,6 +17,7 @@ TESTS += check_util_tools
 DRIVE_TESTS += wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipboard-paste.sh wmiv-delete.sh \
 	wmclipd-asan.sh \
 	wmclipd-actions.sh \
+	wmclipd-backoff.sh \
 	wmclipd-place.sh \
 	wxcopy-wxpaste.sh
 
@@ -57,6 +58,7 @@ check_util_tools_LDADD = $(top_builddir)/WINGs/libWUtil.la @INTLIBS@
 EXTRA_DIST = wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipboard-paste.sh wmiv-delete.sh \
 	wmclipd-asan.sh \
 	wmclipd-actions.sh \
+	wmclipd-backoff.sh \
 	wmclipd-place.sh \
 	wxcopy-wxpaste.sh
 

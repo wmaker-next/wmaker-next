@@ -3173,6 +3173,13 @@ static int connect_ipc(void)
 	return fd;
 }
 
+/* opens the stability window; the backoff resets only if the session
+ * survives IPC_STABLE_MS, inside ipc_note_failure() */
+static void ipc_note_connect(long long now)
+{
+	ipc_stable_ms = now;
+}
+
 static long long ipc_note_failure(long long stable_ms,
 				  long long *deadline_ms,
 				  int *backoff_ms, long long now)
@@ -4863,8 +4870,7 @@ int main(int argc, char **argv)
 				else
 					next_ipc_connect = now + delay;
 			} else {
-				ipc_stable_ms = now;
-				ipc_backoff_ms = IPC_RECONNECT_MIN_MS;
+				ipc_note_connect(now);
 			}
 		}
 

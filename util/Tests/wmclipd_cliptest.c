@@ -532,6 +532,69 @@ static int receive_paste_keys(void)
 	return 1;
 }
 
+/* accept-and-close stub for the backoff drive test: bind sockpath,
+ * accept count connections, log monotonic ms per accept */
+static int stub_ipc(const char *sockpath, const char *logpath, int count)
+{
+	struct sockaddr_un addr;
+	FILE *log;
+	int lfd, cfd, i;
+
+	log = fopen(logpath, "a");
+	if (!log) {
+		perror("stub-ipc: cannot open log");
+		return 2;
+	}
+	unlink(sockpath);
+	memset(&addr, 0, sizeof(addr));
+	lfd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (lfd < 0) {
+		perror("stub-ipc: socket");
+		fclose(log);
+		return 2;
+	}
+	addr.sun_family = AF_UNIX;
+	strncpy(addr.sun_path, sockpath, sizeof(addr.sun_path) - 1);
+	if (bind(lfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+		fprintf(stderr, "stub-ipc: bind %s: %s\n", sockpath, strerror(errno));
+		close(lfd);
+		fclose(log);
+		return 2;
+	}
+	if (listen(lfd, 5) < 0) {
+		fprintf(stderr, "stub-ipc: listen %s: %s\n", sockpath, strerror(errno));
+		close(lfd);
+		fclose(log);
+		return 2;
+	}
+	fprintf(log, "listening %lld\n", clip_monotonic_ms());
+	fflush(log);
+	for (i = 0; i < count; i++) {
+		cfd = accept(lfd, NULL, NULL);
+		if (cfd < 0) {
+			if (errno == EINTR) {
+				i--;
+				continue;
+			}
+			perror("stub-ipc: accept");
+			break;
+		}
+		fprintf(log, "accept %lld\n", clip_monotonic_ms());
+		fflush(log);
+		close(cfd);
+	}
+	unlink(sockpath);
+	close(lfd);
+	fclose(log);
+	return 0;
+}
+
+static int print_monotonic(void)
+{
+	printf("%lld\n", clip_monotonic_ms());
+	return 0;
+}
+
 static int warp_pointer(int x, int y)
 {
 	xcb_query_pointer_reply_t *pr;
@@ -742,10 +805,14 @@ int main(int argc, char **argv)
 		return receive_paste_keys();
 	if (argc >= 3 && strcmp(argv[1], "stale-clear") == 0)
 		return send_stale_clear(strcmp(argv[2], "primary") == 0 ? atom_primary : atom_clipboard);
+	if (argc >= 5 && strcmp(argv[1], "stub-ipc") == 0)
+		return stub_ipc(argv[2], argv[3], atoi(argv[4]));
+	if (argc >= 2 && strcmp(argv[1], "monotonic") == 0)
+		return print_monotonic();
 	if (argc >= 2 && strcmp(argv[1], "fake-tick") == 0)
 		return fake_tick(argc < 3 || strcmp(argv[2], "unkeyed") != 0);
 
-	fprintf(stderr, "usage: %s serve-primary-direct|serve-primary-incr|serve-clipboard-file|serve-clipboard-file-incr|serve-clipboard-typed|serve-string|send-ctrl-v|send-popup-b|read-clipboard|heads|map-window|warp|pointer|receive-paste|stale-clear|fake-tick [arg]\n",
+	fprintf(stderr, "usage: %s serve-primary-direct|serve-primary-incr|serve-clipboard-file|serve-clipboard-file-incr|serve-clipboard-typed|serve-string|send-ctrl-v|send-popup-b|read-clipboard|heads|map-window|warp|pointer|receive-paste|stale-clear|fake-tick [unkeyed]|stub-ipc <sock> <log> <count>|monotonic\n",
 		argv[0]);
 	return 2;
 }

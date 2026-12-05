@@ -871,6 +871,66 @@ static void test_popup_ipc(void)
 	popup_tick_keyed = false;
 }
 
+static void test_ipc_backoff(void)
+{
+	long long base = 1000000, t;
+	long long saved_stable = ipc_stable_ms;
+	long long saved_deadline = giveup_deadline_ms;
+	int saved_backoff = ipc_backoff_ms;
+	int saved_screenshots = run_screenshots;
+	int expect;
+
+	run_screenshots = 0;
+	ipc_backoff_ms = IPC_RECONNECT_MIN_MS;
+	giveup_deadline_ms = base + IPC_GIVEUP_MS;
+	ipc_stable_ms = 0;
+
+	/* an accepted connection must not reset the backoff by itself */
+	ipc_backoff_ms = 4000;
+	ipc_note_connect(base);
+	CHECK(ipc_backoff_ms == 4000);
+
+	/* accept-then-early-close: backoff doubles each attempt up to the cap */
+	ipc_backoff_ms = IPC_RECONNECT_MIN_MS;
+	giveup_deadline_ms = base + IPC_GIVEUP_MS;
+	ipc_stable_ms = 0;
+	for (t = base, expect = IPC_RECONNECT_MIN_MS; expect <= IPC_RECONNECT_MAX_MS;) {
+		ipc_note_connect(t);
+		expect *= 2;
+		if (expect > IPC_RECONNECT_MAX_MS)
+			expect = IPC_RECONNECT_MAX_MS;
+		CHECK(ipc_note_failure_policy(t + 100) == expect);
+		CHECK(ipc_backoff_ms == expect);
+		t += 1000;
+		if (expect == IPC_RECONNECT_MAX_MS)
+			break;
+	}
+	CHECK(ipc_backoff_ms == IPC_RECONNECT_MAX_MS);
+	CHECK(ipc_note_failure_policy(t + 100) == IPC_RECONNECT_MAX_MS);
+
+	/* a session that survives the stability window resets the sequence */
+	ipc_backoff_ms = 4000;
+	giveup_deadline_ms = base + IPC_GIVEUP_MS;
+	ipc_note_connect(base);
+	CHECK(ipc_note_failure_policy(base + IPC_STABLE_MS + 1) == IPC_RECONNECT_MIN_MS);
+	CHECK(ipc_backoff_ms == IPC_RECONNECT_MIN_MS);
+	CHECK(giveup_deadline_ms == base + IPC_STABLE_MS + 1 + IPC_GIVEUP_MS);
+	ipc_note_connect(base + IPC_STABLE_MS + 1000);
+	CHECK(ipc_note_failure_policy(base + IPC_STABLE_MS + 1100) == IPC_RECONNECT_MIN_MS * 2);
+
+	/* the stable branch renews the give-up deadline */
+	ipc_backoff_ms = IPC_RECONNECT_MAX_MS;
+	giveup_deadline_ms = base + IPC_GIVEUP_MS;
+	ipc_note_connect(base);
+	CHECK(ipc_note_failure_policy(base + IPC_STABLE_MS) == IPC_RECONNECT_MIN_MS);
+	CHECK(giveup_deadline_ms > base + IPC_GIVEUP_MS);
+
+	ipc_stable_ms = saved_stable;
+	giveup_deadline_ms = saved_deadline;
+	ipc_backoff_ms = saved_backoff;
+	run_screenshots = saved_screenshots;
+}
+
 static void test_base64(void)
 {
 	static const unsigned char latin[] = { 'A', 0xe9, 0, 'Z' };
@@ -1112,6 +1172,7 @@ int main(void)
 	test_export_files();
 	test_history_paths();
 	test_popup_ipc();
+	test_ipc_backoff();
 	test_base64();
 	test_base64_publication();
 	return check_report("check_wmclipd_history");
