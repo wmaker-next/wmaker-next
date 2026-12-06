@@ -482,6 +482,11 @@ void W_ClearSelectionsForView(WMView *view);
 size_t W_XSelectionFormat32Repack(const unsigned char *bytes, size_t len,
                                   uint32_t **out);
 
+/* the reply-type predicate used by the direct selection reader: a
+ * TARGETS conversion replies with ATOM, a TEXT conversion with STRING,
+ * COMPOUND_TEXT or UTF8_STRING; anything else must equal the target */
+bool W_XSelectionTypeMatchesTarget(xcb_atom_t target, xcb_atom_t rtype);
+
 
 /* ---[ wapplication.c ]-------------------------------------------------- */
 

@@ -472,6 +472,24 @@ static WMData *readIncrSelection(xcb_connection_t *dpy, xcb_window_t win, xcb_at
 	return wdata;
 }
 
+/* The property type a reply may carry for a conversion: the target
+ * itself, or the documented alternatives (TARGETS is served as ATOM,
+ * TEXT as STRING, COMPOUND_TEXT or UTF8_STRING). Anything else means
+ * the owner did not honor the conversion or sent an unrelated type.
+ * Extracted for the headless selection tests. */
+bool W_XSelectionTypeMatchesTarget(xcb_atom_t target, xcb_atom_t rtype)
+{
+	if (rtype == target)
+		return true;
+	if (target == wx_static_atoms[W_ATOM_TARGETS])
+		return rtype == XCB_ATOM_ATOM;
+	if (target == wx_static_atoms[W_ATOM_TEXT])
+		return rtype == XCB_ATOM_STRING
+		    || rtype == wx_static_atoms[W_ATOM_COMPOUND_TEXT]
+		    || rtype == wx_static_atoms[W_ATOM_UTF8_STRING];
+	return false;
+}
+
 static WMData *getSelectionData(xcb_connection_t *dpy, xcb_window_t win, xcb_atom_t where, xcb_atom_t expected_type)
 {
 	WMData *wdata;
@@ -506,18 +524,20 @@ static WMData *getSelectionData(xcb_connection_t *dpy, xcb_window_t win, xcb_ato
 	if (want == 0)
 		want = 1;
 
-	if (xgetprop(dpy, win, where, 0, want, true, expected_type,
+	if (xgetprop(dpy, win, where, 0, want, true, XCB_ATOM_ANY,
 		     &rtype, &bits, &len, &bytes, &data) != WXPropSuccess) {
 		return NULL;
 	}
 
 	/* the property is owner-supplied, only accept the formats X
 	 * actually defines and refuse a partial read so callbacks never see
-	 * a truncated value. Requesting expected_type means a type mismatch
-	 * comes back as len == 0 with bytes_after set, which the bytes != 0
-	 * test rejects, so the callback is never handed data of a type it
-	 * did not ask for. */
-	if (rtype == XCB_NONE || (bits != 8 && bits != 16 && bits != 32) || bytes != 0) {
+	 * a truncated value. The type is validated against the requested
+	 * conversion rather than required to equal it: a TARGETS reply is
+	 * typed ATOM and a TEXT reply may be typed STRING or COMPOUND_TEXT,
+	 * so pinning the property type to the target atom rejects valid
+	 * replies. */
+	if (rtype == XCB_NONE || !W_XSelectionTypeMatchesTarget(expected_type, rtype)
+	    || (bits != 8 && bits != 16 && bits != 32) || bytes != 0) {
 		if (data)
 			free(data);
 		return NULL;

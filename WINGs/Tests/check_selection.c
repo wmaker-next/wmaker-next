@@ -254,8 +254,62 @@ static void test_numeric_color_valid(void)
 	      color.red == 0xabab && color.green == 0xcdcd && color.blue == 0xefef);
 }
 
+static void test_type_match_targets(void)
+{
+	wx_static_atoms[W_ATOM_TARGETS] = 1001;
+	wx_static_atoms[W_ATOM_TEXT] = 1002;
+	wx_static_atoms[W_ATOM_COMPOUND_TEXT] = 1003;
+	wx_static_atoms[W_ATOM_UTF8_STRING] = 1004;
+
+	check("TARGETS replies typed ATOM",
+	      W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_TARGETS], XCB_ATOM_ATOM));
+	check("TARGETS replies equal to the target pass",
+	      W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_TARGETS],
+					       wx_static_atoms[W_ATOM_TARGETS]));
+	check("TARGETS replies typed INTEGER rejected",
+	      !W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_TARGETS], XCB_ATOM_INTEGER));
+
+	check("TEXT replies typed STRING",
+	      W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_TEXT], XCB_ATOM_STRING));
+	check("TEXT replies typed COMPOUND_TEXT",
+	      W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_TEXT],
+					       wx_static_atoms[W_ATOM_COMPOUND_TEXT]));
+	check("TEXT replies typed UTF8_STRING",
+	      W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_TEXT],
+					       wx_static_atoms[W_ATOM_UTF8_STRING]));
+	check("TEXT replies typed TEXT pass",
+	      W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_TEXT], wx_static_atoms[W_ATOM_TEXT]));
+	check("TEXT replies typed ATOM rejected",
+	      !W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_TEXT], XCB_ATOM_ATOM));
+
+	check("UTF8_STRING replies typed UTF8_STRING",
+	      W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_UTF8_STRING],
+					       wx_static_atoms[W_ATOM_UTF8_STRING]));
+	check("UTF8_STRING replies typed STRING rejected",
+	      !W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_UTF8_STRING], XCB_ATOM_STRING));
+
+	check("STRING replies typed STRING",
+	      W_XSelectionTypeMatchesTarget(XCB_ATOM_STRING, XCB_ATOM_STRING));
+	check("STRING replies typed UTF8_STRING rejected",
+	      !W_XSelectionTypeMatchesTarget(XCB_ATOM_STRING,
+					     wx_static_atoms[W_ATOM_UTF8_STRING]));
+
+	check("COMPOUND_TEXT replies typed COMPOUND_TEXT",
+	      W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_COMPOUND_TEXT],
+					       wx_static_atoms[W_ATOM_COMPOUND_TEXT]));
+	check("COMPOUND_TEXT replies typed STRING rejected",
+	      !W_XSelectionTypeMatchesTarget(wx_static_atoms[W_ATOM_COMPOUND_TEXT],
+					       XCB_ATOM_STRING));
+
+	check("a custom mime target served as itself passes",
+	      W_XSelectionTypeMatchesTarget(2001, 2001));
+	check("a custom mime target served as STRING rejected",
+	      !W_XSelectionTypeMatchesTarget(2001, XCB_ATOM_STRING));
+}
+
 int main(void)
 {
+	test_type_match_targets();
 	test_long_sized_targets();
 	test_underlong_producer_detected();
 	test_high_atom_values();
