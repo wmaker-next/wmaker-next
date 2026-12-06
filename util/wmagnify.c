@@ -55,6 +55,11 @@ typedef struct {
 	bool frozen;
 	bool markPointerHotspot;
 
+	uint32_t *buf;
+	int stride;
+	cairo_surface_t *img_surface, *dst_surface;
+	cairo_t *cr;
+
 	WMHandlerID tid;
 } BufferData;
 
@@ -74,6 +79,21 @@ static uint32_t rmask, gmask, bmask;
 WMColor *cursorColor1;
 WMColor *cursorColor2;
 
+
+static void freeBufferedMedia(BufferData *data)
+{
+	if (data->cr)
+		cairo_destroy(data->cr);
+	if (data->dst_surface)
+		cairo_surface_destroy(data->dst_surface);
+	if (data->img_surface)
+		cairo_surface_destroy(data->img_surface);
+	data->cr = NULL;
+	data->dst_surface = NULL;
+	data->img_surface = NULL;
+	wfree(data->buf);
+	data->buf = NULL;
+}
 
 static BufferData *makeBufferData(WMWindow * win, WMLabel * label, int width, int height, int magfactor)
 {
@@ -118,6 +138,7 @@ static void resizeBufferData(BufferData * data, int width, int height, int magfa
 	data->pixmap = WMCreatePixmap(scr, width, height, WMScreenDepth(scr), false);
 	WMSetLabelImage(data->label, data->pixmap);
 
+	freeBufferedMedia(data);
 	data->d = WMGetPixmapXID(data->pixmap);
 }
 
@@ -174,8 +195,6 @@ static void updateImage(BufferData * data, int rx, int ry)
 	int xoffs, yoffs;
 	int stride;
 	xcb_image_t *image = NULL;
-	uint32_t *buf;
-	cairo_surface_t *ss, *ds;
 	cairo_pattern_t *pat;
 	cairo_t *cr;
 	RContext *rc;
@@ -222,31 +241,35 @@ static void updateImage(BufferData * data, int rx, int ry)
 	}
 
 	stride = cairo_format_stride_for_width(CAIRO_FORMAT_RGB24, data->width);
-	buf = wmalloc(stride * data->height);
+	if (!data->buf) {
+		data->stride = stride;
+		data->buf = wmalloc((size_t)stride * data->height);
+	}
 	if (image) {
-		unpack_image(data, image, xoffs, yoffs, buf, stride);
+		unpack_image(data, image, xoffs, yoffs, data->buf, data->stride);
 		xcb_image_destroy(image);
 	}
 
 	rc = WMScreenRContext(scr);
-	ss = cairo_image_surface_create_for_data((unsigned char *)buf,
-						 CAIRO_FORMAT_RGB24,
-						 data->width, data->height, stride);
-	ds = cairo_xcb_surface_create(rc->xc, data->d, rc->xvisual,
-				      data->rwidth, data->rheight);
-	cr = cairo_create(ds);
+	if (!data->img_surface)
+		data->img_surface = cairo_image_surface_create_for_data((unsigned char *)data->buf,
+						     CAIRO_FORMAT_RGB24,
+						     data->width, data->height, data->stride);
+	if (!data->dst_surface) {
+		data->dst_surface = cairo_xcb_surface_create(rc->xc, data->d, rc->xvisual,
+						       data->rwidth, data->rheight);
+		data->cr = cairo_create(data->dst_surface);
+	}
+	cr = data->cr;
+	cairo_identity_matrix(cr);
 	cairo_scale(cr, data->magfactor, data->magfactor);
-	cairo_set_source_surface(cr, ss, 0, 0);
+	cairo_set_source_surface(cr, data->img_surface, 0, 0);
 	pat = cairo_get_source(cr);
 	cairo_pattern_set_filter(pat, CAIRO_FILTER_NEAREST);
 	cairo_pattern_set_extend(pat, CAIRO_EXTEND_PAD);
 	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
 	cairo_paint(cr);
-	cairo_destroy(cr);
-	cairo_surface_flush(ds);
-	cairo_surface_destroy(ss);
-	cairo_surface_destroy(ds);
-	wfree(buf);
+	cairo_surface_flush(data->dst_surface);
 
 	if (data->markPointerHotspot && !data->frozen) {
 		xcb_rectangle_t rects[4];
@@ -325,6 +348,7 @@ static void closeWindow(WMWidget * w, void *d)
 	} else {
 		WMDeleteTimerHandler(data->tid);
 		WMDestroyWidget(w);
+		freeBufferedMedia(data);
 		WMReleasePixmap(data->pixmap);
 		wfree(data);
 	}
