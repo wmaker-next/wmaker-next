@@ -366,7 +366,7 @@ static WMArray *makeWindowFlagsArray(int count)
 }
 
 /* the sub-strip list uses the panel's creation-time image state */
-static bool isGroupDrillable(WSwitchPanel *panel, WWindow *rep)
+static bool isGroupDrillable(WSwitchPanel *panel, WWindow *rep, WWindow *exclude)
 {
 	WMArray *sub;
 	int n;
@@ -374,6 +374,12 @@ static bool isGroupDrillable(WSwitchPanel *panel, WWindow *rep)
 	if (!rep)
 		return false;
 	sub = makeWindowListArray(rep, panel->snap_tile_image, CYCLE_CLASS_ONLY);
+	if (exclude) {
+		int ei = WMGetFirstInArray(sub, exclude);
+
+		if (ei >= 0)
+			WMDeleteFromArray(sub, ei);
+	}
 	n = WMGetArrayItemCount(sub);
 	WMFreeArray(sub);
 	return n > 1;
@@ -489,7 +495,7 @@ static bool changeImage(WSwitchPanel *panel, int idecks, int selected, bool dim,
 				     (back->height - panel->tile->height) / 2);
 			arrow = (strip == STRIP_MAIN && panel->mode == CYCLE_GROUP &&
 				 !panel->drilled &&
-				 isGroupDrillable(panel, WMGetFromArray(winArr, idecks)));
+				 isGroupDrillable(panel, WMGetFromArray(winArr, idecks), NULL));
 		}
 
 		RCombineAreaWithOpaqueness(back, image, 0, 0, image->width, image->height,
@@ -1154,13 +1160,19 @@ static void resize_panel_to_count(WSwitchPanel *panel, int count)
 	place_panel(panel);
 }
 
-static WWindow *populate_sub_strip_new(WSwitchPanel *panel, WWindow *groupRep)
+static WWindow *populate_sub_strip_new(WSwitchPanel *panel, WWindow *groupRep, WWindow *exclude)
 {
 	WWindow *wwin;
 	int subCount, i;
 
 	free_sub_strip(panel);
 	panel->subWindows = makeWindowListArray(groupRep, panel->snap_tile_image, CYCLE_CLASS_ONLY);
+	if (exclude) {
+		int ei = WMGetFirstInArray(panel->subWindows, exclude);
+
+		if (ei >= 0)
+			WMDeleteFromArray(panel->subWindows, ei);
+	}
 	subCount = WMGetArrayItemCount(panel->subWindows);
 	if (subCount == 0) {
 		WMFreeArray(panel->subWindows);
@@ -1230,7 +1242,7 @@ static bool render_sub_strip(WSwitchPanel *panel, bool selected)
 	return true;
 }
 
-static WWindow *populate_sub_strip(WSwitchPanel *panel, WWindow *groupRep)
+static WWindow *populate_sub_strip(WSwitchPanel *panel, WWindow *groupRep, WWindow *exclude)
 {
 	WSwitchPanel pending = *panel;
 	WMFrame *old_box = panel->subBox;
@@ -1248,7 +1260,7 @@ static WWindow *populate_sub_strip(WSwitchPanel *panel, WWindow *groupRep)
 		WMResizeWidget(pending.subBox, icon_tile_size, icon_tile_size);
 		WMSetFrameRelief(pending.subBox, WRFlat);
 	}
-	selected = populate_sub_strip_new(&pending, groupRep);
+	selected = populate_sub_strip_new(&pending, groupRep, exclude);
 	if (!selected ||
 	    ((panel->drilled || panel->drillPreview) &&
 	     !render_sub_strip(&pending, panel->drilled))) {
@@ -1318,7 +1330,7 @@ WWindow *wSwitchPanelUndrill(WSwitchPanel *panel)
 	return rep;
 }
 
-static WWindow *show_sub_strip(WSwitchPanel *panel, bool set_drilled)
+static WWindow *show_sub_strip(WSwitchPanel *panel, bool set_drilled, WWindow *exclude)
 {
 	WWindow *rep, *firstSub;
 	RImage *old_bg;
@@ -1333,7 +1345,7 @@ static WWindow *show_sub_strip(WSwitchPanel *panel, bool set_drilled)
 	if (!rep)
 		return NULL;
 
-	if (!isGroupDrillable(panel, rep)) {
+	if (!isGroupDrillable(panel, rep, exclude)) {
 		if (panel->drilled || panel->drillPreview)
 			return wSwitchPanelUndrill(panel);
 		return rep;
@@ -1349,7 +1361,7 @@ static WWindow *show_sub_strip(WSwitchPanel *panel, bool set_drilled)
 
 	/* refresh preview in place without re-growing the panel */
 	if (panel->drillPreview && !set_drilled) {
-		firstSub = populate_sub_strip(panel, rep);
+		firstSub = populate_sub_strip(panel, rep, exclude);
 		if (!firstSub)
 			return NULL;
 		if (panel->subBox && WMGetArrayItemCount(panel->subWindows) > 0) {
@@ -1380,7 +1392,7 @@ static WWindow *show_sub_strip(WSwitchPanel *panel, bool set_drilled)
 		WMSetFrameRelief(panel->subBox, WRFlat);
 	}
 
-	firstSub = populate_sub_strip(panel, rep);
+	firstSub = populate_sub_strip(panel, rep, exclude);
 	if (!firstSub)
 		return NULL;
 
@@ -1462,7 +1474,7 @@ static WWindow *show_sub_strip(WSwitchPanel *panel, bool set_drilled)
 
 WWindow *wSwitchPanelDrill(WSwitchPanel *panel)
 {
-	return show_sub_strip(panel, true);
+	return show_sub_strip(panel, true, NULL);
 }
 
 WWindow *wSwitchPanelPreviewDrill(WSwitchPanel *panel)
@@ -1472,12 +1484,12 @@ WWindow *wSwitchPanelPreviewDrill(WSwitchPanel *panel)
 	rep = WMGetFromArray(panel->windows, panel->current);
 	if (!rep)
 		return NULL;
-	if (!isGroupDrillable(panel, rep)) {
+	if (!isGroupDrillable(panel, rep, NULL)) {
 		if (panel->drilled || panel->drillPreview)
 			return wSwitchPanelUndrill(panel);
 		return rep;
 	}
-	firstSub = show_sub_strip(panel, false);
+	firstSub = show_sub_strip(panel, false, NULL);
 	if (!firstSub)
 		return rep;
 	panel->drillPreview = true;
@@ -1491,8 +1503,8 @@ WWindow *wSwitchPanelRefreshSub(WSwitchPanel *panel)
 	if (!panel->drilled && !panel->drillPreview)
 		return NULL;
 	if (panel->drilled)
-		return show_sub_strip(panel, true);
-	return show_sub_strip(panel, false);
+		return show_sub_strip(panel, true, NULL);
+	return show_sub_strip(panel, false, NULL);
 }
 
 bool wSwitchPanelIsDrilled(WSwitchPanel *panel)
@@ -2164,7 +2176,7 @@ WWindow *wSwitchPanelRemoveWindow(WSwitchPanel *panel, WWindow *wwin, Strip stri
 				if (WMGetArrayItemCount(panel->windows) > 0)
 					wSwitchPanelUndrill(panel);
 			} else {
-				wSwitchPanelRefreshSub(panel);
+				show_sub_strip(panel, panel->drilled, wwin);
 			}
 		} else if (panel->subWindows && WMGetArrayItemCount(panel->subWindows) < 2 &&
 			   WMGetArrayItemCount(panel->windows) > 0) {
