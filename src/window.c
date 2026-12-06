@@ -5216,19 +5216,16 @@ static void windowCloseDblClick(WCoreWindow *sender, void *data, xcb_generic_eve
 /* Helper function to extract the 2-letter language code for a given XKB group index */
 void wWindowGetLanguageLabel(int group_index, char *label)
 {
-	char *prop;
+	const char *prop;
 	size_t len;
 
-	/* _XKB_RULES_NAMES is server-global and published on screen 0's
-	 * root, even when this instance manages only a secondary screen */
-	prop = WXGetLatin1String(wdisp->conn, wXRootWindow(wdisp->conn, 0),
-				 wx_static_atoms[W_ATOM_XKB_RULES_NAMES], &len);
+	/* cached by wxkb so this stays a local lookup until the keymap changes */
+	prop = wXkbRulesNames(&len);
 	if (!prop) {
 		label[0] = '\0';
 		return;
 	}
 	wXkbExtractLanguageLabel(prop, len, group_index, label);
-	wfree(prop);
 }
 
 static void windowLanguageClick(WCoreWindow *sender, void *data, xcb_generic_event_t *event)

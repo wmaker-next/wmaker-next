@@ -55,6 +55,13 @@ static unsigned int NumLockMask, ScrollLockMask;
  * keyboard change so grab and spare-keycode scans stay local */
 static unsigned char modifier_keycodes[256];
 
+/* _XKB_RULES_NAMES is server-global and changes only with the keymap;
+ * kept here so frame creation and the lock-status handlers do not pay
+ * a blocking GetProperty per lookup */
+static char *rules_names;
+static size_t rules_names_len;
+static signed char rules_names_state;
+
 /* modifier-map slot bitmask per keycode, bit N is slot N, rebuilt with modifier_keycodes */
 static unsigned char modifier_slot_mask[256];
 
@@ -187,6 +194,39 @@ static void resolveModifiers(void)
 		0xff & ~(XCB_MOD_MASK_LOCK | NumLockMask | ScrollLockMask);
 }
 
+static void invalidateRulesNames(void)
+{
+	wfree(rules_names);
+	rules_names = NULL;
+	rules_names_len = 0;
+	rules_names_state = 0;
+}
+
+const char *wXkbRulesNames(size_t *out_len)
+{
+	if (rules_names_state == 0) {
+		char *prop;
+		size_t len;
+
+		/* published on screen 0's root, even when this instance manages
+		 * only a secondary screen */
+		prop = WXGetLatin1String(wdisp->conn, wXRootWindow(wdisp->conn, 0),
+					  wx_static_atoms[W_ATOM_XKB_RULES_NAMES], &len);
+		if (!prop) {
+			rules_names_state = -1;
+			return NULL;
+		}
+		rules_names = prop;
+		rules_names_len = len;
+		rules_names_state = 1;
+	}
+	if (rules_names_state < 0)
+		return NULL;
+	if (out_len)
+		*out_len = rules_names_len;
+	return rules_names;
+}
+
 static int loadKeymap(void)
 {
 	xcb_connection_t *xc = wdisp->conn;
@@ -208,6 +248,7 @@ static int loadKeymap(void)
 	xkb_keymap_unref(keymap);
 	keymap = new_keymap;
 	state = new_state;
+	invalidateRulesNames();
 	return 1;
 }
 

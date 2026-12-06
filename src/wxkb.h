@@ -56,6 +56,7 @@ unsigned int wXkbScrollLockMask(void);
 
 int         wXkbNumLayouts(void);
 const char *wXkbLayoutName(int idx);
+const char *wXkbRulesNames(size_t *out_len);
 
 #ifdef KEEP_XKB_LOCK_STATUS
 void wXkbLockGroup(int group);
