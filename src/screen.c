@@ -1501,8 +1501,11 @@ static void showMiniScreenshot(WScreen *scr, RImage *img, int head)
 	xcb_clear_area(wdisp->conn, 0, scr->mini_screenshot, 0, 0, 0, 0);
 	/* thumbnail window, never in the stacking list, direct configure */
 	xcb_configure_window(wdisp->conn, scr->mini_screenshot,
-			     XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_STACK_MODE,
-			     (const uint32_t[]){ (uint32_t)x, (uint32_t)y, XCB_STACK_MODE_ABOVE });
+			     XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
+			     XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT |
+			     XCB_CONFIG_WINDOW_STACK_MODE,
+			     (const uint32_t[]){ (uint32_t)x, (uint32_t)y, (uint32_t)img->width,
+			     (uint32_t)img->height, XCB_STACK_MODE_ABOVE });
 	xcb_map_window(wdisp->conn, scr->mini_screenshot);
 	wXFlush(wdisp->conn);
 
