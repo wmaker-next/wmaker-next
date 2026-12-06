@@ -118,10 +118,18 @@ void W_DragSourceInfoClear(WMDraggingInfo *info)
 	W_DragSourceStopTimer();
 	wfree(XDND_SELECTION_PROCS(info));
 
+	if (XDND_DRAG_ICON(info) != XCB_NONE) {
+		xcb_destroy_window(scr->display, XDND_DRAG_ICON(info));
+		XDND_DRAG_ICON(info) = XCB_NONE;
+		wXDefineCursor(scr->display, scr->rootWin, scr->defaultCursor);
+	}
+
 	if (XDND_DRAG_CURSOR(info) != XCB_NONE) {
 		xcb_free_cursor(scr->display, XDND_DRAG_CURSOR(info));
 		XDND_DRAG_CURSOR(info) = XCB_NONE;
 	}
+
+	wXFlush(scr->display);
 
 	wfree(XDND_SOURCE_INFO(info));
 	XDND_SOURCE_INFO(info) = NULL;
