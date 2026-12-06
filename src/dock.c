@@ -4852,41 +4852,66 @@ void wDockShowIcons(WDock *dock)
 	wDockAutoHideGeometryChanged(dock->screen_ptr);
 }
 
-void wDockLower(WDock *dock)
+static WDock *dockStackUnit(WDock *dock)
+{
+	if (dock->type == WM_DRAWER && dock->screen_ptr && dock->screen_ptr->dock)
+		return dock->screen_ptr->dock;
+	return dock;
+}
+
+static void dockLowerFrames(WDock *dock)
 {
 	int i;
-	WDrawerChain *dc;
 
-	if (dock->type == WM_DOCK) {
-		for (dc = dock->screen_ptr->drawers; dc != NULL; dc = dc->next)
-			wDockLower(dc->adrawer);
-	}
 	for (i = 0; i < dock->max_icons; i++) {
 		if (dock->icon_array[i])
 			wLowerFrame(dock->icon_array[i]->icon->core);
 	}
 }
 
-void wDockRaise(WDock *dock)
+static void dockRaiseFrames(WDock *dock)
 {
 	int i;
-	WDrawerChain *dc;
 
 	for (i = dock->max_icons - 1; i >= 0; i--) {
 		if (dock->icon_array[i])
 			wRaiseFrame(dock->icon_array[i]->icon->core);
 	}
+}
+
+void wDockLower(WDock *dock)
+{
+	WDrawerChain *dc;
+
+	dock = dockStackUnit(dock);
+
+	dockLowerFrames(dock);
 	if (dock->type == WM_DOCK) {
 		for (dc = dock->screen_ptr->drawers; dc != NULL; dc = dc->next)
-			wDockRaise(dc->adrawer);
+			dockLowerFrames(dc->adrawer);
+	}
+}
+
+void wDockRaise(WDock *dock)
+{
+	WDrawerChain *dc;
+
+	dock = dockStackUnit(dock);
+
+	dockRaiseFrames(dock);
+	if (dock->type == WM_DOCK) {
+		for (dc = dock->screen_ptr->drawers; dc != NULL; dc = dc->next)
+			dockRaiseFrames(dc->adrawer);
 	}
 }
 
 void wDockRaiseLower(WDock *dock)
 {
-	if (!dock->icon_array[0]->icon->core->stacking->above
-	    || (dock->icon_array[0]->icon->core->stacking->window_level
-		!= dock->icon_array[0]->icon->core->stacking->above->stacking->window_level))
+	WDock *unit = dockStackUnit(dock);
+
+	if (!unit->icon_array[0]->icon->core->stacking->above
+	    || (unit->icon_array[0]->icon->core->stacking->window_level
+		!= unit->icon_array[0]->icon->core->stacking->above->stacking->window_level))
 		wDockLower(dock);
 	else
 		wDockRaise(dock);
