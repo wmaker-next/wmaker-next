@@ -1129,8 +1129,16 @@ static xcb_pixmap_t duplicatePixmap(RContext *rc, xcb_pixmap_t pixmap)
 	return XCB_NONE;
 }
 
-static void deleteColorPropertyLocked(void);
-static void setPixmapProperty(xcb_pixmap_t pixmap)
+/* Free the previous background pixmap only when _XROOTPMAP_ID,
+ * ESETROOT_PMAP_ID and the private retained-zombie marker all hold
+ * the same XID. The marker is only published by our own compliant
+ * RetainPermanent setter, so a matching triple guarantees the XID
+ * belongs to a zombie client slot. Killing an XID whose slot was
+ * recycled to a live connection tears that client down with
+ * "X connection broken", so a bare pair left by a foreign setter
+ * or by an older wmsetbg is left untouched instead of killed.
+ * Caller holds the server grab. */
+static void cleanupRetainedPixmapLocked(void)
 {
 	static xcb_atom_t prop = XCB_ATOM_NONE;
 	static xcb_atom_t eprop = XCB_ATOM_NONE;
@@ -1143,17 +1151,6 @@ static void setPixmapProperty(xcb_pixmap_t pixmap)
 		eprop = WXInternAtom(xc, "ESETROOT_PMAP_ID");
 		zprop = WXInternAtom(xc, "_WMSETBG_RETAINED_PIXMAP");
 	}
-
-	wXGrabServer(xc);
-
-	/* Free the previous background pixmap only when _XROOTPMAP_ID,
-	 * ESETROOT_PMAP_ID and the private retained-zombie marker all hold
-	 * the same XID. The marker is only published by our own compliant
-	 * RetainPermanent setter, so a matching triple guarantees the XID
-	 * belongs to a zombie client slot. Killing an XID whose slot was
-	 * recycled to a live connection tears that client down with
-	 * "X connection broken", so a bare pair left by a foreign setter
-	 * or by an older wmsetbg is left untouched instead of killed. */
 	have_root = WXGetFormat32N(xc, root, prop, XCB_ATOM_PIXMAP, &old_root, 1);
 	have_eset = WXGetFormat32N(xc, root, eprop, XCB_ATOM_PIXMAP, &old_eset, 1);
 	have_zomb = WXGetFormat32N(xc, root, zprop, XCB_ATOM_PIXMAP, &old_zomb, 1);
@@ -1164,6 +1161,23 @@ static void setPixmapProperty(xcb_pixmap_t pixmap)
 		 * ending the process — the old dummyErrorHandler trap */
 		(void) WXCheckVoid(xc, xcb_kill_client_checked(xc, old_eset));
 	}
+}
+
+static void deleteColorPropertyLocked(void);
+static void setPixmapProperty(xcb_pixmap_t pixmap)
+{
+	static xcb_atom_t prop = XCB_ATOM_NONE;
+	static xcb_atom_t eprop = XCB_ATOM_NONE;
+	static xcb_atom_t zprop = XCB_ATOM_NONE;
+
+	if (prop == XCB_ATOM_NONE) {
+		prop = WXInternAtom(xc, "_XROOTPMAP_ID");
+		eprop = WXInternAtom(xc, "ESETROOT_PMAP_ID");
+		zprop = WXInternAtom(xc, "_WMSETBG_RETAINED_PIXMAP");
+	}
+
+	wXGrabServer(xc);
+	cleanupRetainedPixmapLocked();
 	if (pixmap) {
 		uint32_t v = (uint32_t)pixmap;
 
@@ -1207,6 +1221,7 @@ static void setSolidColorProperty(uint32_t pixel)
 	}
 
 	wXGrabServer(xc);
+	cleanupRetainedPixmapLocked();
 	/* the solid color is published in _XROOTCOLOR_PIXEL and the
 	 * pixmap property stays absent so a compositor can tell a solid
 	 * root background from an image */
