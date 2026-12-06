@@ -94,5 +94,7 @@ const char *wDefaultGetStartGeometry(const char *instance, const char *class);
 const char *wDefaultGetMarkKeyForWindow(const WWindow *wwin);
 
 void wDefaultPurgeInfo(const char *instance, const char *class);
-void wKeyTreeRebuild(WScreen *scr);	/* Rebuild the key-chain trie from the current key bindings */
+void wKeyTreeRebuild(void);	/* Rebuild the key-chain trie from the current key bindings */
+void wKeyTreeRebuildDefer(void);	/* mark the trie stale; the flush installs one rebuild per batch */
+void wKeyTreeRebuildFlush(void);	/* rebuild the trie if a batch marked it stale */
 #endif /* WMDEFAULTS_H_ */

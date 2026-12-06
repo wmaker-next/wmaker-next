@@ -455,10 +455,24 @@ unsigned int wConfigApplyKeyBinding(WScreen *scr, const char *key,
 	return 0;
 }
 
-void wKeyTreeRebuild(WScreen *scr)
+static bool key_tree_rebuild_pending;
+
+void wKeyTreeRebuild(void)
 {
-	(void)scr;
 	key_tree_rebuilds++;
+}
+
+void wKeyTreeRebuildDefer(void)
+{
+	key_tree_rebuild_pending = true;
+}
+
+void wKeyTreeRebuildFlush(void)
+{
+	if (!key_tree_rebuild_pending)
+		return;
+	key_tree_rebuild_pending = false;
+	wKeyTreeRebuild();
 }
 
 void wRegrabWindowMouseGrabs(WScreen *scr)
@@ -535,6 +549,7 @@ static void reset_phase4_counters(void)
 	key_binding_updates = 0;
 	key_binding_changed_updates = 0;
 	key_tree_rebuilds = 0;
+	key_tree_rebuild_pending = false;
 	key_regrabs = 0;
 	regrab_mouse_grabs = 0;
 	refresh_miniwindows = 0;
@@ -584,7 +599,12 @@ static unsigned int apply_runtime_defaults_for_test(WScreen *scr,
 		wConfigCacheWindowMaker(old_dict);
 	else
 		wConfigClearWindowMaker();
-	return wConfigApplyRuntimeDefaults(scr, new_dict);
+	{
+		unsigned int refresh = wConfigApplyRuntimeDefaults(scr, new_dict);
+
+		wKeyTreeRebuildFlush();
+		return refresh;
+	}
 }
 
 static void reset_preferences(void)
@@ -2124,11 +2144,13 @@ static void test_keybinding_regrab_all_screens(void)
 
 	wConfigApplyRuntime(&screen0, old_config, new_config, &changes);
 	CHECK(key_regrabs == 1);
-	CHECK(key_tree_rebuilds == 1);
+	CHECK(key_tree_rebuilds == 0);
 	wConfigApplyRuntime(&screen1, old_config, new_config, &changes);
 	CHECK(key_binding_changed_updates == 1);
 	CHECK(key_regrabs == 2);
-	CHECK(key_tree_rebuilds == 2);
+	CHECK(key_tree_rebuilds == 0);
+	wKeyTreeRebuildFlush();
+	CHECK(key_tree_rebuilds == 1);
 	wConfigDestroy(old_config);
 
 out:

@@ -864,8 +864,7 @@ void StartUp(bool defaultScreenOnly)
 		wDockRevealRaise(wdisp->screens[j]);
 	}
 
-	for (j = 0; j < wdisp->screen_count; j++)
-		wKeyTreeRebuild(wdisp->screens[j]);
+	wKeyTreeRebuild();
 
 	if (wdisp->screen_count == 0) {
 		wfatal(_("could not manage any screen"));

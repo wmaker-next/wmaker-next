@@ -448,6 +448,8 @@ void wDefaultsCheckDomains(void* arg)
 			}
 		}
 	}
+	wKeyTreeRebuildFlush();
+
 #ifndef HAVE_INOTIFY
 	if (!arg)
 		WMAddTimerHandler(DEFAULTS_CHECK_INTERVAL, wDefaultsCheckDomains, arg);
@@ -578,7 +580,7 @@ void wReadKeybindings(WScreen *scr, WMPropList *dict, bool *batch_changed)
 
 	if (changed) {
 		wRegrabFocusedWindowKeys(scr);
-		wKeyTreeRebuild(scr);
+		wKeyTreeRebuildDefer();
 	}
 
 	wConfigDestroy(owned_config);
@@ -610,8 +612,26 @@ void wDefaultUpdateIcons(WScreen *scr)
 	}
 }
 
+static bool key_tree_rebuild_pending;
+
+void wKeyTreeRebuildDefer(void)
+{
+	key_tree_rebuild_pending = true;
+}
+
+/* one rebuild per batch: screens reload against the same change set,
+ * so the trie rebuild is deferred to the end of the batch instead of
+ * rebuilding once per screen (and never for binding-unrelated traffic) */
+void wKeyTreeRebuildFlush(void)
+{
+	if (!key_tree_rebuild_pending)
+		return;
+	key_tree_rebuild_pending = false;
+	wKeyTreeRebuild();
+}
+
 /* Rebuild the global key-binding trie from scratch */
-void wKeyTreeRebuild(WScreen *scr)
+void wKeyTreeRebuild(void)
 {
 	int i;
 
@@ -625,9 +645,6 @@ void wKeyTreeRebuild(WScreen *scr)
 	}
 
 	w_global.shortcut.action_generation++;
-
-	/* Parameter not used */
-	(void)scr;
 
 	wKeyTreeDestroy(wKeyTreeRoot);
 	wKeyTreeRoot = NULL;

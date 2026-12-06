@@ -1434,9 +1434,9 @@ unsigned int wConfigApplyRuntime(WScreen *scr, const WConfig *old_config,
 	}
 
 	if (keybindings_changed) {
-		wRegrabFocusedWindowKeys(scr);
 		if (scr)
-			wKeyTreeRebuild(scr);
+			wRegrabFocusedWindowKeys(scr);
+		wKeyTreeRebuildDefer();
 	}
 
 	/* AntialiasedText lives in the WMGLOBAL domain (not a WCFG_SCHEMA
