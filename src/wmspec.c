@@ -3387,8 +3387,12 @@ static void observer(void *self, WMNotification *notif)
 		updateStrut(wwin->screen_ptr, wwin->client_win, false);
 		wScreenUpdateUsableArea(wwin->screen_ptr);
 	} else if (strcmp(name, WMNChangedStacking) == 0 && wwin) {
-		updateClientListStacking(wwin->screen_ptr, NULL);
-		updateStateHint(wwin, false, false);
+		/* a raise rewrites none of the _NET_WM_STATE atoms, and an
+		 * immediate list rebuild per raise is O(n^2) for a batch;
+		 * commitPendingStacking() folds the batch into one
+		 * CommitStacking(), which posts WMNResetStacking and flushes
+		 * the lists once via wNETWMFlushClientLists() */
+		wwin->screen_ptr->flags.client_lists_stale = 1;
 	} else if (strcmp(name, WMNChangedFocus) == 0 && wwin) {
 		updateFocusHint(ndata->scr);
 		updateStateHint(wwin, false, false);
@@ -3429,8 +3433,9 @@ static void wsobserver(void *self, WMNotification *notif)
 		/* CommitStacking() posts this with the WScreen as object,
 		 * the old arm in observer() mis-cast it to WWindow * and
 		 * was never subscribed, so _NET_CLIENT_LIST_STACKING went
-		 * stale after every ConfigureRequest restack */
-		updateClientListStacking(scr, NULL);
+		 * stale after every ConfigureRequest restack. This is the
+		 * flush point for the deferred WMNChangedStacking rebuilds. */
+		wNETWMFlushClientLists(scr);
 	}
 }
 

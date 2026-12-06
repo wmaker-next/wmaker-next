@@ -460,8 +460,9 @@ typedef struct _WScreen {
                                         * stale until CommitStacking() */
 	unsigned int manage_burst:1;   /* inside manageAllWindows(), EWMH
 					* client lists flush once at end */
-	unsigned int client_lists_stale:1; /* client lists changed while
-					    * manage_burst was set */
+	unsigned int client_lists_stale:1; /* client lists need a rebuild:
+					    * manage_burst end or a stacking
+					    * batch committed */
         unsigned int in_hot_corner:3;
         unsigned int mark_capture_mode:3;  /* one of WMarkCaptureMode */
 

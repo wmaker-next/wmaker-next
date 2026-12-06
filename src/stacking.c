@@ -98,6 +98,8 @@ void RemakeStackList(WScreen * scr)
 	wStackReconcile(&ctx, windows, (int) nwindows);
 	wfree(windows);
 
+	/* the reconciled order must be republished to the EWMH clients */
+	scr->flags.client_lists_stale = 1;
 	CommitStacking(scr);
 }
 
