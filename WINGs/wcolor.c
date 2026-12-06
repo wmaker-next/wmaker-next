@@ -192,20 +192,23 @@ bool W_ParseBinaryColorData(const unsigned char *bytes, unsigned int len,
 	return true;
 }
 
-/* application/X-color arrives either as the binary triple above or as
- * a textual colour string; try the triple first, then the string */
+/* application/X-color arrives as the format-16 binary triple above or as
+ * a format-8 textual colour string; select the decoder from the data
+ * format, not the payload length */
 WMColor *W_ColorFromColorData(WMScreen *scr, WMData *data)
 {
 	const unsigned char *bytes;
 	unsigned int len;
 	unsigned short r, g, b, a;
+	unsigned int format;
 	WMColor *color;
 
 	if (data == NULL)
 		return NULL;
 	bytes = WMDataBytes(data);
 	len = WMGetDataLength(data);
-	if (W_ParseBinaryColorData(bytes, len, &r, &g, &b, &a)) {
+	format = WMGetDataFormat(data);
+	if (format == 16 && W_ParseBinaryColorData(bytes, len, &r, &g, &b, &a)) {
 		color = WMCreateRGBColor(scr, r, g, b, true);
 		if (color)
 			WMSetColorAlpha(color, a);
