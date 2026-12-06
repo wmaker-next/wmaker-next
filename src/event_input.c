@@ -940,29 +940,40 @@ static void handleLeaveNotify(xcb_generic_event_t *ev)
 	}
 }
 
+static int focusInUsable(const xcb_focus_in_event_t *e)
+{
+	if (e->mode == XCB_NOTIFY_MODE_UNGRAB
+	    || e->mode == XCB_NOTIFY_MODE_GRAB)
+		return 0;
+	if (e->detail > XCB_NOTIFY_DETAIL_NONLINEAR_VIRTUAL)
+		return 0;
+	return 1;
+}
+
 static void handleFocusIn(xcb_generic_event_t *ev)
 {
 	const xcb_focus_in_event_t *e;
 	WWindow *wwin;
 	xcb_generic_event_t *newest = NULL;
 	xcb_generic_event_t *tmp;
+	int triggerUsable;
+
+	triggerUsable = focusInUsable((const xcb_focus_in_event_t *)ev);
 
 	while (WXEvqTakeTyped(wdisp->conn, XCB_FOCUS_IN, XCB_NONE, &tmp)) {
-		if (newest)
-			free(newest);
-		newest = tmp;
+		if (focusInUsable((const xcb_focus_in_event_t *)tmp)) {
+			if (newest)
+				free(newest);
+			newest = tmp;
+		} else {
+			free(tmp);
+		}
 	}
 	if (newest)
 		ev = newest;
-	e = (const xcb_focus_in_event_t *)ev;
-
-	if (e->mode == XCB_NOTIFY_MODE_UNGRAB
-	    || e->mode == XCB_NOTIFY_MODE_GRAB
-	    || e->detail > XCB_NOTIFY_DETAIL_NONLINEAR_VIRTUAL) {
-		if (newest)
-			free(newest);
+	else if (!triggerUsable)
 		return;
-	}
+	e = (const xcb_focus_in_event_t *)ev;
 
 	wwin = wWindowFor(e->event);
 	if (wwin && !wwin->flags.focused) {
