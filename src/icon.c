@@ -69,7 +69,6 @@ static void get_rimage_icon_from_user_icon(WIcon *icon);
 static void get_rimage_icon_from_default_icon(WIcon *icon);
 static void get_rimage_icon_from_x11(WIcon *icon);
 
-static void icon_update_pixmap(WIcon *icon, RImage *image);
 static void unset_icon_image(WIcon *icon);
 
 /****** Notification Observers ******/
@@ -245,8 +244,10 @@ void wIconDestroy(WIcon *icon)
 	if (icon->icon_name)
 		wfree(icon->icon_name);
 
-	if (icon->pixmap)
-		xcb_free_pixmap(wdisp->conn, icon->pixmap);
+	if (icon->pixmap_normal != XCB_NONE)
+		xcb_free_pixmap(wdisp->conn, icon->pixmap_normal);
+	if (icon->pixmap_highlighted != XCB_NONE)
+		xcb_free_pixmap(wdisp->conn, icon->pixmap_highlighted);
 
 	if (icon->mini_preview)
 		xcb_free_pixmap(wdisp->conn, icon->mini_preview);
@@ -310,10 +311,10 @@ static void drawIconSelection(WIcon *icon)
 	WCairoEnd(cr);
 }
 
-static void icon_update_pixmap(WIcon *icon, RImage *image)
+static xcb_pixmap_t icon_build_pixmap(WIcon *icon, RImage *image, bool highlight)
 {
 	RImage *tile;
-	xcb_pixmap_t pixmap;
+	xcb_pixmap_t pixmap = XCB_NONE;
 	int x, y, sx, sy;
 	unsigned w, h;
 	int theight = 0;
@@ -374,7 +375,7 @@ static void icon_update_pixmap(WIcon *icon, RImage *image)
 		RClearImage(tile, &color);
 	}
 
-	if (icon->highlighted) {
+	if (highlight) {
 		RColor color;
 
 		color.red = color.green = color.blue = 0;
@@ -387,6 +388,9 @@ static void icon_update_pixmap(WIcon *icon, RImage *image)
 
 	RReleaseImage(tile);
 
+	if (pixmap == XCB_NONE)
+		return XCB_NONE;
+
 	WMScreenNoteDrawableSize(scr->wmscreen, pixmap,
 				 w_global.config->icon_size,
 				 w_global.config->icon_size);
@@ -395,7 +399,20 @@ static void icon_update_pixmap(WIcon *icon, RImage *image)
 	if (icon->show_title)
 		drawIconTitleBackground(scr, pixmap, theight);
 
-	icon->pixmap = pixmap;
+	return pixmap;
+}
+
+static void icon_free_pixmaps(WIcon *icon)
+{
+	if (icon->pixmap_normal != XCB_NONE) {
+		xcb_free_pixmap(wdisp->conn, icon->pixmap_normal);
+		icon->pixmap_normal = XCB_NONE;
+	}
+	if (icon->pixmap_highlighted != XCB_NONE) {
+		xcb_free_pixmap(wdisp->conn, icon->pixmap_highlighted);
+		icon->pixmap_highlighted = XCB_NONE;
+	}
+	icon->pixmap = XCB_NONE;
 }
 
 void wIconChangeTitle(WIcon *icon, WWindow *wwin)
@@ -785,7 +802,12 @@ void wIconSetHighlited(WIcon *icon, bool flag)
 		return;
 
 	icon->highlighted = flag;
-	update_icon_pixmap(icon);
+	icon->pixmap = icon->highlighted ? icon->pixmap_highlighted : icon->pixmap_normal;
+	if (icon->pixmap != XCB_NONE)
+		xcb_change_window_attributes(wdisp->conn, icon->core->window,
+					     XCB_CW_BACK_PIXMAP,
+					     (const uint32_t[]){ icon->pixmap });
+	wIconPaint(icon);
 }
 
 void wIconSelect(WIcon *icon)
@@ -926,21 +948,25 @@ void wIconUpdate(WIcon *icon)
 
 void update_icon_pixmap(WIcon *icon)
 {
-	if (icon->pixmap != XCB_NONE)
-		xcb_free_pixmap(wdisp->conn, icon->pixmap);
+	icon_free_pixmaps(icon);
 
-	icon->pixmap = XCB_NONE;
-
-	/* Create the pixmap */
-	if (icon->file_image)
-		icon_update_pixmap(icon, icon->file_image);
+	/* Create the pixmaps, building both highlight states once */
+	if (icon->file_image) {
+		icon->pixmap_normal = icon_build_pixmap(icon, icon->file_image, false);
+		icon->pixmap_highlighted = icon_build_pixmap(icon, icon->file_image, true);
+	}
 
 	/* If dockapp, put inside the icon */
 	if (icon->icon_win != XCB_NONE) {
 		/* file_image is NULL, because is docked app */
-		icon_update_pixmap(icon, NULL);
+		if (icon->pixmap_normal == XCB_NONE)
+			icon->pixmap_normal = icon_build_pixmap(icon, NULL, false);
+		if (icon->pixmap_highlighted == XCB_NONE)
+			icon->pixmap_highlighted = icon_build_pixmap(icon, NULL, true);
 		set_dockapp_in_icon(icon);
 	}
+
+	icon->pixmap = icon->highlighted ? icon->pixmap_highlighted : icon->pixmap_normal;
 
 	/* No pixmap, set default background */
 	if (icon->pixmap != XCB_NONE)

@@ -52,6 +52,8 @@ typedef struct WIcon {
 	unsigned int	highlighted:1;
 
 	xcb_pixmap_t 		pixmap;
+	xcb_pixmap_t		pixmap_normal;
+	xcb_pixmap_t		pixmap_highlighted;
 	xcb_pixmap_t		mini_preview;
 
 	WMHandlerID	handlerID;	/* timer handler ID for cycling select
