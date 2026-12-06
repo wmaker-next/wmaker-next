@@ -65,6 +65,7 @@ struct W_OSDView {
 	unsigned transparent:1;
 	unsigned fixed_size:1;
 	unsigned type_published:1;
+	unsigned shape_dirty:1;
 };
 
 static void handleEvents(xcb_generic_event_t *event, void *clientData);
@@ -153,6 +154,7 @@ WOSDView *WCreateOSDView(WMScreen *scr)
 	}
 	osd->view->self = osd;
 	osd->alpha = 1.0;
+	osd->shape_dirty = 1;
 
 	/* opt into the depth-32 visual so WSetOSDViewAlpha() can ramp a
 	 * real alpha channel. Only when a compositor owns _NET_WM_CM_Sn,
@@ -212,6 +214,8 @@ void WSetOSDViewFont(WOSDView *osd, WMFont *font)
 		W_ResizeView(osd->view, osd->text_size.width + OSDVIEW_PAD_W,
 			     WMFontHeight(osd->font) + OSDVIEW_PAD_H);
 
+	osd->shape_dirty = 1;
+
 	if (W_VIEW_MAPPED(osd->view))
 		paint(osd);
 }
@@ -225,6 +229,7 @@ void WSetOSDViewFixedTemplate(WOSDView *osd, const char *tmpl)
 
 	osd->fixed_size = 1;
 	W_ResizeView(osd->view, w + OSDVIEW_PAD_W, h + OSDVIEW_PAD_H);
+	osd->shape_dirty = 1;
 }
 
 void WSetOSDViewText(WOSDView *osd, const char *text)
@@ -240,12 +245,14 @@ void WSetOSDViewText(WOSDView *osd, const char *text)
 		W_ResizeView(osd->view, osd->text_size.width + OSDVIEW_PAD_W,
 			     osd->text_size.height + OSDVIEW_PAD_H);
 
+	osd->shape_dirty = 1;
 	paint(osd);
 }
 
 void WSetOSDViewTransparent(WOSDView *osd, bool transparent)
 {
 	osd->transparent = transparent != false;
+	osd->shape_dirty = 1;
 	if (W_VIEW_MAPPED(osd->view))
 		paint(osd);
 }
@@ -280,6 +287,7 @@ void WRebuildOSDView(WOSDView *osd)
 		osd->csurf = NULL;
 	}
 	osd->type_published = 0;
+	osd->shape_dirty = 1;
 	W_DestroyView(osd->view);
 
 	osd->view = W_CreateUnmanagedTopView(scr);
@@ -375,7 +383,10 @@ static void paint(WOSDView *osd)
 	WCairoEnd(cr);
 
 #ifdef USE_XSHAPE
-	applyTextShape(osd, w, h);
+	if (osd->shape_dirty) {
+		applyTextShape(osd, w, h);
+		osd->shape_dirty = 0;
+	}
 #endif
 }
 
