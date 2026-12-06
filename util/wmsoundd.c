@@ -63,6 +63,7 @@
 #define DRAIN_TIMEOUT_MS (10 * 1000)
 #define MAX_SOUND_FILE_BYTES (16 * 1024 * 1024)
 #define MAX_PCM_BYTES (64 * 1024 * 1024)
+#define DECODE_CHUNK_FRAMES 4096
 
 /* Wire-name to domain-key table, from <WINGs/WIPC.h> */
 static const struct {
@@ -203,8 +204,9 @@ static void *sound_decode(const char *path, int *out_channels,
 	SNDFILE *sndfile;
 	SF_INFO sfinfo;
 	struct stat st;
-	short *samples;
-	sf_count_t frames, got;
+	size_t max_frames;
+	size_t frames_cap = 0, frames_total = 0;
+	short *samples = NULL;
 	int fd;
 
 	fd = open(path, O_RDONLY | O_NOFOLLOW);
@@ -221,29 +223,48 @@ static void *sound_decode(const char *path, int *out_channels,
 		close(fd);
 		return NULL;
 	}
-	if (sfinfo.channels < 1 || sfinfo.channels > 2 || sfinfo.frames <= 0) {
+	if (sfinfo.channels < 1 || sfinfo.channels > 2) {
 		sf_close(sndfile);
 		close(fd);
 		return NULL;
 	}
-	frames = sfinfo.frames;
-	if (frames > MAX_PCM_BYTES /
-	    (sfinfo.channels * (sf_count_t)sizeof(short))) {
-		sf_close(sndfile);
-		close(fd);
-		return NULL;
+	max_frames = MAX_PCM_BYTES / ((size_t)sfinfo.channels * sizeof(short));
+	/* sfinfo.frames can be zero (unknown length) or an underestimate,
+	 * so decode incrementally until EOF and bound the actual decoded
+	 * bytes rather than trusting the header count */
+	for (;;) {
+		sf_count_t got;
+		size_t want;
+
+		if (frames_cap == frames_total) {
+			size_t new_cap = frames_cap ? frames_cap * 2 : DECODE_CHUNK_FRAMES;
+
+			if (new_cap > max_frames)
+				new_cap = max_frames;
+			if (new_cap == frames_cap)
+				break;
+			samples = wrealloc(samples, new_cap * sfinfo.channels * sizeof(short));
+			frames_cap = new_cap;
+		}
+		want = frames_cap - frames_total;
+		if (want > DECODE_CHUNK_FRAMES)
+			want = DECODE_CHUNK_FRAMES;
+		got = sf_readf_short(sndfile, samples + frames_total * sfinfo.channels,
+					     (sf_count_t)want);
+		if (got <= 0)
+			break;
+		frames_total += (size_t)got;
 	}
-	samples = wmalloc(frames * sfinfo.channels * sizeof(short));
-	got = sf_readf_short(sndfile, samples, frames);
 	sf_close(sndfile);
 	close(fd);
-	if (got <= 0) {
-		wfree(samples);
+	if (frames_total == 0) {
+		if (samples)
+			wfree(samples);
 		return NULL;
 	}
 	*out_channels = sfinfo.channels;
 	*out_rate = sfinfo.samplerate;
-	*out_size = (size_t)got * sfinfo.channels * sizeof(short);
+	*out_size = frames_total * sfinfo.channels * sizeof(short);
 	return samples;
 }
 
