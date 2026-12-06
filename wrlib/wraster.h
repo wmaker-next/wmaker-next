@@ -373,6 +373,17 @@ void RReleaseCache(void);
 char **RSupportedFileFormats(void)
 	__wrlib_useresult;
 
+/*
+ * Returns a NULL terminated array of lowercase file extensions the
+ * compiled-in loaders accept, matching RSupportedFileFormats(). PNM
+ * covers the PBM/PGM/PPM family, TIFF covers .tif/.tiff, JPEG covers
+ * .jpg/.jpeg, HEIF covers .heif/.heic/.avif. File pickers that filter
+ * by extension should use this list; the loaders themselves detect
+ * content. Do not free the returned data.
+ */
+char **RSupportedFileExtensions(void)
+	__wrlib_useresult;
+
 
 char *RGetImageFileFormat(const char *file)
 	__wrlib_useresult __wrlib_nonnull(1);

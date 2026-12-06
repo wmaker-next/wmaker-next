@@ -3340,7 +3340,7 @@ static void customPaletteMenuNewFromFile(W_ColorPanel * panel)
 
 	/* Get a filename */
 	if (WMRunModalFilePanelForDirectory(browseP, panel->win, spath,
-					    _("Open Palette"), RSupportedFileFormats())) {
+					    _("Open Palette"), RSupportedFileExtensions())) {
 		filepath = WMGetFilePanelFileName(browseP);
 		if (filepath == NULL) {
 			WMFreeFilePanel(browseP);

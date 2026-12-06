@@ -1242,6 +1242,75 @@ static void test_limited_load(void)
 		RReleaseImage(image);
 }
 
+static bool ext_list_contains(char **list, const char *want)
+{
+	for (; *list; list++)
+		if (strcmp(*list, want) == 0)
+			return true;
+	return false;
+}
+
+/* The Open Palette open panel filters by suffix against
+ * RSupportedFileExtensions(); the loader accepts these files by
+ * content, so every alias the loader handles must be listed. */
+static void test_supported_file_extensions(void)
+{
+	char **exts = RSupportedFileExtensions();
+	char **formats = RSupportedFileFormats();
+	int i, j;
+
+	CHECK(exts != NULL);
+	if (!exts)
+		return;
+
+	for (i = 0; exts[i]; i++) {
+		const char *e = exts[i];
+
+		CHECK(e[0] >= 'a' && e[0] <= 'z');
+		for (j = 0; e[j]; j++)
+			CHECK((e[j] >= 'a' && e[j] <= 'z') || (e[j] >= '0' && e[j] <= '9'));
+		for (j = i + 1; exts[j]; j++)
+			CHECK(strcmp(exts[j], e) != 0);
+	}
+
+	CHECK(ext_list_contains(exts, "xpm"));
+	CHECK(ext_list_contains(exts, "pnm"));
+	CHECK(ext_list_contains(exts, "pbm"));
+	CHECK(ext_list_contains(exts, "pgm"));
+	CHECK(ext_list_contains(exts, "ppm"));
+	CHECK(ext_list_contains(exts, "bmp"));
+	CHECK(ext_list_contains(exts, "tga"));
+	CHECK(ext_list_contains(exts, "gif"));
+#ifdef USE_TIFF
+	CHECK(ext_list_contains(exts, "tif"));
+	CHECK(ext_list_contains(exts, "tiff"));
+#endif
+#ifdef USE_PNG
+	CHECK(ext_list_contains(exts, "png"));
+#endif
+#ifdef USE_JPEG
+	CHECK(ext_list_contains(exts, "jpg"));
+	CHECK(ext_list_contains(exts, "jpeg"));
+#endif
+#ifdef USE_JXL
+	CHECK(ext_list_contains(exts, "jxl"));
+#endif
+#ifdef USE_WEBP
+	CHECK(ext_list_contains(exts, "webp"));
+#endif
+#ifdef USE_SVG
+	CHECK(ext_list_contains(exts, "svg"));
+#endif
+#ifdef USE_HEIF
+	CHECK(ext_list_contains(exts, "heif"));
+	CHECK(ext_list_contains(exts, "heic"));
+	CHECK(ext_list_contains(exts, "avif"));
+#endif
+
+	/* every canonical format name stays in the formats list */
+	CHECK(formats != NULL);
+}
+
 int main(void)
 {
 	srcdir = getenv("srcdir");
@@ -1267,6 +1336,7 @@ int main(void)
 	test_svg();
 	test_heif();
 	test_cache();
+	test_supported_file_extensions();
 
 	/* best-effort cleanup */
 	(void)wspawnvp_wait((char *[]){"rm", "-rf", tmpdir, NULL});

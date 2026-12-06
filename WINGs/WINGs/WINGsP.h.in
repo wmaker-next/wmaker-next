@@ -487,6 +487,11 @@ size_t W_XSelectionFormat32Repack(const unsigned char *bytes, size_t len,
  * COMPOUND_TEXT or UTF8_STRING; anything else must equal the target */
 bool W_XSelectionTypeMatchesTarget(xcb_atom_t target, xcb_atom_t rtype);
 
+/* the Open Palette file filter: case-insensitive suffix match against
+ * a NULL terminated extension list, no dot in the name, a trailing or
+ * leading dot rejected */
+bool W_XFileTypeMatches(const char *name, const char * const *fileTypes);
+
 
 /* ---[ wapplication.c ]-------------------------------------------------- */
 

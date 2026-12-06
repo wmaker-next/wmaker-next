@@ -501,7 +501,7 @@ static char *get_name_from_path(const char *path)
 	return wstrdup(&(path[size]));
 }
 
-static bool fileTypeMatches(const char *name, char **fileTypes)
+bool W_XFileTypeMatches(const char *name, const char * const *fileTypes)
 {
 	const char *ext = strrchr(name, '.');
 
@@ -579,7 +579,7 @@ static void listDirectoryOnColumn(WMFilePanel * panel, int column, const char *p
 
 			isDirectory = S_ISDIR(stat_buf.st_mode);
 			if (!isDirectory && filtered
-			    && !fileTypeMatches(dentry->d_name, panel->fileTypes))
+			    && !W_XFileTypeMatches(dentry->d_name, (const char * const *)panel->fileTypes))
 				continue;
 			WMInsertBrowserItem(bPtr, column, -1, dentry->d_name, isDirectory);
 		}
@@ -957,7 +957,7 @@ static void buttonClick(WMWidget *widget, void *p_panel)
 			if (file && stat(file, &st) == 0 && S_ISREG(st.st_mode)) {
 				base = strrchr(file, '/');
 				base = base ? base + 1 : file;
-				if (!fileTypeMatches(base, panel->fileTypes)) {
+				if (!W_XFileTypeMatches(base, (const char * const *)panel->fileTypes)) {
 					WMRunAlertPanel(WMWidgetScreen(panel->win), panel->win,
 							_("Error"), _("File type is not allowed."),
 							_("OK"), NULL, NULL);

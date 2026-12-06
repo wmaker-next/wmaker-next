@@ -175,6 +175,46 @@ static const struct {
 };
 #define WR_FORMAT_NAME_COUNT (sizeof(wr_format_names) / sizeof(wr_format_names[0]))
 
+static const char *const wr_format_extensions[] = {
+	"xpm",
+	"pnm", "pbm", "pgm", "ppm",
+	"bmp", "tga", "gif",
+#ifdef USE_TIFF
+	"tif", "tiff",
+#endif
+#ifdef USE_PNG
+	"png",
+#endif
+#ifdef USE_JPEG
+	"jpg", "jpeg", "jpe",
+#endif
+#ifdef USE_JXL
+	"jxl",
+#endif
+#ifdef USE_WEBP
+	"webp",
+#endif
+#ifdef USE_SVG
+	"svg",
+#endif
+#ifdef USE_HEIF
+	"heif", "heic", "avif",
+#endif
+	NULL
+};
+
+char **RSupportedFileExtensions(void)
+{
+	static char *tmp[sizeof(wr_format_extensions) / sizeof(wr_format_extensions[0])];
+	size_t i;
+
+	if (tmp[0] == NULL) {
+		for (i = 0; wr_format_extensions[i] != NULL; i++)
+			tmp[i] = (char *)wr_format_extensions[i];
+	}
+	return tmp;
+}
+
 char **RSupportedFileFormats(void)
 {
 	static char *tmp[WR_FORMAT_NAME_COUNT + 1];
