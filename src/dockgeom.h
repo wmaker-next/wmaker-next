@@ -95,6 +95,11 @@ void wDockGeomStrut(WMRect rect, int root_w, int root_h, WDockEdge edge,
 
 bool wDockHeadOnEdge(WMRect head, int root_w, int root_h, WDockEdge edge);
 
+/* Clamp (*x,*y) so a (menu_w,menu_h) menu stays inside rect. A menu
+ * larger than the rect is pinned to the rect origin, never a negative
+ * coordinate. */
+void wDockGeomClampToRect(WMRect rect, int menu_w, int menu_h, int *x, int *y);
+
 /* Integer division rounding toward minus infinity, den > 0. Plain C
  * division truncates toward zero and maps -icon_size to cell zero. */
 int wDockGeomFloorDiv(int num, int den);

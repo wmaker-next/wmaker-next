@@ -523,8 +523,51 @@ static void test_hide_delta_keep_visible(void)
 	CHECK(wDockGeomHideDelta(WDOCK_EDGE_RIGHT, 0, 1920, 1920 - ISZ, 2, ISZ, 10 * ISZ) == 0);
 }
 
+static void test_clamp_to_rect(void)
+{
+	WMRect screen = screen_rect();
+	WMRect head = head_rect();
+	int x, y;
+
+	/* inside stays untouched */
+	x = 500; y = 300;
+	wDockGeomClampToRect(screen, 200, 100, &x, &y);
+	CHECK(x == 500 && y == 300);
+
+	/* negative origin pins to the head origin, not the root origin */
+	x = -50; y = -10;
+	wDockGeomClampToRect(head, 200, 100, &x, &y);
+	CHECK(x == 1920 && y == 0);
+
+	/* overflowing right and bottom pin to the head's end, not the root's */
+	x = 2600; y = 550;
+	wDockGeomClampToRect(head, 200, 100, &x, &y);
+	CHECK(x == 1920 + 800 - 200 && y == 600 - 100);
+
+	/* menu wider than the head: pinned to the head origin */
+	x = 2500; y = 100;
+	wDockGeomClampToRect(head, 1000, 100, &x, &y);
+	CHECK(x == 1920 && y == 100);
+
+	/* menu taller than the head: pinned to the head origin */
+	x = 2000; y = 300;
+	wDockGeomClampToRect(head, 200, 900, &x, &y);
+	CHECK(x == 2000 && y == 0);
+
+	/* menu larger than the head in both axes */
+	x = 2100; y = 400;
+	wDockGeomClampToRect(head, 900, 700, &x, &y);
+	CHECK(x == 1920 && y == 0);
+
+	/* zero-position head with a huge menu clamps to 0, not negative */
+	x = 100; y = 100;
+	wDockGeomClampToRect(screen, 10000, 10000, &x, &y);
+	CHECK(x == 0 && y == 0);
+}
+
 int main(void)
 {
+	test_clamp_to_rect();
 	test_origin_screen();
 	test_origin_head();
 	test_horizontal_and_signs();

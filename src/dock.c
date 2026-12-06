@@ -5195,6 +5195,13 @@ static void toggleCollapsed(WDock *dock)
 	}
 }
 
+/* Clamp a menu mapped at (*x,*y) to the head under the pointer. */
+static void dock_menu_clamp_to_pointer_head(WScreen *scr, WMenu *menu, int *x, int *y)
+{
+	wDockGeomClampToRect(wGetRectForHead(scr, wGetHeadForPointerLocation(scr)),
+			     menu->frame->core->width, menu->frame->core->height, x, y);
+}
+
 static void openDockMenu(WDock *dock, WAppIcon *aicon, xcb_generic_event_t *event)
 {
 	WScreen *scr = dock->screen_ptr;
@@ -5359,17 +5366,8 @@ static void openDockMenu(WDock *dock, WAppIcon *aicon, xcb_generic_event_t *even
 
 	if (dock->type == WM_CLIP) {
 		x_pos = ((xcb_button_press_event_t *)event)->root_x - dock->menu->frame->core->width / 2 - 1;
-		if (x_pos < 0) {
-			x_pos = 0;
-		} else if (x_pos + dock->menu->frame->core->width > scr->scr_width - 2) {
-			x_pos = scr->scr_width - dock->menu->frame->core->width - 4;
-		}
 		y_pos = ((xcb_button_press_event_t *)event)->root_y + 2;
-		if (y_pos < 0) {
-			y_pos = 0;
-		} else if (y_pos + dock->menu->frame->core->height > scr->scr_height - 2) {
-			y_pos = scr->scr_height - dock->menu->frame->core->height - 4;
-		}
+		dock_menu_clamp_to_pointer_head(scr, dock->menu, &x_pos, &y_pos);
 	} else {
 		int menu_w = dock->menu->frame->core->width;
 		int menu_h = dock->menu->frame->core->height;
@@ -5396,15 +5394,7 @@ static void openDockMenu(WDock *dock, WAppIcon *aicon, xcb_generic_event_t *even
 			break;
 		}
 
-		if (x_pos < 0)
-			x_pos = 0;
-		else if (x_pos + menu_w > scr->scr_width - 2)
-			x_pos = scr->scr_width - menu_w - 4;
-
-		if (y_pos < 0)
-			y_pos = 0;
-		else if (y_pos + menu_h > scr->scr_height - 2)
-			y_pos = scr->scr_height - menu_h - 4;
+		dock_menu_clamp_to_pointer_head(scr, dock->menu, &x_pos, &y_pos);
 	}
 
 	wMenuMapAt(dock->menu, x_pos, y_pos, false);
@@ -5961,17 +5951,14 @@ static void iconMouseDown(WObjDescriptor *desc, xcb_generic_event_t *event)
 
 		if (scr->clip_ws_menu) {
 			WMenu *wsMenu = scr->clip_ws_menu;
-			int xpos;
+			int xpos, ypos;
 
 			wWorkspaceMenuUpdate(scr, wsMenu);
 
 			xpos = ((xcb_button_press_event_t *)event)->root_x - wsMenu->frame->core->width / 2 - 1;
-			if (xpos < 0) {
-				xpos = 0;
-			} else if (xpos + wsMenu->frame->core->width > scr->scr_width - 2) {
-				xpos = scr->scr_width - wsMenu->frame->core->width - 4;
-			}
-			wMenuMapAt(wsMenu, xpos, ((xcb_button_press_event_t *)event)->root_y + 2, false);
+			ypos = ((xcb_button_press_event_t *)event)->root_y + 2;
+			dock_menu_clamp_to_pointer_head(scr, wsMenu, &xpos, &ypos);
+			wMenuMapAt(wsMenu, xpos, ypos, false);
 
 			desc = &wsMenu->menu->descriptor;
 			event->response_type |= 0x80;

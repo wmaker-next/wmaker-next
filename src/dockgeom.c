@@ -271,6 +271,27 @@ void wDockGeomCompressAlong(int *cells, int *idx, int n, int new_cells)
 	}
 }
 
+void wDockGeomClampToRect(WMRect rect, int menu_w, int menu_h, int *x, int *y)
+{
+	int lo_x = (int)rect.pos.x;
+	int lo_y = (int)rect.pos.y;
+	int hi_x = lo_x + (int)rect.size.width - menu_w;
+	int hi_y = lo_y + (int)rect.size.height - menu_h;
+
+	if (hi_x < lo_x)
+		hi_x = lo_x;
+	if (hi_y < lo_y)
+		hi_y = lo_y;
+	if (*x < lo_x)
+		*x = lo_x;
+	else if (*x > hi_x)
+		*x = hi_x;
+	if (*y < lo_y)
+		*y = lo_y;
+	else if (*y > hi_y)
+		*y = hi_y;
+}
+
 bool wDockHeadOnEdge(WMRect head, int root_w, int root_h, WDockEdge edge)
 {
 	int x2 = head.pos.x + (int)head.size.width;
