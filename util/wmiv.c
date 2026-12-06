@@ -206,6 +206,22 @@ static bool we_own_clipboard = false;
 
 static ClipIncrSend incr;
 
+/* cached redraw surfaces, rebuilt when the window, its size or the
+ * backing pixmap change */
+static cairo_surface_t *redraw_ws, *redraw_ps;
+static cairo_t *redraw_cr;
+static int redraw_ws_w, redraw_ws_h, redraw_ps_w, redraw_ps_h;
+static xcb_pixmap_t redraw_ps_pix;
+static xcb_window_t redraw_ws_win;
+
+/* last window size seen by ConfigureNotify, read by draw_failed_image */
+static int win_geometry_w, win_geometry_h;
+
+/* unscaled oriented image for the current link, decoded once per file
+ * so a zoom step is not a full file decode */
+static RImage *base_image;
+static link_t *base_image_link;
+
 /* End clipboard globals */
 
 static void wmiv_set_deadline(struct timespec *deadline, int timeout_ms)
@@ -1799,6 +1815,28 @@ RImage *load_oriented_image(RContext *context, const char *file, int index)
 	return image;
 }
 
+static void base_image_invalidate(void)
+{
+	if (base_image)
+		RReleaseImage(base_image);
+	base_image = NULL;
+	base_image_link = NULL;
+}
+
+static RImage *base_image_current(void)
+{
+	if (!current_link)
+		return NULL;
+	if (base_image && base_image_link == current_link)
+		return RRetainImage(base_image);
+	base_image_invalidate();
+	base_image = load_oriented_image(ctx, current_link->data, 0);
+	if (!base_image)
+		return NULL;
+	base_image_link = current_link;
+	return RRetainImage(base_image);
+}
+
 #define DELETE_CONFIRM_TIMEOUT_MS 4000
 #define DELETE_CONFIRM_NAME_MAX 200
 
@@ -1943,9 +1981,6 @@ int rescale_image(void)
 */
 static void redraw_window(int centred)
 {
-	cairo_surface_t *ws, *ps;
-	cairo_t *cr;
-
 	int ww, wh, dx, dy;
 
 	if (!img || !win || !pix)
@@ -1955,19 +1990,37 @@ static void redraw_window(int centred)
 	dx = centred ? max_width / 2 - img->width / 2 : 0;
 	dy = centred ? max_height / 2 - img->height / 2 : 0;
 
-	ws = cairo_xcb_surface_create(ctx->xc, (xcb_drawable_t)win,
-				      ctx->xvisual, ww, wh);
-	ps = cairo_xcb_surface_create(ctx->xc, (xcb_drawable_t)pix,
-				      ctx->xvisual, img->width, img->height);
-	cr = cairo_create(ws);
-	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-	cairo_set_source_surface(cr, ps, dx, dy);
-	cairo_rectangle(cr, dx, dy, img->width, img->height);
-	cairo_fill(cr);
-	cairo_destroy(cr);
-	cairo_surface_flush(ws);
-	cairo_surface_destroy(ps);
-	cairo_surface_destroy(ws);
+	if (!redraw_ws || redraw_ws_w != ww || redraw_ws_h != wh || redraw_ws_win != win) {
+		if (redraw_cr) {
+			cairo_destroy(redraw_cr);
+			redraw_cr = NULL;
+		}
+		if (redraw_ws)
+			cairo_surface_destroy(redraw_ws);
+		redraw_ws = cairo_xcb_surface_create(ctx->xc, (xcb_drawable_t)win,
+						      ctx->xvisual, ww, wh);
+		redraw_ws_w = ww;
+		redraw_ws_h = wh;
+		redraw_ws_win = win;
+	}
+	if (!redraw_ps || redraw_ps_pix != pix || redraw_ps_w != img->width
+	    || redraw_ps_h != img->height) {
+		if (redraw_ps)
+			cairo_surface_destroy(redraw_ps);
+		redraw_ps = cairo_xcb_surface_create(ctx->xc, (xcb_drawable_t)pix,
+						      ctx->xvisual, img->width, img->height);
+		redraw_ps_pix = pix;
+		redraw_ps_w = img->width;
+		redraw_ps_h = img->height;
+	}
+	if (!redraw_cr)
+		redraw_cr = cairo_create(redraw_ws);
+
+	cairo_set_operator(redraw_cr, CAIRO_OPERATOR_SOURCE);
+	cairo_set_source_surface(redraw_cr, redraw_ps, dx, dy);
+	cairo_rectangle(redraw_cr, dx, dy, img->width, img->height);
+	cairo_fill(redraw_cr);
+	cairo_surface_flush(redraw_ws);
 }
 
 /*
@@ -2042,6 +2095,7 @@ int rotate_image(float angle)
 
 	RReleaseImage(img);
 	img = tmp;
+	base_image_invalidate();
 
 	rescale_image();
 	if (fullscreen_flag)
@@ -2076,17 +2130,24 @@ int rotate_image_left(void)
 RImage *draw_failed_image(void)
 {
 	RImage *failed_image = NULL;
-	xcb_get_geometry_cookie_t ck;
-	xcb_get_geometry_reply_t *geo;
 
-	ck = xcb_get_geometry(xc, win);
-	geo = xcb_get_geometry_reply(xc, ck, NULL);
+	/* the geometry tracked from ConfigureNotify avoids a blocking
+	 * round trip; only an unconfigured window pays for the query */
+	if (win_geometry_w > 0 && win_geometry_h > 0) {
+		failed_image = RCreateImage(win_geometry_w, win_geometry_h, false);
+	} else {
+		xcb_get_geometry_cookie_t ck;
+		xcb_get_geometry_reply_t *geo;
 
-	if (win && geo)
-		failed_image = RCreateImage(geo->width, geo->height, false);
-	else
-		failed_image = RCreateImage(50, 50, false);
-	free(geo);
+		ck = xcb_get_geometry(xc, win);
+		geo = xcb_get_geometry_reply(xc, ck, NULL);
+
+		if (win && geo)
+			failed_image = RCreateImage(geo->width, geo->height, false);
+		else
+			failed_image = RCreateImage(50, 50, false);
+		free(geo);
+	}
 	if (!failed_image)
 		return NULL;
 
@@ -2142,6 +2203,7 @@ int full_screen(void)
 	} else {
 		fullscreen_flag = true;
 		zoom_factor = 0;
+		base_image_invalidate();
 		RReleaseImage(img);
 		img = load_oriented_image(ctx, current_link->data, 0);
 		if (!img) {
@@ -2213,6 +2275,7 @@ static int show_pasted_image(char *path)
 	}
 
 	current_link = list.last;
+	base_image_invalidate();
 	max_index = (unsigned)list.count;
 	current_index = max_index;
 	zoom_factor = 0;
@@ -2380,6 +2443,7 @@ static int delete_current_image(void)
 		succ = current_link->prev;
 	linked_list_del(&list, current_link);
 	current_link = succ;
+	base_image_invalidate();
 
 	if (!succ) {
 		current_link = NULL;
@@ -2461,7 +2525,7 @@ int zoom_in_out(int z)
 	if (!current_link)
 		return EXIT_FAILURE;
 
-	tmp = load_oriented_image(ctx, current_link->data, 0);
+	tmp = base_image_current();
 	if (!tmp)
 		return EXIT_FAILURE;
 
@@ -2533,7 +2597,7 @@ int zoom_reset(void)
 		return EXIT_FAILURE;
 
 	if (fullscreen_flag) {
-		tmp = load_oriented_image(ctx, current_link->data, 0);
+		tmp = base_image_current();
 		if (!tmp)
 			return EXIT_FAILURE;
 		RReleaseImage(img);
@@ -2556,6 +2620,8 @@ int change_image(int way)
 {
 	if (max_index == 0)
 		return EXIT_FAILURE;
+
+	base_image_invalidate();
 
 	if (img && current_link) {
 		int old_img_width = img->width;
@@ -3552,6 +3618,7 @@ int main(int argc, char **argv)
 			}
 		}
 	}
+	base_image_invalidate();
 	img = load_oriented_image(ctx, reading_filename, 0);
 
 	if (!img) {
@@ -3863,6 +3930,8 @@ int main(int argc, char **argv)
 				win_w = max_width;
 			if (win_h > max_height)
 				win_h = max_height;
+			win_geometry_w = win_w;
+			win_geometry_h = win_h;
 
 			/* empty list and the window is resized, regenerate the placeholder */
 			if (!current_link) {
@@ -3890,7 +3959,8 @@ int main(int argc, char **argv)
 				} else {
 					RImage *tmp2;
 
-					img = loaded;
+					base_image_invalidate();
+				img = loaded;
 					if (!back_from_fullscreen) {
 						/* manually resized window */
 						tmp2 = RScaleImage(img, win_w, win_h);
@@ -3933,7 +4003,19 @@ int main(int argc, char **argv)
 		}
 		if (fullscreen_flag && rt == XCB_CONFIGURE_NOTIFY) {
 			xcb_configure_notify_event_t *xce = (xcb_configure_notify_event_t *)ev;
+			int fw = xce->width, fh = xce->height;
 
+			/* an unforgeable size would be nice, clamp to the screen instead */
+			if (fw > max_width)
+				fw = max_width;
+			if (fh > max_height)
+				fh = max_height;
+			if (fw < 1)
+				fw = 1;
+			if (fh < 1)
+				fh = 1;
+			win_geometry_w = fw;
+			win_geometry_h = fh;
 			if (img && (xce->width != img->width || xce->height != img->height))
 				maximize_image();
 			free(ev);
