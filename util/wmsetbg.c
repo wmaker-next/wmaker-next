@@ -1221,11 +1221,24 @@ static void setSolidColorProperty(uint32_t pixel)
 static bool publishSolidStillCurrent(uint32_t pixel)
 {
 	static xcb_atom_t cprop = XCB_ATOM_NONE;
+	static xcb_atom_t pprop = XCB_ATOM_NONE;
+	static xcb_atom_t eprop = XCB_ATOM_NONE;
+	static xcb_atom_t zprop = XCB_ATOM_NONE;
 	uint32_t v;
 
-	if (cprop == XCB_ATOM_NONE)
+	if (cprop == XCB_ATOM_NONE) {
 		cprop = WXInternAtom(xc, "_XROOTCOLOR_PIXEL");
+		pprop = WXInternAtom(xc, "_XROOTPMAP_ID");
+		eprop = WXInternAtom(xc, "ESETROOT_PMAP_ID");
+		zprop = WXInternAtom(xc, "_WMSETBG_RETAINED_PIXMAP");
+	}
 	if (!WXGetFormat32N(xc, root, cprop, XCB_ATOM_CARDINAL, &v, 1) || v != pixel)
+		return false;
+	if (WXGetFormat32N(xc, root, pprop, XCB_ATOM_PIXMAP, &v, 1))
+		return false;
+	if (WXGetFormat32N(xc, root, eprop, XCB_ATOM_PIXMAP, &v, 1))
+		return false;
+	if (WXGetFormat32N(xc, root, zprop, XCB_ATOM_PIXMAP, &v, 1))
 		return false;
 	return true;
 }
