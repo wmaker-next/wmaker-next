@@ -3864,7 +3864,7 @@ static bool dock_chain_tile_at(WDock *chain, int px, int py)
 	int i, x, y;
 
 	for (i = 0; i < chain->max_icons; i++) {
-		if (!chain->icon_array[i])
+		if (!chain->icon_array[i] || (i > 0 && chain->collapsed))
 			continue;
 		wDockAutoHideEffectivePosition(chain->icon_array[i], &x, &y);
 		if (px >= x && px < x + ICON_SIZE && py >= y && py < y + ICON_SIZE)
