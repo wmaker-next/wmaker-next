@@ -1073,6 +1073,11 @@ static void surface_read_opacity(struct surface *sf)
 	sf->opacity_valid = read_cardinal1(g.conn, sf->window,
 					     g.net_wm_window_opacity,
 					     &sf->opacity_raw);
+	if (!sf->opacity_valid && g.cfg.detect_client_opacity
+	    && sf->client != XCB_WINDOW_NONE && sf->client != sf->window)
+		sf->opacity_valid = read_cardinal1(g.conn, sf->client,
+					     g.net_wm_window_opacity,
+					     &sf->opacity_raw);
 }
 
 static void surface_read_bypass(struct surface *sf)
@@ -2401,15 +2406,18 @@ static xcb_rectangle_t *shape_interior_rect(int iw, int ih, int *count_out)
 	return out;
 }
 
-/* fetch the full bounding shape. Returns a heap-allocated list
- * with *count_out entries, or NULL with *count_out 0 when no
- * rectangle is available (zero-sized interior or alloc failure) */
+/* NULL with zero count means a configured-empty shape: the server
+ * renders the window nowhere, so it must not paint or occlude. Server
+ * rects are clipped to the interior: a shape must not grow past its
+ * window. A failed query falls back to the full interior rect */
 static xcb_rectangle_t *shape_get_rects(xcb_window_t w, int iw, int ih,
 				   int *count_out)
 {
 	xcb_shape_get_rectangles_reply_t *rep;
 	xcb_rectangle_t *rects, *out;
-	int n;
+	bool extents_known = false;
+	bool shaped = false;
+	int n, i, kept = 0;
 
 	*count_out = 0;
 	if (g.shape_event_base >= 0) {
@@ -2419,28 +2427,56 @@ static xcb_rectangle_t *shape_get_rects(xcb_window_t w, int iw, int ih,
 		eck = xcb_shape_query_extents(g.conn, w);
 		q = xcb_shape_query_extents_reply(g.conn, eck, NULL);
 		if (q) {
-			bool shaped = q->bounding_shaped != 0;
-
+			shaped = q->bounding_shaped != 0;
+			extents_known = true;
 			free(q);
-			if (!shaped)
-				return shape_interior_rect(iw, ih, count_out);
 		}
 	}
+	if (extents_known && !shaped)
+		return shape_interior_rect(iw, ih, count_out);
 	rep = xcb_shape_get_rectangles_reply(g.conn,
 				      xcb_shape_get_rectangles(g.conn, w,
 					       XCB_SHAPE_SK_BOUNDING),
 				      NULL);
-	if (!rep || xcb_shape_get_rectangles_rectangles_length(rep) == 0) {
-		if (rep)
-			free(rep);
+	if (!rep)
 		return shape_interior_rect(iw, ih, count_out);
-	}
 	rects = xcb_shape_get_rectangles_rectangles(rep);
 	n = xcb_shape_get_rectangles_rectangles_length(rep);
+	if (n <= 0) {
+		free(rep);
+		if (extents_known)
+			return NULL;
+		return shape_interior_rect(iw, ih, count_out);
+	}
 	out = wmalloc((size_t)n * sizeof(*out));
-	memcpy(out, rects, (size_t)n * sizeof(*out));
+	for (i = 0; i < n; i++) {
+		int64_t x1 = rects[i].x, y1 = rects[i].y;
+		int64_t x2 = x1 + rects[i].width, y2 = y1 + rects[i].height;
+
+		if (x1 < 0)
+			x1 = 0;
+		if (y1 < 0)
+			y1 = 0;
+		if (x2 > iw)
+			x2 = iw;
+		if (y2 > ih)
+			y2 = ih;
+		if (x2 <= x1 || y2 <= y1)
+			continue;
+		out[kept].x = (int16_t)x1;
+		out[kept].y = (int16_t)y1;
+		out[kept].width = (uint16_t)(x2 - x1);
+		out[kept].height = (uint16_t)(y2 - y1);
+		kept++;
+	}
 	free(rep);
-	*count_out = n;
+	if (kept == 0) {
+		wfree(out);
+		if (extents_known)
+			return NULL;
+		return shape_interior_rect(iw, ih, count_out);
+	}
+	*count_out = kept;
 	return out;
 }
 

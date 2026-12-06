@@ -58,6 +58,11 @@ struct wmc_config {
 	 * fading them; 0 disables and keeps the InactiveOpacity rule */
 	int inactive_dim;
 
+	/* read _NET_WM_WINDOW_OPACITY from the client when the frame
+	 * carries none. Useful under window managers that do not forward
+	 * the property to the frame */
+	bool detect_client_opacity;
+
 	/* exit when wmaker stays unreachable (crashed or killed without
 	 * broadcasting shutdown); minutes, 0 disables */
 	long exit_without_wmaker_minutes;

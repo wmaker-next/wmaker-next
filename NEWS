@@ -44,6 +44,14 @@ the domain is reloaded; the change is picked up live. A sparse user
 domain is seeded from the installed global domain before the key is
 written, so it never shadows the remaining defaults.
 
+Client-set SHAPE rectangles that reach past the window are clipped to
+the window interior, so a malformed or hostile shape cannot make the
+compositor skip painting other windows. A shape configured empty hides
+the window exactly as the X server does. When the running window
+manager does not forward _NET_WM_WINDOW_OPACITY to the frame,
+wmcompd can read it from the client instead: set
+DetectClientOpacity = YES in the WCompositor domain.
+
 Dock auto-hide
 --------------
 

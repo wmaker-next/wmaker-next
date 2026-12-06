@@ -48,6 +48,11 @@
   /* Shadow color, "#rrggbb". */
   ShadowColor = "#000000";
 
+  /* When the _NET_WM_WINDOW_OPACITY property is absent on the frame,
+   * read it from the client instead. Useful with window managers that
+   * do not forward the property to the frame. */
+  DetectClientOpacity = NO;
+
   /* Darken unfocused regular windows toward black instead of fading
    * them: RGB is multiplied by (1 - dim/100) at paint time and the
    * window stays fully opaque. Greater than zero replaces the

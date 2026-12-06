@@ -86,6 +86,53 @@ static int shape_probe(Display *dpy)
 		XNextEvent(dpy, &event);
 }
 
+/* upper override-redirect window with a bounding shape far larger
+ * than itself, above a lower window it could phantom-occlude */
+static int hostile_shape_probe(Display *dpy)
+{
+	Window root, lower, upper;
+	XSetWindowAttributes attr;
+	GC gc;
+	XGCValues gcv;
+	XRectangle big;
+
+	signal(SIGUSR1, on_usr1);
+	root = DefaultRootWindow(dpy);
+	attr.override_redirect = True;
+	attr.background_pixel = BlackPixel(dpy, DefaultScreen(dpy));
+	attr.event_mask = 0;
+	lower = XCreateWindow(dpy, root, 32, 32, 400, 300, 0,
+				      CopyFromParent, InputOutput, CopyFromParent,
+				      CWOverrideRedirect | CWBackPixel, &attr);
+	upper = XCreateWindow(dpy, root, 16, 16, 200, 132, 0,
+				      CopyFromParent, InputOutput, CopyFromParent,
+				      CWOverrideRedirect | CWBackPixel, &attr);
+	XMapWindow(dpy, lower);
+	XMapWindow(dpy, upper);
+	gc = XCreateGC(dpy, lower, 0, &gcv);
+	big.x = -2000;
+	big.y = -2000;
+	big.width = 6000;
+	big.height = 6000;
+	XShapeCombineRectangles(dpy, upper, ShapeBounding, 0, 0, &big, 1,
+				ShapeSet, YXBanded);
+	XSync(dpy, False);
+	printf("win=0x%lx\n", (unsigned long)lower);
+	fflush(stdout);
+	for (;;) {
+		if (repaint) {
+			repaint = 0;
+			XSetForeground(dpy, gc, WhitePixel(dpy, DefaultScreen(dpy)));
+			XFillRectangle(dpy, lower, gc, 0, 0, 400, 300);
+			XSync(dpy, False);
+			printf("redrew\n");
+			fflush(stdout);
+		}
+		sleep_ms(10);
+	}
+	return 0;
+}
+
 static int shadow_probe(Display *dpy, int argb)
 {
 	XVisualInfo visual;
@@ -144,6 +191,8 @@ int main(int argc, char **argv)
 	}
 	if (argc == 2 && strcmp(argv[1], "--shape-probe") == 0)
 		return shape_probe(dpy);
+	if (argc == 2 && strcmp(argv[1], "--shape-oversize") == 0)
+		return hostile_shape_probe(dpy);
 	if (argc == 2 && strcmp(argv[1], "--shadow-probe") == 0)
 		return shadow_probe(dpy, 1);
 	if (argc == 2 && strcmp(argv[1], "--shadow-probe-rgb") == 0)

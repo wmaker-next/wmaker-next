@@ -53,6 +53,7 @@ void wmc_config_defaults(struct wmc_config *cfg)
 	cfg->resize_opacity = 100;
 	cfg->popup_opacity = 100;
 	cfg->inactive_dim = 0;
+	cfg->detect_client_opacity = false;
 	cfg->opacity_scroll_step = 5;
 	cfg->horiz_scroll_opacity = false;
 	cfg->exit_without_wmaker_minutes = 10;
@@ -193,6 +194,9 @@ static void load_from_domain(struct wmc_config *cfg, WMPropList *domain)
 	s = get_str(domain, "InactiveOpacity", NULL);
 	if (s && parse_percent(s, &i))
 		cfg->inactive_opacity = i;
+	s = get_str(domain, "DetectClientOpacity", NULL);
+	if (s && parse_bool(s, &b))
+		cfg->detect_client_opacity = b;
 	s = get_str(domain, "InactiveDim", NULL);
 	if (s && parse_percent(s, &i))
 		cfg->inactive_dim = i;

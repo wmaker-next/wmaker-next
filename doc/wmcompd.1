@@ -214,6 +214,14 @@ Shadow offset in pixels.
 .B ShadowColor = "#rrggbb"
 Shadow tint, applied at paint time (not part of the mask cache key).
 .TP
+.B DetectClientOpacity = YES|NO (default NO)
+When the
+.B _NET_WM_WINDOW_OPACITY
+property is absent on the frame, read it from the client instead. Useful
+when the running window manager does not forward the property to the
+frame. The client is watched for changes at all times, so toggling the
+client property while this key is set takes effect without a restart.
+.TP
 .B InactiveDim = 0..100 (default 0)
 Darken unfocused regular windows toward black instead of fading them:
 the RGB channels are multiplied by (1 \- dim/100) at paint time and the

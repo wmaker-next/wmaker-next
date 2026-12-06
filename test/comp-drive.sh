@@ -588,6 +588,25 @@ kill "$COVER_PID" >>"$LOG" 2>&1
 wait "$COVER_PID" 2>/dev/null
 sleep 0.5
 
+note "a shape larger than its window cannot occlude lower windows"
+DISPLAY=$DPY "$COVER" --shape-oversize >"$COVERLOG" 2>&1 &
+COVER_PID=$!
+echo "$COVER_PID" >> "$PIDFILE"
+wait_for 50 sh -c "grep -q '^win=' '$COVERLOG'" \
+	|| fatal "hostile-shape client did not map its windows"
+sleep 0.5
+wait_for 50 pixel_is 300 200 '#000000' || fatal "hostile-shape lower window not black before repaint"
+kill -USR1 "$COVER_PID" >>"$LOG" 2>&1 || fatal "could not trigger the hostile-shape client"
+wait_for 50 sh -c "grep -q '^redrew' '$COVERLOG'" \
+	|| fatal "hostile-shape client did not repaint"
+check "phantom shape area does not suppress the lower window repaint" \
+	wait_for 50 pixel_is 300 200 '#FFFFFF'
+check "legitimately covered pixels stay composited" \
+	pixel_is 100 100 '#000000'
+kill "$COVER_PID" >>"$LOG" 2>&1
+wait "$COVER_PID" 2>/dev/null
+sleep 0.5
+
 note "DisableComposite tears down compositing and re-enables it"
 "$WDWRITE" WCompositor DisableComposite YES >>"$LOG" 2>&1 \
 	|| fatal "could not set DisableComposite YES"
