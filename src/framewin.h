@@ -100,6 +100,9 @@ typedef struct WFrameWindow {
     WMFont **font;
 
     char *title;		       /* window name (title) */
+	char *shrunk_title;		       /* shrunken title for (font, width) */
+	WMFont *shrunk_title_font;
+	int shrunk_title_width;
 
     /* Tab-group segmented titlebar. tab_seg_x holds tab_seg_count + 1
      * x-edges in titlebar-core coordinates, so segment i covers

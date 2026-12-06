@@ -243,6 +243,8 @@ void wIconDestroy(WIcon *icon)
 	}
 	if (icon->icon_name)
 		wfree(icon->icon_name);
+	if (icon->shrunk_title)
+		wfree(icon->shrunk_title);
 
 	if (icon->pixmap_normal != XCB_NONE)
 		xcb_free_pixmap(wdisp->conn, icon->pixmap_normal);
@@ -1097,7 +1099,19 @@ static void update_icon_title(WIcon *icon)
 
 	/* draw the icon title */
 	if (icon->show_title && icon->icon_name != NULL) {
-		tmp = ShrinkString(scr->icon_title_font, icon->icon_name, WUNSCALE(scr, w_global.config->icon_size - 4));
+		int avail = WUNSCALE(scr, w_global.config->icon_size - 4);
+
+		if (!icon->shrunk_title
+		    || icon->shrunk_title_font != scr->icon_title_font
+		    || icon->shrunk_title_width != avail
+		    || strcmp(icon->shrunk_title, icon->icon_name) != 0) {
+			if (icon->shrunk_title)
+				wfree(icon->shrunk_title);
+			icon->shrunk_title = ShrinkString(scr->icon_title_font, icon->icon_name, avail);
+			icon->shrunk_title_font = scr->icon_title_font;
+			icon->shrunk_title_width = avail;
+		}
+		tmp = icon->shrunk_title;
 		w = WSCALE(scr, WMWidthOfString(scr->icon_title_font, tmp, l = strlen(tmp)));
 
 		if (w > icon->core->width - 4)
@@ -1107,7 +1121,6 @@ static void update_icon_title(WIcon *icon)
 
 		WMDrawString(scr->wmscreen, icon->core->window, scr->icon_title_color,
 			     scr->icon_title_font, x, 1, tmp, l);
-		wfree(tmp);
 	}
 }
 

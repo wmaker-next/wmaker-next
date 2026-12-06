@@ -55,6 +55,9 @@ typedef struct WIcon {
 	xcb_pixmap_t		pixmap_normal;
 	xcb_pixmap_t		pixmap_highlighted;
 	xcb_pixmap_t		mini_preview;
+	char		*shrunk_title;	/* shrunken title for (font, width) */
+	WMFont		*shrunk_title_font;
+	int		shrunk_title_width;
 
 	WMHandlerID	handlerID;	/* timer handler ID for cycling select
 					 * color */

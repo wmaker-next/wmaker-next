@@ -836,6 +836,8 @@ void wFrameWindowDestroy(WFrameWindow * fwin)
 
 	if (fwin->title)
 		wfree(fwin->title);
+	if (fwin->shrunk_title)
+		wfree(fwin->shrunk_title);
 
 	wfree(fwin->tab_seg_x);
 
@@ -1653,8 +1655,19 @@ void wFrameWindowPaint(WFrameWindow * fwin)
 
 		if (fwin->title) {
 			char *title;
+			int avail = WUNSCALE(scr, fwin->titlebar->width - lofs - rofs);
 
-			title = ShrinkString(*fwin->font, fwin->title, WUNSCALE(scr, fwin->titlebar->width - lofs - rofs));
+			if (!fwin->shrunk_title
+			    || fwin->shrunk_title_font != *fwin->font
+			    || fwin->shrunk_title_width != avail
+			    || strcmp(fwin->shrunk_title, fwin->title) != 0) {
+				if (fwin->shrunk_title)
+					wfree(fwin->shrunk_title);
+				fwin->shrunk_title = ShrinkString(*fwin->font, fwin->title, avail);
+				fwin->shrunk_title_font = *fwin->font;
+				fwin->shrunk_title_width = avail;
+			}
+			title = fwin->shrunk_title;
 			titlelen = strlen(title);
 			w = WSCALE(scr, WMWidthOfString(*fwin->font, title, titlelen));
 			h = WSCALE(scr, WMHeightOfString(*fwin->font, title, titlelen));
@@ -1698,7 +1711,6 @@ void wFrameWindowPaint(WFrameWindow * fwin)
 				     fwin->title_color[state], *fwin->font,
 				     x, y, title, titlelen);
 
-			wfree(title);
 		}
 
 		for (r = 0; r < WTB_ROLE_COUNT; r++)
