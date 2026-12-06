@@ -82,6 +82,7 @@ static struct {
 	struct pending_chain *pending_head;
 	struct pending_chain *pending_tail;
 	int sync_replay;
+	int stream_stale;
 
 	char *warned[MAX_WARNED];
 	int warned_count;
@@ -412,9 +413,10 @@ static void pending_pop(void)
 	chain_free(c);
 }
 
-static void pending_expire(void)
+static int pending_expire(void)
 {
 	long long now = monotonic_ms();
+	int dropped = 0;
 
 	while (g.pending_head && now >= g.pending_head->deadline) {
 		if (g.verbose)
@@ -422,7 +424,9 @@ static void pending_expire(void)
 				g.pending_head->count > 0
 				? g.pending_head->names[0] : "?");
 		pending_pop();
+		dropped = 1;
 	}
+	return dropped;
 }
 
 /* NULL when the result dict reports success, otherwise the error text */
@@ -560,7 +564,7 @@ static void send_action_sync(const char *const *names, int count)
 	char *body;
 	long long deadline;
 
-	if (g.ipc_fd < 0)
+	if (g.ipc_fd < 0 || g.stream_stale)
 		return;
 	body = action_payload(names, count);
 	if (!body)
@@ -579,8 +583,14 @@ static void send_action_sync(const char *const *names, int count)
 			if (pfd.revents & POLLIN)
 				service_reply();
 		}
-		if (g.pending_head && g.verbose)
-			fprintf(stderr, PROG ": no reply for '%s'\n", names[0]);
+		if (g.pending_head) {
+			if (g.verbose)
+				fprintf(stderr, PROG ": no reply for '%s'\n", names[0]);
+			/* the late reply will arrive on this stream and would
+			 * complete or annotate the next action; drop the
+			 * stream rather than guess */
+			g.stream_stale = 1;
+		}
 	}
 	pending_clear();
 	wfree(body);
@@ -883,8 +893,8 @@ static int event_loop(int fd, struct libinput *li)
 		int timeout;
 		long long remaining;
 
-		if (g.pending_head)
-			pending_expire();
+		if (g.pending_head && pending_expire())
+			return -1;
 
 		self_idx = nfds;
 		pfd[nfds].fd = g.selfpipe[0];
@@ -1192,6 +1202,7 @@ int main(int argc, char **argv)
 			stable = monotonic_ms() - started >= RECONNECT_STABLE_MS;
 			close(g.ipc_fd);
 			g.ipc_fd = -1;
+			g.stream_stale = 0;
 			drop_pending_reply();
 		}
 		if (rc == 0 || shutdown_pending)
