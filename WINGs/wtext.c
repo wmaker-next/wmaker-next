@@ -22,6 +22,7 @@
 
 #include "WINGsP.h"
 #include <ctype.h>
+#include <limits.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #define DO_BLINK 0
@@ -2895,16 +2896,41 @@ static WMDragDestinationProcs _DragDestinationProcs = {
 #define STREAM_OBJ_TAG	0x01
 #define STREAM_OBJ_HDR	7
 
-static unsigned long streamPutBytes(char **text, unsigned long where, const void *src, unsigned long len)
+struct streamBuf {
+	char *text;
+	unsigned long len;
+	unsigned long cap;
+};
+
+static void streamBufReserve(struct streamBuf *b, unsigned long extra)
 {
-	if (len == 0)
-		return where;
-	*text = wrealloc(*text, where + len);
-	memcpy(*text + where, src, len);
-	return where + len;
+	unsigned long need, cap;
+
+	need = b->len + extra;
+	if (need <= b->cap)
+		return;
+	cap = b->cap ? b->cap : 256;
+	while (cap < need) {
+		if (cap > ULONG_MAX / 2) {
+			cap = need;
+			break;
+		}
+		cap *= 2;
+	}
+	b->text = wrealloc(b->text, cap);
+	b->cap = cap;
 }
 
-static unsigned long streamPutEscaped(char **text, unsigned long where, const char *src, unsigned long len)
+static void streamPutBytes(struct streamBuf *b, const void *src, unsigned long len)
+{
+	if (len == 0)
+		return;
+	streamBufReserve(b, len);
+	memcpy(b->text + b->len, src, len);
+	b->len += len;
+}
+
+static void streamPutEscaped(struct streamBuf *b, const char *src, unsigned long len)
 {
 	static const unsigned char esc[2] = { 0xFA, STREAM_ESC_TAG };
 	unsigned long i, run = 0;
@@ -2912,15 +2938,15 @@ static unsigned long streamPutEscaped(char **text, unsigned long where, const ch
 	for (i = 0; i < len; i++) {
 		if ((unsigned char)src[i] != 0xFA)
 			continue;
-		where = streamPutBytes(text, where, src + run, i - run);
-		where = streamPutBytes(text, where, esc, 2);
+		streamPutBytes(b, src + run, i - run);
+		streamPutBytes(b, esc, 2);
 		run = i + 1;
 	}
-	return streamPutBytes(text, where, src + run, len - run);
+	streamPutBytes(b, src + run, len - run);
 }
 
-static unsigned long streamPutObject(char **text, unsigned long where, const char *src,
-				     unsigned long len, unsigned int alloc)
+static void streamPutObject(struct streamBuf *b, const char *src,
+			     unsigned long len, unsigned int alloc)
 {
 	unsigned char header[STREAM_OBJ_HDR];
 
@@ -2931,16 +2957,20 @@ static unsigned long streamPutObject(char **text, unsigned long where, const cha
 	header[4] = (len >> 8) & 0xff;
 	header[5] = len & 0xff;
 	header[6] = alloc & 0xff;
-	where = streamPutBytes(text, where, header, sizeof(header));
+	streamPutBytes(b, header, sizeof(header));
 
-	return streamPutBytes(text, where, src, len);
+	streamPutBytes(b, src, len);
 }
 
 static char *getStream(WMText *tPtr, int sel, int array, unsigned long *size)
 {
 	TextBlock *tb = NULL;
 	char *text = NULL;
-	unsigned long where = 0;
+	struct streamBuf buf;
+
+	buf.text = NULL;
+	buf.len = 0;
+	buf.cap = 0;
 
 	if (size)
 		*size = 0;
@@ -2964,41 +2994,33 @@ static char *getStream(WMText *tPtr, int sel, int array, unsigned long *size)
 			if (!sel || (tb->graphic && tb->selected)) {
 
 				if (!tPtr->flags.ignoreNewLine && (tb->first || tb->blank)
-				    && tb != tPtr->firstTextBlock) {
-					text = wrealloc(text, where + 1);
-					text[where++] = '\n';
-				}
+				    && tb != tPtr->firstTextBlock)
+					streamPutBytes(&buf, "\n", 1);
 
 				if (tb->blank)
 					goto _gSnext;
 
 				if (tb->graphic && array) {
-					where = streamPutObject(&text, where, tb->text, tb->used, tb->allocated);
+					streamPutObject(&buf, tb->text, tb->used, tb->allocated);
 				} else if (array) {
-					where = streamPutEscaped(&text, where, tb->text, tb->used);
+					streamPutEscaped(&buf, tb->text, tb->used);
 				} else {
-					text = wrealloc(text, where + tb->used);
-					memcpy(&text[where], tb->text, tb->used);
-					where += tb->used;
+					streamPutBytes(&buf, tb->text, tb->used);
 				}
 
 			} else if (sel && tb->selected) {
 
-				if (!tPtr->flags.ignoreNewLine && tb->blank) {
-					text = wrealloc(text, where + 1);
-					text[where++] = '\n';
-				}
+				if (!tPtr->flags.ignoreNewLine && tb->blank)
+					streamPutBytes(&buf, "\n", 1);
 
 				if (tb->blank)
 					goto _gSnext;
 
 				if (array) {
-					where = streamPutEscaped(&text, where, &tb->text[tb->s_begin],
-								tb->s_end - tb->s_begin);
+					streamPutEscaped(&buf, &tb->text[tb->s_begin],
+							 tb->s_end - tb->s_begin);
 				} else {
-					text = wrealloc(text, where + (tb->s_end - tb->s_begin));
-					memcpy(&text[where], &tb->text[tb->s_begin], tb->s_end - tb->s_begin);
-					where += tb->s_end - tb->s_begin;
+					streamPutBytes(&buf, &tb->text[tb->s_begin], tb->s_end - tb->s_begin);
 				}
 
 			}
@@ -3008,10 +3030,11 @@ static char *getStream(WMText *tPtr, int sel, int array, unsigned long *size)
 	}
 
 	/* +1 for the end of string, let's be nice */
-	text = wrealloc(text, where + 1);
-	text[where] = 0;
+	text = buf.text ? buf.text : wmalloc(1);
+	text = wrealloc(text, buf.len + 1);
+	text[buf.len] = 0;
 	if (size)
-		*size = where;
+		*size = buf.len;
 	return text;
 }
 
