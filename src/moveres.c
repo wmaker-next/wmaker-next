@@ -2021,7 +2021,7 @@ bool find_nearest_edge(WWindow *self, int head, int workspace,
 			continue;
 		if (!WWIN_ON_WORKSPACE(tmp, workspace))
 			continue;
-		if (wGetHeadForWindow(tmp) != head)
+		if (wWindowCachedHead(tmp) != head)
 			continue;
 
 		if (direction == DIRECTION_LEFT || direction == DIRECTION_RIGHT) {
@@ -2288,7 +2288,7 @@ static WWindow *wFindTilePartnerAxis(WWindow *wwin, int axis, int side)
 			continue;
 		if (!WWIN_ON_WORKSPACE(tmp, scr->current_workspace))
 			continue;
-		if (wGetHeadForWindow(tmp) != head)
+		if (wWindowCachedHead(tmp) != head)
 			continue;
 
 		if (axis == 0) {

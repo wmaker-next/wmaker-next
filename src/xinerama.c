@@ -260,6 +260,23 @@ int wGetHeadForWindow(WWindow * wwin)
 	return wGetHeadForRect(wwin->screen_ptr, rect);
 }
 
+/* Hot loops over stationary windows: trust last_head (seeded at manage,
+ * refreshed on every completed move or resize) instead of re-deriving
+ * the head from the frame rectangle per iteration. Falls back to the
+ * computed head when last_head was never set. */
+int wWindowCachedHead(WWindow *wwin)
+{
+	int heads;
+
+	if (wwin == NULL)
+		return 0;
+
+	heads = wHeadCount(wwin->screen_ptr);
+	if (wwin->last_head >= 0 && wwin->last_head < heads)
+		return wwin->last_head;
+	return wGetHeadForWindow(wwin);
+}
+
 /* Effective head for per-head workspace visibility. For mapped windows
  * this is wGetHeadForWindow(), but for unmapped/hidden/off-screen
  * windows wGetHeadForRect() falls back to the pointer head, which would

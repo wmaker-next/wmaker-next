@@ -54,6 +54,8 @@ int wGetHeadForRect(WScreen *scr, WMRect rect);
 
 int wGetHeadForWindow(WWindow *wwin);
 
+int wWindowCachedHead(WWindow *wwin);
+
 int wGetHeadRelativeToCurrentHead(WScreen *scr, int current_head, int direction);
 
 int wGetHeadForPoint(WScreen *scr, WMPoint point);

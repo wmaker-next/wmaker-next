@@ -103,7 +103,7 @@ void wVdeskUpdateGeometry(WScreen *scr, int workspace)
 			    && !wwin->flags.hidden) {
 				int border_w = HAS_BORDER(wwin) ? wFrameBorderWidth(wwin) : 0;
 
-				head = wGetHeadForWindow(wwin);
+				head = wWindowCachedHead(wwin);
 
 				/* frame_x/y are the outer border-inclusive corner
 				 * (XMoveWindow positions the border), so left/top need
@@ -284,7 +284,7 @@ static WMPoint getClosestEdge(WScreen *scr, WMPoint direction, bool (*cmp)(int),
 				int border_w = HAS_BORDER(wwin) ? wFrameBorderWidth(wwin) : 0;
 				int len;
 				int x1, x2, y1, y2;
-				int head = wGetHeadForWindow(wwin);
+				int head = wWindowCachedHead(wwin);
 				WArea area = wGetUsableAreaForHead(scr, head, NULL, false);
 				WMPoint p;
 

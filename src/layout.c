@@ -255,7 +255,7 @@ static bool window_tileable_on_head(WWindow *wwin, int workspace, int head)
 {
 	if (!window_is_tileable(wwin, workspace))
 		return false;
-	if (head >= 0 && wGetHeadForWindow(wwin) != head)
+	if (head >= 0 && wWindowCachedHead(wwin) != head)
 		return false;
 	return true;
 }
@@ -600,7 +600,7 @@ void wLayoutSwapMaster(WScreen *scr, int workspace, WWindow *wwin)
 	/* the tileable list is built in focus-MRU order so the focused
 	 * window is already the head, a re-apply is what promotes it into
 	 * the master cell and demotes the previous master into the stack */
-	if (count_tileable(scr, workspace, wGetHeadForWindow(wwin)) < 2)
+	if (count_tileable(scr, workspace, wWindowCachedHead(wwin)) < 2)
 		return;
 	wLayoutApply(scr, workspace);
 }
