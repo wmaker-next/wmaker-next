@@ -523,14 +523,16 @@ void wVdeskMouseMoveDesktop(xcb_generic_event_t *event, WMPoint direction)
 		free(ev);
 		ev = NULL;
 		while (!timed_out) {
+			if (WXEvqTakeMask(wdisp->conn, XCB_EVENT_MASK_POINTER_MOTION, XCB_NONE, &ev))
+				break;
 			if (WXEvqTakeMask(wdisp->conn, XCB_EVENT_MASK_EXPOSURE, XCB_NONE, &ev)) {
 				WMHandleEvent(ev);
 				free(ev);
 				ev = NULL;
+				/* keep the pan idle timer firing under exposure backlog */
+				W_HandleInputEvents(false, xcb_get_file_descriptor(wdisp->conn));
 				continue;
 			}
-			if (WXEvqTakeMask(wdisp->conn, XCB_EVENT_MASK_POINTER_MOTION, XCB_NONE, &ev))
-				break;
 			W_HandleInputEvents(true, xcb_get_file_descriptor(wdisp->conn));
 		}
 		if (timed_out) {
