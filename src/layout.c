@@ -430,6 +430,15 @@ static void restore_tiled_window(WWindow *wwin)
  * apply and restore passes only run for a workspace currently shown.
  * The switch path re-applies (or restores) when the workspace becomes
  * visible, a stored layout never applies before that. */
+static bool workspace_layout_visible_on_head(WScreen *scr, int workspace, int head)
+{
+	if (!w_global.config->per_head_workspaces)
+		return workspace == scr->current_workspace;
+	if (head < 0 || head >= wXineramaHeads(scr))
+		return false;
+	return scr->head_workspace[head] == workspace;
+}
+
 static bool workspace_layout_visible(WScreen *scr, int workspace)
 {
 	int head;
@@ -438,7 +447,7 @@ static bool workspace_layout_visible(WScreen *scr, int workspace)
 		return workspace == scr->current_workspace;
 
 	for (head = 0; head < wXineramaHeads(scr); head++)
-		if (scr->head_workspace[head] == workspace)
+		if (workspace_layout_visible_on_head(scr, workspace, head))
 			return true;
 	return false;
 }
@@ -469,6 +478,8 @@ void wLayoutApply(WScreen *scr, int workspace)
 	out = wmalloc(nwindows * sizeof(WLayoutRect));
 
 	for (head = 0; head < wXineramaHeads(scr); head++) {
+		if (!workspace_layout_visible_on_head(scr, workspace, head))
+			continue;
 		n = collect_tileable(scr, workspace, head, wins, nwindows);
 		if (n == 0)
 			continue;
@@ -530,7 +541,9 @@ void wLayoutRestore(WScreen *scr, int workspace)
 		return;
 	for (w = scr->focused_window; w; w = w->prev) {
 		if (w->frame && WWIN_ON_WORKSPACE(w, workspace)
-		    && !IS_OMNIPRESENT(w) && w->flags.tiled)
+		    && !IS_OMNIPRESENT(w) && w->flags.tiled
+		    && workspace_layout_visible_on_head(scr, workspace,
+							wWindowCachedHead(w)))
 			restore_tiled_window(w);
 	}
 }
