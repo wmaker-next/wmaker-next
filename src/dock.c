@@ -3738,15 +3738,72 @@ static int dock_max_across(WDock *root)
 	return max;
 }
 
+/* Hidden tiles on an inner head edge can never be made invisible:
+ * leave no keep-pixels and rely on the strip. */
+static bool dock_hide_region_on_head(WScreen *scr, WDockEdge edge, WMRect anchor,
+				      int extent, int span_lo, int span_hi)
+{
+	WMRect region;
+	int i;
+
+	if (scr->xine_info.count <= 1)
+		return false;
+
+	region = anchor;
+	if (edge == WDOCK_EDGE_LEFT) {
+		region.pos.x = anchor.pos.x - extent;
+		region.size.width = extent;
+	} else if (edge == WDOCK_EDGE_RIGHT) {
+		region.pos.x = anchor.pos.x + anchor.size.width;
+		region.size.width = extent;
+	} else if (edge == WDOCK_EDGE_TOP) {
+		region.pos.y = anchor.pos.y - extent;
+		region.size.height = extent;
+	} else {
+		region.pos.y = anchor.pos.y + anchor.size.height;
+		region.size.height = extent;
+	}
+
+	if (wDockEdgeHorizontal(edge)) {
+		region.pos.x = span_lo;
+		region.size.width = span_hi - span_lo;
+	} else {
+		region.pos.y = span_lo;
+		region.size.height = span_hi - span_lo;
+	}
+
+	for (i = 0; i < scr->xine_info.count; i++) {
+		WMRect r = wGetRectForHead(scr, i);
+
+		if (r.pos.x < region.pos.x + (int)region.size.width
+		    && r.pos.x + (int)r.size.width > region.pos.x
+		    && r.pos.y < region.pos.y + (int)region.size.height
+		    && r.pos.y + (int)r.size.height > region.pos.y)
+			return true;
+	}
+
+	return false;
+}
+
 static int dock_hide_delta(WDock *root)
 {
 	WScreen *scr = root->screen_ptr;
-	int root_hi = wDockEdgeHorizontal(root->edge) ? scr->scr_height : scr->scr_width;
-	int origin = wDockEdgeHorizontal(root->edge) ? root->y_pos : root->x_pos;
+	WMRect anchor = dock_anchor_rect(scr);
+	int horizontal = wDockEdgeHorizontal(root->edge);
+	int root_lo = horizontal ? (int)anchor.pos.y : (int)anchor.pos.x;
+	int root_hi = root_lo + (horizontal ? (int)anchor.size.height : (int)anchor.size.width);
+	int origin = horizontal ? root->y_pos : root->x_pos;
 	int thickness = ICON_SIZE + DOCK_EXTRA_SPACE;
 	int keep = (thickness * w_global.config->dock_auto_hide_visible_percent + 99) / 100;
+	int neg = 0, pos = 0;
 
-	return wDockGeomHideDelta(root->edge, 0, root_hi, origin,
+	dock_live_span(root, &neg, &pos);
+	if (dock_hide_region_on_head(scr, root->edge, anchor,
+				     (dock_max_across(root) + 1) * ICON_SIZE,
+				     origin - neg, origin + pos))
+		keep = 0;
+
+	return wDockGeomHideDelta(root->edge, root_lo, root_hi, origin,
 				  dock_max_across(root), ICON_SIZE, keep);
 }
 
