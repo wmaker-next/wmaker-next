@@ -542,8 +542,8 @@ void wWindowSetupInitialAttributes(WWindow *wwin, WManageCookies *ck, int *level
 	 * Set attributes specified only for that window/class.
 	 * This might do duplicate work with the 1st wDefaultFillAttributes().
 	 */
-	wDefaultFillAttributes(wwin->wm_instance, wwin->wm_class, &wwin->user_flags,
-			       &wwin->defined_user_flags, false);
+	wDefaultFillAttributesForWindow(wwin, &wwin->user_flags,
+				      &wwin->defined_user_flags, false);
 
 	/* Restore decoration if the user has enabled the
 	 * IgnoreDecorationChanges option */
@@ -587,7 +587,7 @@ void wWindowSetupInitialAttributes(WWindow *wwin, WManageCookies *ck, int *level
 
 	wDefaultFillFrameBorders(scr, wwin->wm_instance, wwin->wm_class, wwin);
 
-	geom_spec = wDefaultGetStartGeometry(wwin->wm_instance, wwin->wm_class);
+	geom_spec = wDefaultGetStartGeometryForWindow(wwin);
 	if (geom_spec) {
 		int gx = 0, gy = 0;
 		unsigned int gw = 0, gh = 0;
@@ -938,14 +938,13 @@ static int matchIdentifier(const void *item, const void *cdata)
 
 /* Resolve the plural StartWorkspaces hint: lowest set bit is the primary,
  * rest goes into restored_ws_mask. Returns False for no/empty/omnipresent. */
-static bool resolve_start_workspaces_hint(WScreen *scr, const char *instance,
-					   const char *class,
+static bool resolve_start_workspaces_hint(WScreen *scr, const WWindow *wwin,
 					   int *out_workspace,
 					   uint64_t *out_restored_mask)
 {
 	uint64_t hint_mask = 0;
 
-	if (!wDefaultGetStartWorkspaces(scr, instance, class, &hint_mask))
+	if (!wDefaultGetStartWorkspacesForWindow(scr, wwin, &hint_mask))
 		return false;
 	if (hint_mask == 0 || hint_mask == WS_ALL)
 		return false;
@@ -1352,8 +1351,7 @@ WWindow *wManageWindow(WScreen *scr, xcb_window_t window,
 			int hint_ws;
 			uint64_t hint_rest;
 
-			if (resolve_start_workspaces_hint(scr, wwin->wm_instance,
-							  wwin->wm_class, &hint_ws, &hint_rest)) {
+			if (resolve_start_workspaces_hint(scr, wwin, &hint_ws, &hint_rest)) {
 				workspace = hint_ws;
 				restored_ws_mask = hint_rest;
 			} else {
@@ -1523,8 +1521,7 @@ WWindow *wManageWindow(WScreen *scr, xcb_window_t window,
 		uint64_t hint_rest;
 
 		if (!IS_OMNIPRESENT(wwin) &&
-		    resolve_start_workspaces_hint(scr, wwin->wm_instance,
-						  wwin->wm_class, &hint_ws, &hint_rest)) {
+		    resolve_start_workspaces_hint(scr, wwin, &hint_ws, &hint_rest)) {
 			workspace = hint_ws;
 			restored_ws_mask = hint_rest;
 		} else {
@@ -2736,23 +2733,23 @@ void wWindowUrgentBlink(WWindow *wwin)
  *  - base_attr/base_mask: four-level merge without the regex layer and
  *    without the global default (base_mask.flag is 1 only when a per-app
  *    entry actually set that field).
- *  - final_attr/final_mask: full merge with the regex layer but without
- *    the global default.
- * The regex contribution this pass is, per field,
- * final_mask.flag && !base_mask.flag. A field is touched only when the
- * regex layer is currently setting it (regex_mask.flag) or previously
- * set it and must revert (old_applied.flag). When reverting, if a per-app
- * entry also set the field, its value is restored via WSETUFLAG. Otherwise
- * the user flag is undefined so the client's own hints take over. Fields
- * in neither mask are left untouched. The runtime pattern mirrors
- * src/winspector.c applySettings(): WSETUFLAG the
- * user_flags/defined_user_flags pair, run per-field side effects, then a
- * single wWindowConfigureBorders()+wFrameWindowPaint()+wNETRMUpdateActions()
- * to rebuild decoration. */
+ *  - dynamic_attr/dynamic_mask: only the first matching dynamic rule, so
+ *    an explicit rule override is still recognized when a per-app entry
+ *    supplies the same field.
+ * A field is touched only when the regex layer is currently setting it
+ * (regex_mask.flag) or previously set it and must revert
+ * (old_applied.flag). When reverting, if a per-app entry also set the
+ * field, its value is restored via WSETUFLAG. Otherwise the user flag is
+ * undefined so the client's own hints take over. Fields in neither mask
+ * are left untouched. The runtime pattern mirrors src/winspector.c
+ * applySettings(): WSETUFLAG the user_flags/defined_user_flags pair, run
+ * per-field side effects, then a single
+ * wWindowConfigureBorders()+wFrameWindowPaint()+wNETRMUpdateActions() to
+ * rebuild decoration. */
 static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 {
 	WWindowAttributes base_attr, base_mask;
-	WWindowAttributes final_attr, final_mask;
+	WWindowAttributes dynamic_attr, dynamic_mask;
 	WWindowAttributes regex_mask;
 	WWindowAttributes old_applied;
 	bool old_omnipresent, old_skip_window_list, old_no_bind_keys, old_no_bind_mouse;
@@ -2778,13 +2775,13 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 	wDefaultFillAttributes(wwin->wm_instance, wwin->wm_class,
 			       &base_attr, &base_mask, false);
 
-	memset(&final_attr, 0, sizeof(final_attr));
-	memset(&final_mask, 0, sizeof(final_mask));
-	wDefaultFillAttributesForWindow(wwin, &final_attr, &final_mask, false);
+	memset(&dynamic_attr, 0, sizeof(dynamic_attr));
+	memset(&dynamic_mask, 0, sizeof(dynamic_mask));
+	wDefaultFillDynamicAttributesForWindow(wwin, &dynamic_attr, &dynamic_mask);
 
 	memset(&regex_mask, 0, sizeof(regex_mask));
 #define REGEX_CONTRIB(flag) \
-	regex_mask.flag = (final_mask.flag && !base_mask.flag) ? 1 : 0
+	regex_mask.flag = dynamic_mask.flag
 	REGEX_CONTRIB(no_titlebar);
 	REGEX_CONTRIB(no_resizebar);
 	REGEX_CONTRIB(no_close_button);
@@ -2812,7 +2809,7 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 #define REAPPLY_FIELD(flag) \
 	do { \
 		if (regex_mask.flag) { \
-			WSETUFLAG(wwin, flag, final_attr.flag); \
+			WSETUFLAG(wwin, flag, dynamic_attr.flag); \
 			wwin->domain_flags.flag = 1; \
 		} else if (old_applied.flag) { \
 			if (base_mask.flag) { \
@@ -2841,7 +2838,7 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 	/* no_titlebar has a dependent side effect: a shaded window cannot
 	 * lose its titlebar (the no_shadeable invariant enforced at
 	 * manage time). */
-	if (regex_mask.no_titlebar && final_attr.no_titlebar && wwin->flags.shaded)
+	if (regex_mask.no_titlebar && dynamic_attr.no_titlebar && wwin->flags.shaded)
 		wUnshadeWindow(wwin);
 
 	/* floating/sunken are a 3-way enum (Normal/Floating/Sunken), not
@@ -2849,23 +2846,28 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 	 * ChangeStackingLevel() once. */
 	if (regex_mask.floating || regex_mask.sunken ||
 	    old_applied.floating || old_applied.sunken) {
-		bool use_final = regex_mask.floating || regex_mask.sunken;
-		const WWindowAttributes *src = use_final ? &final_attr : &base_attr;
+		bool def_floating = regex_mask.floating || base_mask.floating;
+		bool def_sunken = regex_mask.sunken || base_mask.sunken;
+		bool eff_floating = regex_mask.floating ? dynamic_attr.floating :
+		    (base_mask.floating ? base_attr.floating : 0);
+		bool eff_sunken = regex_mask.sunken ? dynamic_attr.sunken :
+		    (base_mask.sunken ? base_attr.sunken : 0);
 		int layer;
 
-		if (src->floating)
+		if (def_floating && eff_floating)
 			layer = WMFloatingLevel;
-		else if (src->sunken)
+		else if (def_sunken && eff_sunken)
 			layer = WMSunkenLevel;
 		else
 			layer = WMNormalLevel;
-		if (use_final || base_mask.floating || base_mask.sunken) {
-			WSETUFLAG(wwin, floating, src->floating);
-			WSETUFLAG(wwin, sunken, src->sunken);
-		} else {
+		if (def_floating)
+			WSETUFLAG(wwin, floating, eff_floating);
+		else
 			wwin->defined_user_flags.floating = 0;
+		if (def_sunken)
+			WSETUFLAG(wwin, sunken, eff_sunken);
+		else
 			wwin->defined_user_flags.sunken = 0;
-		}
 		ChangeStackingLevel(wwin->frame->core, layer);
 	}
 
@@ -2875,7 +2877,7 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 		bool v;
 
 		if (regex_mask.omnipresent)
-			v = final_attr.omnipresent;
+			v = dynamic_attr.omnipresent;
 		else if (base_mask.omnipresent)
 			v = base_attr.omnipresent;
 		else {
@@ -2898,7 +2900,7 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 		bool v;
 
 		if (regex_mask.skip_window_list)
-			v = final_attr.skip_window_list;
+			v = dynamic_attr.skip_window_list;
 		else if (base_mask.skip_window_list)
 			v = base_attr.skip_window_list;
 		else {
@@ -2922,7 +2924,7 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 		bool v;
 
 		if (regex_mask.no_bind_keys)
-			v = final_attr.no_bind_keys;
+			v = dynamic_attr.no_bind_keys;
 		else if (base_mask.no_bind_keys)
 			v = base_attr.no_bind_keys;
 		else {
@@ -2945,7 +2947,7 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 		bool v;
 
 		if (regex_mask.no_bind_mouse)
-			v = final_attr.no_bind_mouse;
+			v = dynamic_attr.no_bind_mouse;
 		else if (base_mask.no_bind_mouse)
 			v = base_attr.no_bind_mouse;
 		else {

@@ -824,6 +824,79 @@ static void test_dynamic_reeval_and_reversion(void)
 	CHECK(attr.no_titlebar == 0);
 }
 
+static void test_dynamic_rule_own_mask(void)
+{
+	WWindowAttributes attr, mask;
+	WWindow w;
+	bool matched;
+
+	set_attr_dict("{"
+		      " \"xterm.XTerm\" = { NoTitlebar = YES; NoBorder = YES; };"
+		      " DynamicRules = ("
+		      "  { MatchInstance = \"^xterm$\";"
+		      "    MatchTitle = \".*Special.*\";"
+		      "    Attributes = { NoTitlebar = NO; KeepOnTop = YES; }; }"
+		      " );"
+		      "}");
+
+	w = make_wwin("xterm", "XTerm", "Special Edit", NULL, NULL, NULL, NULL, 0);
+	memset(&attr, 0xff, sizeof(attr)); memset(&mask, 0xff, sizeof(mask));
+	matched = wDefaultFillDynamicAttributesForWindow(&w, &attr, &mask);
+	CHECK(matched == true);
+	CHECK(mask.no_titlebar == 1);
+	CHECK(attr.no_titlebar == 0);
+	CHECK(mask.floating == 1);
+	CHECK(attr.floating == 1);
+	CHECK(mask.no_border == 0);
+	CHECK(attr.no_border == 0);
+
+	w = make_wwin("xterm", "XTerm", "Plain", NULL, NULL, NULL, NULL, 0);
+	memset(&attr, 0xff, sizeof(attr)); memset(&mask, 0xff, sizeof(mask));
+	matched = wDefaultFillDynamicAttributesForWindow(&w, &attr, &mask);
+	CHECK(matched == false);
+	CHECK(mask.no_titlebar == 0);
+	CHECK(attr.no_titlebar == 0);
+}
+
+static void test_dynamic_start_hints(void)
+{
+	WWindowAttributes attr, mask;
+	WWindow w;
+	uint64_t ws_mask;
+	const char *geom;
+
+	set_attr_dict("{"
+		      " \"xterm.XTerm\" = { StartWorkspace = 3;"
+		      " StartGeometry = \"10x10+1+1\"; };"
+		      " DynamicRules = ("
+		      "  { MatchInstance = \"^xterm$\";"
+		      "    MatchTitle = \".*Special.*\";"
+		      "    Attributes = { StartWorkspace = 5;"
+		      " StartGeometry = \"20x20+2+2\";"
+		      " StartMiniaturized = YES; }; }"
+		      " );"
+		      "}");
+
+	w = make_wwin("xterm", "XTerm", "Special Edit", NULL, NULL, NULL, NULL, 0);
+	ws_mask = 0;
+	CHECK(wDefaultGetStartWorkspacesForWindow(NULL, &w, &ws_mask) == true);
+	CHECK(ws_mask == WS_BIT(4));
+	geom = wDefaultGetStartGeometryForWindow(&w);
+	CHECK(geom != NULL && strcmp(geom, "20x20+2+2") == 0);
+	memset(&attr, 0, sizeof(attr));
+	memset(&mask, 0, sizeof(mask));
+	wDefaultFillAttributesForWindow(&w, &attr, &mask, false);
+	CHECK(attr.start_miniaturized == 1);
+	CHECK(mask.start_miniaturized == 1);
+
+	w = make_wwin("xterm", "XTerm", "Plain", NULL, NULL, NULL, NULL, 0);
+	ws_mask = 0;
+	CHECK(wDefaultGetStartWorkspacesForWindow(NULL, &w, &ws_mask) == true);
+	CHECK(ws_mask == WS_BIT(2));
+	geom = wDefaultGetStartGeometryForWindow(&w);
+	CHECK(geom != NULL && strcmp(geom, "10x10+1+1") == 0);
+}
+
 static void test_dynamic_env_substitution(void)
 {
 	WWindowAttributes attr, mask;
@@ -1206,6 +1279,8 @@ int main(void)
 	test_dynamic_malformed_regex_skipped();
 	test_dynamic_window_type_multi();
 	test_dynamic_reeval_and_reversion();
+	test_dynamic_rule_own_mask();
+	test_dynamic_start_hints();
 	test_dynamic_env_substitution();
 	test_dynamic_env_bracket_passthrough();
 	test_dynamic_mark_key();

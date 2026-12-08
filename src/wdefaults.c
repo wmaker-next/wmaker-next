@@ -961,6 +961,25 @@ void wDefaultFillAttributesForWindow(const WWindow *wwin,
 			      attr, mask, useGlobalDefault, true);
 }
 
+bool wDefaultFillDynamicAttributesForWindow(const WWindow *wwin,
+					    WWindowAttributes *attr,
+					    WWindowAttributes *mask)
+{
+	const char *title = wwin->wm_title ? wwin->wm_title : NULL;
+	const WWindowAttrs *re;
+
+	memset(attr, 0, sizeof(*attr));
+	memset(mask, 0, sizeof(*mask));
+	re = attrs_lookup_dynamic(title, wwin->wm_instance, wwin->wm_class,
+				  wwin->wm_role, wwin->wm_command, wwin->wm_machine,
+				  (const char * const *)wwin->wm_type_names,
+				  wwin->wm_type_count);
+	if (!re)
+		return false;
+	merge_attrs(attr, mask, re);
+	return true;
+}
+
 /*
  * Remove a stale Icon entry from the WMWindowAttributes domain so the
  * missing-icon warning is emitted only once and the application falls
@@ -1310,6 +1329,46 @@ bool wDefaultGetStartWorkspaces(WScreen *scr, const char *instance,
 	return false;
 }
 
+bool wDefaultGetStartWorkspacesForWindow(WScreen *scr, const WWindow *wwin,
+					 uint64_t *out_mask)
+{
+	const WWindowAttrs *re;
+	const char *title;
+	uint64_t mask;
+	int j;
+
+	title = wwin->wm_title ? wwin->wm_title : NULL;
+	re = attrs_lookup_dynamic(title, wwin->wm_instance, wwin->wm_class,
+				  wwin->wm_role, wwin->wm_command, wwin->wm_machine,
+				  (const char * const *)wwin->wm_type_names,
+				  wwin->wm_type_count);
+	if (re) {
+		if (re->start_workspace_count > 0 && re->start_workspaces) {
+			mask = 0;
+			for (j = 0; j < re->start_workspace_count; j++) {
+				int w = wGetWorkspaceNumber(scr, re->start_workspaces[j]);
+
+				if (w >= 0 && w < MAX_WORKSPACES)
+					mask |= WS_BIT(w);
+			}
+			if (mask) {
+				*out_mask = mask;
+				return true;
+			}
+		}
+		if (re->start_workspace && re->start_workspace[0] != '\0') {
+			int w = wGetWorkspaceNumber(scr, re->start_workspace);
+
+			if (w >= 0 && w < MAX_WORKSPACES) {
+				*out_mask = WS_BIT(w);
+				return true;
+			}
+		}
+	}
+	return wDefaultGetStartWorkspaces(scr, wwin->wm_instance, wwin->wm_class,
+					  out_mask);
+}
+
 void wDefaultFillFrameBorders(WScreen *scr, const char *instance,
 			     const char *class, WWindow *wwin)
 {
@@ -1433,6 +1492,35 @@ const char *wDefaultGetStartGeometry(const char *instance, const char *class)
 			return spec;
 	}
 	return NULL;
+}
+
+const char *wDefaultGetStartGeometryForWindow(const WWindow *wwin)
+{
+	const char *result = NULL;
+	const char *title;
+	const WWindowAttrs *re;
+	const WWindowAttrs *level[4];
+	int n, i;
+
+	n = attrs_lookup_levels(wwin->wm_instance, wwin->wm_class, true, level);
+	for (i = 0; i < n; i++) {
+		const char *spec = level[i]->start_geometry_spec;
+
+		if (spec && spec[0] != '\0') {
+			result = spec;
+			break;
+		}
+	}
+
+	title = wwin->wm_title ? wwin->wm_title : NULL;
+	re = attrs_lookup_dynamic(title, wwin->wm_instance, wwin->wm_class,
+				  wwin->wm_role, wwin->wm_command, wwin->wm_machine,
+				  (const char * const *)wwin->wm_type_names,
+				  wwin->wm_type_count);
+	if (re && re->start_geometry_spec && re->start_geometry_spec[0] != '\0')
+		result = re->start_geometry_spec;
+
+	return result;
 }
 
 const char *wDefaultGetMarkKeyForWindow(const WWindow *wwin)

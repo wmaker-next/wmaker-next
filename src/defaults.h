@@ -63,6 +63,11 @@ void wDefaultFillAttributesForWindow(const WWindow *wwin,
 				     WWindowAttributes *attr,
 				     WWindowAttributes *mask,
 				     bool useGlobalDefault);
+/* Fill attr/mask from only the first matching DynamicRules entry.
+ * Both outputs are zeroed when no rule matches. */
+bool wDefaultFillDynamicAttributesForWindow(const WWindow *wwin,
+					    WWindowAttributes *attr,
+					    WWindowAttributes *mask);
 /* Reparse w_global.domain.window_attr->dictionary into the lookup cache.
  * Call after the domain is loaded, after a runtime reload, and after any
  * in-process mutation of the dictionary. */
@@ -80,12 +85,15 @@ char *get_icon_filename(const char *winstance, const char *wclass, const char *c
 
 bool wDefaultGetStartWorkspaces(WScreen *scr, const char *instance,
 				const char *class, uint64_t *out_mask);
+bool wDefaultGetStartWorkspacesForWindow(WScreen *scr, const WWindow *wwin,
+					 uint64_t *out_mask);
 void wDefaultChangeIcon(const char *instance, const char* class, const char *file);
 RImage *get_rimage_from_file(WScreen *scr, const char *file_name, int max_size);
 
 void wDefaultFillFrameBorders(WScreen *scr, const char *instance,
 			      const char *class, WWindow *wwin);
 const char *wDefaultGetStartGeometry(const char *instance, const char *class);
+const char *wDefaultGetStartGeometryForWindow(const WWindow *wwin);
 /* Resolve the MarkKey attribute for wwin through the four-level per-app
  * merge and the first matching DynamicRules entry (dynamic wins). NULL
  * when neither supplies MarkKey, an empty string means local-unmark and
