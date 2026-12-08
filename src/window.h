@@ -342,7 +342,7 @@ typedef struct WWindow {
 		unsigned int frame_valid:1;
 		unsigned int override_valid:1;
 		int override_pct;		/* 5..100 when override_valid */
-		xcb_timestamp_t last_step;	/* wrap-unsafe-safe 50ms throttle stamp */
+		int64_t last_step_ms;		/* monotonic ms of last step, 50ms throttle */
 	} opacity;
 
 	/* protocols */

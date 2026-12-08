@@ -49,10 +49,9 @@ void wCompositorReapplyOpacity(struct WWindow *wwin);
 /* Wheel, keyboard, WMTouch and wmakermsg-driven entry point for
  * per-window opacity changes. direction is +1/-1 for one step,
  * 0 for reset (clear the override and forward the latest raw client
- * value). Steps are limited to one per 50 ms per window with wrap
- * safe X timestamps, reset is never throttled */
-void wCompositorOpacity(struct WWindow *wwin, int direction,
-			xcb_timestamp_t ts);
+ * value). Steps are limited to one per 50 ms per window against a
+ * monotonic clock, reset is never throttled */
+void wCompositorOpacity(struct WWindow *wwin, int direction);
 
 /* select XFixes selection input for _NET_WM_CM_S<n> on the root window
  * so acquisition/loss after screen init is observed. Call once per

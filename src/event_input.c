@@ -706,7 +706,7 @@ static void handleButtonPress(xcb_generic_event_t *ev)
 		dir = (e->detail == XCB_BUTTON_INDEX_4 || e->detail == Button7) ? 1 : -1;
 		tw = wWindowFor(((xcb_button_press_event_t *)ev)->event);
 		if (tw)
-			wCompositorOpacity(tw, dir, e->time);
+			wCompositorOpacity(tw, dir);
 		return;
 	}
 

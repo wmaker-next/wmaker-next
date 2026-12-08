@@ -1008,13 +1008,13 @@ void wKeybindDispatch(int command, WScreen *scr, WWindow *wwin, xcb_generic_even
 		break;
 #endif
 	case WKBD_OPACITY_UP:
-		wCompositorOpacity(wwin, 1, ts);
+		wCompositorOpacity(wwin, 1);
 		break;
 	case WKBD_OPACITY_DOWN:
-		wCompositorOpacity(wwin, -1, ts);
+		wCompositorOpacity(wwin, -1);
 		break;
 	case WKBD_OPACITY_RESET:
-		wCompositorOpacity(wwin, 0, ts);
+		wCompositorOpacity(wwin, 0);
 		break;
 	default:
 		wwarning("keybind: unhandled command %d", command);

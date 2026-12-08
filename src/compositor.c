@@ -285,17 +285,18 @@ void wCompositorReapplyOpacity(WWindow *wwin)
 	opacityApply(wwin);
 }
 
-static bool throttled(xcb_timestamp_t last, xcb_timestamp_t ts)
+static int64_t compositorMonotonicMs(void)
 {
-	xcb_timestamp_t delta = ts - last;
+	struct timespec ts;
 
-	/* X timestamps wrap: an older stamp yields a huge delta */
-	return delta <= WHEEL_THROTTLE_MS;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-void wCompositorOpacity(WWindow *wwin, int direction, xcb_timestamp_t ts)
+void wCompositorOpacity(WWindow *wwin, int direction)
 {
 	int base, next;
+	int64_t now;
 
 	if (!wwin)
 		return;
@@ -308,8 +309,9 @@ void wCompositorOpacity(WWindow *wwin, int direction, xcb_timestamp_t ts)
 		return;
 	}
 
-	if (ts != XCB_CURRENT_TIME && wwin->opacity.last_step != 0
-	    && throttled(wwin->opacity.last_step, ts))
+	now = compositorMonotonicMs();
+	if (wwin->opacity.last_step_ms != 0
+	    && now - wwin->opacity.last_step_ms <= WHEEL_THROTTLE_MS)
 		return;
 
 	if (wwin->opacity.override_valid)
@@ -330,13 +332,13 @@ void wCompositorOpacity(WWindow *wwin, int direction, xcb_timestamp_t ts)
 	if (next == base) {
 		/* clamped at the bound: no visible change, keep any existing
 		 * override untouched but do not create one */
-		wwin->opacity.last_step = ts;
+		wwin->opacity.last_step_ms = now;
 		return;
 	}
 
 	wwin->opacity.override_valid = 1;
 	wwin->opacity.override_pct = next;
-	wwin->opacity.last_step = ts;
+	wwin->opacity.last_step_ms = now;
 	opacityApply(wwin);
 }
 
