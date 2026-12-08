@@ -358,6 +358,7 @@ void WMRemoveTabViewItem(WMTabView * tPtr, WMTabViewItem * item)
 {
 	int i;
 
+	W_RetainView(tPtr->view);
 	for (i = 0; i < tPtr->itemCount; i++) {
 		if (tPtr->items[i] == item) {
 			int selected = tPtr->selectedItem;
@@ -391,10 +392,13 @@ void WMRemoveTabViewItem(WMTabView * tPtr, WMTabViewItem * item)
 			break;
 		}
 	}
-	if (tPtr->delegate && tPtr->delegate->didChangeNumberOfItems)
+	if (!tPtr->view->flags.alreadyDead
+	    && tPtr->delegate && tPtr->delegate->didChangeNumberOfItems)
 		(*tPtr->delegate->didChangeNumberOfItems) (tPtr->delegate, tPtr);
-	if (W_VIEW_REALIZED(tPtr->view))
+	if (!tPtr->view->flags.alreadyDead
+	    && W_VIEW_REALIZED(tPtr->view))
 		paintTabView(tPtr);
+	W_ReleaseView(tPtr->view);
 }
 
 static bool isInside(int x, int y, int width, int height, int px, int py)
@@ -519,12 +523,15 @@ void WMSelectTabViewItemAtIndex(WMTabView * tPtr, int index)
 	if (tPtr->itemCount <= 0)
 		return;
 
+	W_RetainView(tPtr->view);
+
 	if (index < 0)
 		index = 0;
 	else if (index >= tPtr->itemCount)
 		index = tPtr->itemCount - 1;
 
 	if (index == tPtr->selectedItem) {
+		W_ReleaseView(tPtr->view);
 		return;
 	}
 
@@ -534,8 +541,10 @@ void WMSelectTabViewItemAtIndex(WMTabView * tPtr, int index)
 		item = tPtr->items[tPtr->selectedItem];
 
 	if (tPtr->delegate && tPtr->delegate->shouldSelectItem)
-		if (!(*tPtr->delegate->shouldSelectItem) (tPtr->delegate, tPtr, tPtr->items[index]))
+		if (!(*tPtr->delegate->shouldSelectItem) (tPtr->delegate, tPtr, tPtr->items[index])) {
+			W_ReleaseView(tPtr->view);
 			return;
+		}
 
 	if (tPtr->delegate && tPtr->delegate->willSelectItem)
 		(*tPtr->delegate->willSelectItem) (tPtr->delegate, tPtr, tPtr->items[index]);
@@ -552,7 +561,9 @@ void WMSelectTabViewItemAtIndex(WMTabView * tPtr, int index)
 	if (tPtr->delegate && tPtr->delegate->didSelectItem)
 		(*tPtr->delegate->didSelectItem) (tPtr->delegate, tPtr, tPtr->items[index]);
 
-	paintTabView(tPtr);
+	if (!tPtr->view->flags.alreadyDead)
+		paintTabView(tPtr);
+	W_ReleaseView(tPtr->view);
 }
 
 static void recalcTabWidth(TabView * tPtr)
