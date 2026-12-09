@@ -147,6 +147,7 @@ void wClientConfigure(WWindow *wwin, const xcb_configure_request_event_t *xcre)
 	int nx, ny, nwidth, nheight;
 	int ofs_x, ofs_y;
 	uint32_t mask;
+	bool width_echo, height_echo, x_echo, y_echo;
 
 	if (wwin == NULL) {
 		/*
@@ -262,9 +263,16 @@ void wClientConfigure(WWindow *wwin, const xcb_configure_request_event_t *xcre)
 		if (!(mask & (XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT)))
 			return;
 
-		if (nwidth != wwin->old_geometry.width)
+		width_echo = !(mask & XCB_CONFIG_WINDOW_WIDTH) ||
+		    nwidth == (int)wwin->client.width;
+		height_echo = !(mask & XCB_CONFIG_WINDOW_HEIGHT) ||
+		    nheight == (int)wwin->client.height;
+		x_echo = !(mask & XCB_CONFIG_WINDOW_X) || xcre->x == wwin->client.x;
+		y_echo = !(mask & XCB_CONFIG_WINDOW_Y) || xcre->y == wwin->client.y;
+
+		if (!width_echo && nwidth != wwin->old_geometry.width)
 			wwin->flags.maximized &= ~(MAX_HORIZONTAL | MAX_TOPHALF | MAX_BOTTOMHALF | MAX_MAXIMUS | MAX_CENTRAL);
-		if (nheight != wwin->old_geometry.height)
+		if (!height_echo && nheight != wwin->old_geometry.height)
 			wwin->flags.maximized &= ~(MAX_VERTICAL | MAX_LEFTHALF | MAX_RIGHTHALF | MAX_MAXIMUS | MAX_CENTRAL);
 
 		wWindowConstrainSize(wwin, (unsigned int *)&nwidth, (unsigned int *)&nheight);
@@ -283,10 +291,14 @@ void wClientConfigure(WWindow *wwin, const xcb_configure_request_event_t *xcre)
 		}
 
 		wWindowConfigure(wwin, nx, ny, nwidth, nheight);
-		wwin->old_geometry.x = nx;
-		wwin->old_geometry.y = ny;
-		wwin->old_geometry.width = nwidth;
-		wwin->old_geometry.height = nheight;
+		if (!x_echo)
+			wwin->old_geometry.x = nx;
+		if (!y_echo)
+			wwin->old_geometry.y = ny;
+		if (!width_echo)
+			wwin->old_geometry.width = nwidth;
+		if (!height_echo)
+			wwin->old_geometry.height = nheight;
 	}
 }
 
