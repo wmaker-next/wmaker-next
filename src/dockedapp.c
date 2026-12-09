@@ -34,6 +34,7 @@
 #include "dockedapp.h"
 #include "dialog.h"
 #include "dialog_icon.h"
+#include "actions.h"
 #include "misc.h"
 #include "wxkb.h"
 #include "defaults.h"
@@ -471,6 +472,8 @@ void ShowDockAppSettingsPanel(WAppIcon * aicon)
 	WMMapWidget(panel->win);
 
 	wWindowMap(panel->wwin);
+
+	wSetFocusTo(scr, panel->wwin);
 }
 
 void DestroyDockAppSettingsPanel(AppSettingsPanel * panel)
