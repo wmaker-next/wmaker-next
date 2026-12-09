@@ -80,25 +80,23 @@ preprocessorErrorDirective:wrlib/wraster.h
 unusedStructMember:WPrefs.app/Workspace.c
 # workspace_count never exceeds MAX_WORKSPACES (wWorkspaceNew refuses to
 # grow past it), so the fill loop covers every index the planners read
-uninitvar:src/workspace.c:686
-uninitvar:src/workspace.c:804
-uninitvar:src/workspace.c:828
-# prop is read only when got is true, and got is set together with prop
-uninitvar:util/wxpaste.c
+uninitvar:src/workspace.c:716
+uninitvar:src/workspace.c:834
+uninitvar:src/workspace.c:858
 # orig_x/orig_y carry the last pointer sample into the next while(1)
 # pass; value flow does not cross the switch back-edge
-unreadVariable:src/moveres.c:2811
-unreadVariable:src/moveres.c:2812
+unreadVariable:src/moveres.c:2874
+unreadVariable:src/moveres.c:2875
 # the idle pan timer callback mutates timed_out inside
 # W_HandleInputEvents, invisible to value flow
-oppositeInnerCondition:src/vdesk.c:523
+oppositeInnerCondition:src/vdesk.c:538
 # separateCommand's tmp is both the walk cursor and next_token's
 # out-param; the do-while re-checks it after every call
-nullPointerRedundantCheck:src/rootmenu.c:534
+nullPointerRedundantCheck:src/rootmenu.c:647
 # wstrconcat returns early for every null combination; both arguments
 # are non-null past the case split
-nullPointerRedundantCheck:WINGs/string.c:250
-nullPointerRedundantCheck:WINGs/string.c:253
+nullPointerRedundantCheck:WINGs/string.c:263
+nullPointerRedundantCheck:WINGs/string.c:266
 # the value flow of the item loop is lost to the unexpanded
 # WM_ITERATE_ARRAY macro, which makes i and itemHeight look dead
 knownArgument:WINGs/wmultiselectpopup.c:470
@@ -110,10 +108,10 @@ knownArgument:WINGs/wpopupbutton.c:498
 # intended
 uselessAssignmentPtrArg:WINGs/memory.c:197
 # flag is normalized from any nonzero bool before the compare
-selfAssignment:WINGs/wlabel.c:212
+selfAssignment:WINGs/wlabel.c:218
 # the if and its equivalent assignment read clearer than a bare
 # assignment; value flow proves them identical
-duplicateConditionalAssign:WINGs/wtext.c:3688
+duplicateConditionalAssign:WINGs/wtext.c:3822
 # the else-if restates the opposite of the 127 arm on purpose for the
 # reader; the arms do not merge cleanly
 multiCondition:src/main.c:349
@@ -128,8 +126,8 @@ redundantInitialization:src/stacklist.c:61
 unsignedLessThanZero:src/Tests/fuzz_appmenu.c:64
 # done is set before break to document the exit reason; the loop
 # condition is its only reader
-unreadVariable:util/wmclipd.c:4392
-unreadVariable:util/wmclipd.c:4406
+unreadVariable:util/wmclipd.c:4469
+unreadVariable:util/wmclipd.c:4483
 # the head-area product of two ints fits in 32 bits for any X11
 # geometry; the widening is only the accumulator type
-truncLongCastAssignment:src/screen.c:977
+truncLongCastAssignment:src/screen.c:1008

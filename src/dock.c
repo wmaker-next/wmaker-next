@@ -2800,7 +2800,7 @@ bool wDockAttachIcon(WDock *dock, WAppIcon *icon, int x, int y, bool update_icon
 	bool lupdate_icon = false;
 	char *command = NULL;
 	char *generated_command = NULL;
-	size_t len = 0;
+	size_t len;
 	int index;
 
 	icon->editing = 0;

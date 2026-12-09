@@ -4552,10 +4552,13 @@ static int probe_refresh_rate_legacy(xcb_window_t root)
 
 	mi = xcb_randr_get_screen_resources_modes_iterator(rr);
 	while (mi.rem) {
+		xcb_randr_mode_info_t *grown;
+
 		nmodes = mi.index + 1;
-		modes = realloc(modes, (size_t)nmodes * sizeof(xcb_randr_mode_info_t));
-		if (!modes)
+		grown = realloc(modes, (size_t)nmodes * sizeof(*modes));
+		if (!grown)
 			goto out;
+		modes = grown;
 		memcpy(&modes[nmodes - 1], mi.data, sizeof(*mi.data));
 		xcb_randr_mode_info_next(&mi);
 	}
@@ -4633,10 +4636,13 @@ static int probe_refresh_rate(xcb_window_t root)
 
 	mi = xcb_randr_get_screen_resources_current_modes_iterator(rr);
 	while (mi.rem) {
+		xcb_randr_mode_info_t *grown;
+
 		nmodes = mi.index + 1;
-		modes = realloc(modes, (size_t)nmodes * sizeof(xcb_randr_mode_info_t));
-		if (!modes)
+		grown = realloc(modes, (size_t)nmodes * sizeof(*modes));
+		if (!grown)
 			goto out;
+		modes = grown;
 		memcpy(&modes[nmodes - 1], mi.data, sizeof(*mi.data));
 		xcb_randr_mode_info_next(&mi);
 	}

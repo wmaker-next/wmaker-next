@@ -856,6 +856,8 @@ static void test_data_nocopy(void)
 
 	heap_raw = malloc(sizeof(stack_raw));
 	CHECK(heap_raw != NULL);
+	if (!heap_raw)
+		return;
 	memcpy(heap_raw, stack_raw, sizeof(stack_raw));
 	nocopy_destructor_calls = 0;
 	nocopy_destructor_arg = NULL;
@@ -869,6 +871,8 @@ static void test_data_nocopy(void)
 
 	heap_raw = malloc(sizeof(stack_raw));
 	CHECK(heap_raw != NULL);
+	if (!heap_raw)
+		return;
 	memcpy(heap_raw, stack_raw, sizeof(stack_raw));
 	nocopy_destructor_calls = 0;
 	nocopy_destructor_arg = NULL;

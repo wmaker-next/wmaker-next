@@ -1479,9 +1479,8 @@ void wMenuUnmap(WMenu * menu)
 	int i;
 
 	xcb_unmap_window(wdisp->conn, menu->frame->core->window);
-	if (menu->flags.titled && menu->flags.buttoned) {
+	if (menu->flags.titled && menu->flags.buttoned)
 		wFrameWindowHideButton(menu->frame, WFF_CLOSE_BUTTON);
-	}
 	if (menu->flags.mapped)
 		menuTrackMapped(menu, -1);
 	menu->flags.buttoned = 0;

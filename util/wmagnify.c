@@ -226,10 +226,7 @@ static void updateImage(BufferData * data, int rx, int ry)
 
 	/* the pointer can be on a screen the view does not cover, where
 	 * the clamped region is empty or negative */
-	if (gw <= 0 || gh <= 0) {
-		gw = 0;
-		gh = 0;
-	} else {
+	if (gw > 0 && gh > 0) {
 		image = xcb_image_get(vconn, wXRootWindow(vconn, vsn),
 				      gx, gy, gw, gh, ~(uint32_t)0,
 				      XCB_IMAGE_FORMAT_Z_PIXMAP);

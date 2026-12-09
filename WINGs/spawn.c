@@ -161,7 +161,6 @@ char *wspawnvp_capture(char *const argv[], size_t maxlen, int *exit_status)
 	int status = -1;
 	int capped = 0;
 	int child_done = 0;
-	int eof = 0;
 	long exit_at = 0;
 
 	if (exit_status)
@@ -196,7 +195,7 @@ char *wspawnvp_capture(char *const argv[], size_t maxlen, int *exit_status)
 
 	close(fds[1]);
 	buf = wmalloc(maxlen + 1);
-	while (got < maxlen && !eof) {
+	while (got < maxlen) {
 		struct pollfd pfd;
 		pid_t wr;
 		int pret;
@@ -239,7 +238,6 @@ char *wspawnvp_capture(char *const argv[], size_t maxlen, int *exit_status)
 			break;
 		}
 		if (r == 0) {
-			eof = 1;
 			break;
 		}
 		got += (size_t)r;
