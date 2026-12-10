@@ -302,7 +302,7 @@ static void test_saved_path_targets(void)
 	static const unsigned char too_high[] = { 0xf4, 0x90, 0x80, 0x80 };
 	static const unsigned char truncated[] = { 0xe2, 0x82 };
 	ClipBuffer buf = { 0 }, copied = { 0 };
-	xcb_atom_t targets[12], type;
+	xcb_atom_t targets[CLIP_TARGETS_MAX], type;
 	const unsigned char *data;
 	size_t size;
 	int count, i, saw_uri, saw_string;
@@ -336,6 +336,92 @@ static void test_saved_path_targets(void)
 	CHECK(copy_captured_payload(&copied, &buf));
 	CHECK(buffer_is_saved_path(&copied));
 	clear_buffer(&copied);
+}
+
+static void test_save_set_serving(void)
+{
+	ClipBuffer buf = { 0 };
+	xcb_atom_t targets[CLIP_TARGETS_MAX], type;
+	const unsigned char *data;
+	size_t size;
+	int count, i, saw_png, saw_utf8, saw_string;
+	unsigned char text[] = "hi";
+	unsigned char png[] = { 0x89, 0x50, 0x4e };
+
+	atom_targets = 105;
+	atom_utf8 = 101;
+	buf.kind = CONTENT_CAPTURED;
+	buf.type = atom_utf8;
+	buf.data = wmalloc(sizeof(text));
+	memcpy(buf.data, text, sizeof(text));
+	buf.size = sizeof(text) - 1;
+	buf.save_set = wmalloc(sizeof(ClipSavedTarget) * 2);
+	buf.save_set[0].target = atom_utf8;
+	buf.save_set[0].type = atom_utf8;
+	buf.save_set[0].data = malloc(sizeof(text));
+	memcpy(buf.save_set[0].data, text, sizeof(text));
+	buf.save_set[0].size = sizeof(text) - 1;
+	buf.save_set[1].target = 201;
+	buf.save_set[1].type = 201;
+	buf.save_set[1].data = malloc(sizeof(png));
+	memcpy(buf.save_set[1].data, png, sizeof(png));
+	buf.save_set[1].size = sizeof(png);
+	buf.save_count = 2;
+	count = make_targets(&buf, targets);
+	saw_png = saw_utf8 = saw_string = 0;
+	for (i = 0; i < count; i++) {
+		saw_png |= targets[i] == 201;
+		saw_utf8 |= targets[i] == atom_utf8;
+		saw_string |= targets[i] == XCB_ATOM_STRING;
+	}
+	CHECK(count == 3 && saw_png && saw_utf8 && !saw_string);
+	CHECK(payload_for_request(&buf, atom_utf8, &data, &size, &type));
+	CHECK(type == atom_utf8 && size == 2 && memcmp(data, "hi", 2) == 0);
+	CHECK(payload_for_request(&buf, 201, &data, &size, &type));
+	CHECK(type == 201 && size == sizeof(png) &&
+	      memcmp(data, png, sizeof(png)) == 0);
+	CHECK(!payload_for_request(&buf, XCB_ATOM_STRING, &data, &size, &type));
+	clear_buffer(&buf);
+	CHECK(buf.save_set == NULL && buf.save_count == 0);
+}
+
+static void test_save_preferred_history(void)
+{
+	ClipBuffer staged = { 0 }, pref = { 0 };
+	unsigned char hello[] = "hello";
+	unsigned char custom[] = "x";
+
+	atom_targets = 105;
+	atom_utf8 = 101;
+	staged.save_set = wmalloc(sizeof(ClipSavedTarget) * 2);
+	staged.save_set[0].target = atom_utf8;
+	staged.save_set[0].type = XCB_ATOM_STRING;
+	staged.save_set[0].data = malloc(sizeof(hello));
+	memcpy(staged.save_set[0].data, hello, sizeof(hello));
+	staged.save_set[0].size = sizeof(hello) - 1;
+	staged.save_set[1].target = 301;
+	staged.save_set[1].type = 301;
+	staged.save_set[1].data = malloc(sizeof(custom));
+	memcpy(staged.save_set[1].data, custom, sizeof(custom));
+	staged.save_set[1].size = sizeof(custom) - 1;
+	staged.save_count = 2;
+	CHECK(choose_preferred_saved(&staged) == 0);
+	pref.kind = CONTENT_CAPTURED;
+	pref.type = staged.save_set[0].type;
+	pref.size = staged.save_set[0].size;
+	pref.data = wmalloc(pref.size);
+	memcpy(pref.data, staged.save_set[0].data, pref.size);
+	history_enabled = 1;
+	history.capacity = 10;
+	history_add_from_buffer(&pref);
+	CHECK(history.count == 1);
+	CHECK(history.entries[0]->type == XCB_ATOM_STRING);
+	history_add_from_buffer(&pref);
+	CHECK(history.count == 1);
+	history_clear_all();
+	history_enabled = 1;
+	clear_buffer(&pref);
+	clear_buffer(&staged);
 }
 
 static void test_version_one(void)
@@ -1166,6 +1252,8 @@ int main(void)
 	test_metadata();
 	test_existing_duplicates();
 	test_saved_path_targets();
+	test_save_set_serving();
+	test_save_preferred_history();
 	test_persistence();
 	test_version_one();
 	test_export_templates();

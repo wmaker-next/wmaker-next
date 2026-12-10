@@ -3,6 +3,16 @@ NEWS for veteran Window Maker users
 
 -- next
 
+Clipboard manager honors SAVE_TARGETS
+-------------------------------------
+
+In clipboard mode wmclipd now claims the CLIPBOARD_MANAGER selection at
+startup and honors SAVE_TARGETS requests from applications that are about
+to exit. The requested CLIPBOARD targets are converted and saved before
+the daemon takes over the selection, so the saved formats remain
+available for pasting after the original owner exits. Applications that
+do not use the protocol keep the existing eager capture behavior.
+
 Compositor daemon (wmcompd)
 ---------------------------
 

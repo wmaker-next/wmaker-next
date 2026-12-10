@@ -19,6 +19,7 @@ DRIVE_TESTS += wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipb
 	wmclipd-actions.sh \
 	wmclipd-backoff.sh \
 	wmclipd-place.sh \
+	wmclipd-save-targets.sh \
 	wxcopy-wxpaste.sh
 
 AM_CPPFLAGS = $(DFLAGS) -I$(top_srcdir)/WINGs -I$(top_srcdir)/util -I$(top_srcdir)/test @HEADER_SEARCH_PATH@
@@ -60,6 +61,7 @@ EXTRA_DIST = wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipboa
 	wmclipd-actions.sh \
 	wmclipd-backoff.sh \
 	wmclipd-place.sh \
+	wmclipd-save-targets.sh \
 	wxcopy-wxpaste.sh
 
 TESTS_ENVIRONMENT = \

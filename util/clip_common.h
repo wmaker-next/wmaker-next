@@ -85,6 +85,27 @@ unsigned char *clip_retrieve_property(xcb_connection_t *xc, xcb_window_t win,
 				      ClipDispatchFn dispatch, void *udata,
 				      xcb_atom_t *type_out, size_t *len_out);
 
+/* Abort predicate for clip_retrieve_property_deadline, called with the
+ * dispatch udata. Return nonzero to fail the retrieve. */
+typedef int (*ClipAbortFn)(void *udata);
+
+/* As clip_retrieve_property, plus an absolute monotonic millisecond
+ * deadline (negative for none) bounding the whole receive including
+ * trickling INCR chunks, and an abort predicate (may be NULL) checked
+ * after every dispatched event and chunk read. */
+unsigned char *clip_retrieve_property_deadline(xcb_connection_t *xc,
+					       xcb_window_t win,
+					       xcb_atom_t property,
+					       xcb_atom_t incr_atom,
+					       size_t max_bytes,
+					       int incr_timeout_ms,
+					       ClipDispatchFn dispatch,
+					       void *udata,
+					       long long deadline_ms,
+					       ClipAbortFn abort_fn,
+					       xcb_atom_t *type_out,
+					       size_t *len_out);
+
 /* --- INCR send ----------------------------------------------------- */
 
 typedef struct {

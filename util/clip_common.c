@@ -18,6 +18,7 @@
  */
 
 #include <errno.h>
+#include <limits.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
@@ -139,14 +140,25 @@ unsigned char *clip_read_property8(xcb_connection_t *xc, xcb_window_t win,
 	return copy;
 }
 
+static int retrieve_aborted(long long deadline_ms, ClipAbortFn abort_fn,
+			    void *udata)
+{
+	if (abort_fn && abort_fn(udata))
+		return 1;
+	if (deadline_ms >= 0 && clip_monotonic_ms() >= deadline_ms)
+		return 1;
+	return 0;
+}
+
 static unsigned char *receive_incr(xcb_connection_t *xc, xcb_window_t win,
 				  xcb_atom_t property, size_t max_bytes,
 				  int chunk_timeout_ms,
 				  ClipDispatchFn dispatch, void *udata,
+				  long long deadline_ms, ClipAbortFn abort_fn,
 				  xcb_atom_t *type_out, size_t *len_out)
 {
 	unsigned char *data, *grown, *chunk;
-	long long deadline = 0, now;
+	long long chunk_deadline = 0, now, wait_ll;
 	size_t size, chunk_len;
 	xcb_atom_t chunk_type;
 	xcb_generic_event_t *ev;
@@ -168,18 +180,35 @@ static unsigned char *receive_incr(xcb_connection_t *xc, xcb_window_t win,
 	 * dispatched below must not postpone it, only a received chunk
 	 * does */
 	if (chunk_timeout_ms >= 0)
-		deadline = clip_monotonic_ms() + chunk_timeout_ms;
+		chunk_deadline = clip_monotonic_ms() + chunk_timeout_ms;
 
 	for (;;) {
-		if (chunk_timeout_ms < 0) {
+		if (retrieve_aborted(deadline_ms, abort_fn, udata)) {
+			free(data);
+			return NULL;
+		}
+		now = clip_monotonic_ms();
+		if (chunk_timeout_ms < 0 && deadline_ms < 0) {
 			wait_ms = -1;
 		} else {
-			now = clip_monotonic_ms();
-			if (now >= deadline) {
-				free(data);
-				return NULL;
+			wait_ll = LLONG_MAX;
+			if (chunk_timeout_ms >= 0) {
+				if (now >= chunk_deadline) {
+					free(data);
+					return NULL;
+				}
+				if (chunk_deadline - now < wait_ll)
+					wait_ll = chunk_deadline - now;
 			}
-			wait_ms = (int)(deadline - now);
+			if (deadline_ms >= 0) {
+				if (now >= deadline_ms) {
+					free(data);
+					return NULL;
+				}
+				if (deadline_ms - now < wait_ll)
+					wait_ll = deadline_ms - now;
+			}
+			wait_ms = wait_ll > INT_MAX ? INT_MAX : (int)wait_ll;
 		}
 		if (!clip_wait_event(xc, &ev, wait_ms)) {
 			free(data);
@@ -211,6 +240,20 @@ static unsigned char *receive_incr(xcb_connection_t *xc, xcb_window_t win,
 			return NULL;
 		}
 
+		if (retrieve_aborted(deadline_ms, abort_fn, udata)) {
+			free(chunk);
+			free(data);
+			return NULL;
+		}
+
+		if (*type_out == XCB_ATOM_NONE)
+			*type_out = chunk_type;
+		else if (chunk_type != *type_out) {
+			free(chunk);
+			free(data);
+			return NULL;
+		}
+
 		if (chunk_len == 0) {
 			free(chunk);
 			*len_out = size;
@@ -219,10 +262,7 @@ static unsigned char *receive_incr(xcb_connection_t *xc, xcb_window_t win,
 
 		/* the sender is alive, the next chunk gets a fresh deadline */
 		if (chunk_timeout_ms >= 0)
-			deadline = clip_monotonic_ms() + chunk_timeout_ms;
-
-		if (*type_out == XCB_ATOM_NONE)
-			*type_out = chunk_type;
+			chunk_deadline = clip_monotonic_ms() + chunk_timeout_ms;
 
 		if (chunk_len > max_bytes || size > max_bytes - chunk_len) {
 			free(chunk);
@@ -244,17 +284,28 @@ static unsigned char *receive_incr(xcb_connection_t *xc, xcb_window_t win,
 	}
 }
 
-unsigned char *clip_retrieve_property(xcb_connection_t *xc, xcb_window_t win,
-				      xcb_atom_t property, xcb_atom_t incr_atom,
-				      size_t max_bytes, int incr_timeout_ms,
-				      ClipDispatchFn dispatch, void *udata,
-				      xcb_atom_t *type_out, size_t *len_out)
+unsigned char *clip_retrieve_property_deadline(xcb_connection_t *xc,
+					       xcb_window_t win,
+					       xcb_atom_t property,
+					       xcb_atom_t incr_atom,
+					       size_t max_bytes,
+					       int incr_timeout_ms,
+					       ClipDispatchFn dispatch,
+					       void *udata,
+					       long long deadline_ms,
+					       ClipAbortFn abort_fn,
+					       xcb_atom_t *type_out,
+					       size_t *len_out)
 {
 	xcb_get_property_cookie_t ck;
 	xcb_get_property_reply_t *rep;
+	unsigned char *data;
 
 	*type_out = XCB_ATOM_NONE;
 	*len_out = 0;
+
+	if (retrieve_aborted(deadline_ms, abort_fn, udata))
+		return NULL;
 
 	ck = xcb_get_property(xc, 0, win, property,
 			      XCB_GET_PROPERTY_TYPE_ANY, 0, 0);
@@ -271,12 +322,34 @@ unsigned char *clip_retrieve_property(xcb_connection_t *xc, xcb_window_t win,
 		free(rep);
 		return receive_incr(xc, win, property, max_bytes,
 				    incr_timeout_ms, dispatch, udata,
+				    deadline_ms, abort_fn,
 				    type_out, len_out);
 	}
 
 	free(rep);
-	return clip_read_property8(xc, win, property, max_bytes,
-				    type_out, len_out);
+	if (retrieve_aborted(deadline_ms, abort_fn, udata))
+		return NULL;
+	data = clip_read_property8(xc, win, property, max_bytes,
+				   type_out, len_out);
+	if (data && retrieve_aborted(deadline_ms, abort_fn, udata)) {
+		free(data);
+		*type_out = XCB_ATOM_NONE;
+		*len_out = 0;
+		return NULL;
+	}
+	return data;
+}
+
+unsigned char *clip_retrieve_property(xcb_connection_t *xc, xcb_window_t win,
+				      xcb_atom_t property, xcb_atom_t incr_atom,
+				      size_t max_bytes, int incr_timeout_ms,
+				      ClipDispatchFn dispatch, void *udata,
+				      xcb_atom_t *type_out, size_t *len_out)
+{
+	return clip_retrieve_property_deadline(xc, win, property, incr_atom,
+					       max_bytes, incr_timeout_ms,
+					       dispatch, udata, -1, NULL,
+					       type_out, len_out);
 }
 
 int clip_incr_send_start(xcb_connection_t *xc, ClipIncrSend *xfer,

@@ -75,12 +75,27 @@
 #define CLIP_EXPORT_MAX_TRIES    10000
 #define CLIP_EXPORT_STEM_SIZE    256
 #define CLIP_BASE64_MAX_INPUT    ((size_t)1024 * 1024)
+#define SAVE_TARGETS_MAX_ITEMS   32
+#define SAVE_PENDING_MAX         4
+#define CLIP_TARGETS_MAX         (1 + 1 + 5 + SAVE_TARGETS_MAX_ITEMS)
+#define CLIP_SAVE_TARGET_MAX     ((size_t)16 * 1024 * 1024)
+#define CLIP_SAVE_TOTAL_MAX      ((size_t)64 * 1024 * 1024)
+#define CAPTURE_DEADLINE_MS      (60LL * 1000)
+#define SAVE_TARGETS_DEADLINE_MS (60LL * 1000)
+#define TARGETS_READ_MAX_ITEMS   1024
 
 typedef enum {
 	CONTENT_EMPTY,
 	CONTENT_CAPTURED,
 	CONTENT_SCREENSHOT
 } ContentKind;
+
+typedef struct {
+	xcb_atom_t target;
+	xcb_atom_t type;
+	unsigned char *data;
+	size_t size;
+} ClipSavedTarget;
 
 typedef struct {
 	ContentKind kind;
@@ -90,6 +105,9 @@ typedef struct {
 	char *path;
 	char *uri;
 	int owns;
+	ClipSavedTarget *save_set;
+	size_t save_count;
+	int cooperative;
 } ClipBuffer;
 
 typedef struct ClipHistoryEntry {
@@ -144,6 +162,17 @@ static xcb_atom_t atom_uri_list;
 static xcb_atom_t atom_text_plain;
 static xcb_atom_t atom_text_plain_utf8;
 static xcb_atom_t atom_wmclipd_property;
+static xcb_atom_t atom_clipboard_manager;
+static xcb_atom_t atom_save_targets;
+static xcb_atom_t atom_target_sizes;
+static xcb_atom_t atom_multiple;
+static xcb_atom_t atom_delete;
+static xcb_atom_t atom_insert_property;
+static xcb_atom_t atom_insert_selection;
+static xcb_atom_t atom_timestamp;
+static xcb_atom_t atom_manager_message;
+static xcb_atom_t atom_null;
+static xcb_atom_t atom_wmclipd_timestamp;
 
 static ClipBuffer clipboard_buffer;
 static ClipBuffer primary_buffer;
@@ -160,6 +189,33 @@ static struct {
 
 static xcb_timestamp_t primary_pending_ts;
 static long long primary_pending_deadline;
+
+static xcb_window_t manager_window;
+static xcb_timestamp_t manager_claim_time;
+static int manager_owns;
+static int capture_in_progress;
+static int save_in_progress;
+static xcb_window_t save_source_owner;
+static uint64_t clipboard_set_serial;
+static int save_cancel;
+static int clipboard_revalidate_pending;
+static xcb_window_t deferred_clipboard_owner;
+static xcb_timestamp_t deferred_clipboard_time;
+static xcb_selection_request_event_t save_active_request;
+static int save_active_valid;
+static uint64_t save_start_set_serial;
+static int drain_in_progress;
+
+typedef struct {
+	xcb_selection_request_event_t request;
+	long long deadline_ms;
+	uint64_t set_serial;
+} ClipPendingSave;
+
+static ClipPendingSave save_pending[SAVE_PENDING_MAX];
+static size_t save_pending_count;
+static ClipPendingSave save_overflow;
+static int save_overflow_pending;
 
 static ClipHistory history;
 static int popup_active;
@@ -199,6 +255,10 @@ static void show_clipboard_popup(bool keyed);
 static void history_add_from_buffer(const ClipBuffer *buf);
 static void history_evict_over_capacity(void);
 static void flush_primary_pending(void);
+static void drain_pending_work(void);
+static void handle_selection_change(xcb_xfixes_selection_notify_event_t *ev);
+static void execute_save_targets(const xcb_selection_request_event_t *req,
+				 long long deadline_ms, uint64_t start_serial);
 
 static void usage(FILE *out)
 {
@@ -208,7 +268,8 @@ static void usage(FILE *out)
 		"       %s --help|-h\n"
 		"       %s --version|-v\n"
 		"Options:\n"
-		"  --clipboard    Run as an X11 clipboard manager.\n"
+		"  --clipboard    Run as an X11 clipboard manager. Claims CLIPBOARD_MANAGER\n"
+		"                 and honors SAVE_TARGETS.\n"
 		"  --debug        Print runtime diagnostics to stderr.\n"
 		"  --help, -h     Show this message.\n"
 		"  --history N    Keep the last N clipboard entries in a history ring (default %d, 0 disables).\n"
@@ -694,6 +755,17 @@ static int selection_type_matches_target(xcb_atom_t target, xcb_atom_t actual)
 	return is_text_atom(target) && is_text_atom(actual);
 }
 
+static void free_save_set(ClipBuffer *buf)
+{
+	size_t i;
+
+	for (i = 0; i < buf->save_count; i++)
+		free(buf->save_set[i].data);
+	wfree(buf->save_set);
+	buf->save_set = NULL;
+	buf->save_count = 0;
+}
+
 static void clear_buffer(ClipBuffer *buf)
 {
 	if (incr.active && incr_source == buf) {
@@ -701,6 +773,7 @@ static void clear_buffer(ClipBuffer *buf)
 		incr_source = NULL;
 	}
 
+	free_save_set(buf);
 	wfree(buf->data);
 	wfree(buf->path);
 	wfree(buf->uri);
@@ -717,7 +790,10 @@ static void dispatch_during_capture(xcb_generic_event_t *ev, void *udata)
 
 	(void)udata;
 	rt = ev->response_type & 0x7f;
-	if (rt == XCB_SELECTION_REQUEST)
+	if (xfixes_first_event &&
+	    rt == (uint8_t)(xfixes_first_event + XCB_XFIXES_SELECTION_NOTIFY))
+		handle_selection_change((xcb_xfixes_selection_notify_event_t *)ev);
+	else if (rt == XCB_SELECTION_REQUEST)
 		handle_selection_request((xcb_selection_request_event_t *)ev);
 	else if (rt == XCB_SELECTION_CLEAR)
 		handle_selection_clear((xcb_selection_clear_event_t *)ev);
@@ -728,23 +804,88 @@ static void dispatch_during_capture(xcb_generic_event_t *ev, void *udata)
 	free(ev);
 }
 
-static int wait_selection_notify(xcb_atom_t selection, xcb_atom_t property,
+static int save_abort_fn(void *udata)
+{
+	(void)udata;
+	return save_in_progress && save_cancel;
+}
+
+static int conversion_cancelled(long long deadline_ms)
+{
+	if (save_in_progress && save_cancel)
+		return 1;
+	if (deadline_ms >= 0 && clip_monotonic_ms() >= deadline_ms)
+		return 1;
+	return 0;
+}
+
+static int next_event_poll(long long deadline_ms, xcb_generic_event_t **ev_out)
+{
+	int wait_ms;
+
+	if (WXEvqPending(xc))
+		return WXEvqNext(xc, ev_out) ? 1 : 0;
+	if (deadline_ms >= 0) {
+		wait_ms = (int)(deadline_ms - clip_monotonic_ms());
+		if (wait_ms <= 0)
+			return 0;
+	} else {
+		wait_ms = -1;
+	}
+	return clip_wait_event(xc, ev_out, wait_ms);
+}
+
+static xcb_generic_event_t *poll_queued_event(void)
+{
+	xcb_generic_event_t *ev = NULL;
+
+	if (WXEvqPending(xc) && WXEvqNext(xc, &ev))
+		return ev;
+	return xcb_poll_for_event(xc);
+}
+
+static xcb_window_t create_conversion_window(void)
+{
+	xcb_window_t win = xcb_generate_id(xc);
+	uint32_t mask = XCB_EVENT_MASK_PROPERTY_CHANGE;
+
+	xcb_create_window(xc, XCB_COPY_FROM_PARENT, win, root_window,
+			  -1, -1, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY,
+			  XCB_COPY_FROM_PARENT, 0, NULL);
+	xcb_change_window_attributes(xc, win, XCB_CW_EVENT_MASK, &mask);
+	xcb_flush(xc);
+	return win;
+}
+
+static void destroy_conversion_window(xcb_window_t win)
+{
+	if (!win)
+		return;
+	xcb_destroy_window(xc, win);
+	xcb_flush(xc);
+}
+
+static int wait_selection_notify(xcb_window_t requestor, xcb_atom_t selection,
+				 xcb_atom_t target, xcb_atom_t property,
+				 long long deadline_ms,
 				 xcb_selection_notify_event_t *out)
 {
 	xcb_generic_event_t *ev;
-	long long deadline = clip_monotonic_ms() + SELECTION_WAIT_MS;
-	int wait_ms;
+	long long effective_deadline = clip_monotonic_ms() + SELECTION_WAIT_MS;
 
+	if (deadline_ms >= 0 && deadline_ms < effective_deadline)
+		effective_deadline = deadline_ms;
 	while (running) {
-		wait_ms = (int)(deadline - clip_monotonic_ms());
-		if (wait_ms <= 0)
+		if (conversion_cancelled(effective_deadline))
 			return 0;
-		if (!clip_wait_event(xc, &ev, wait_ms))
+		if (!next_event_poll(effective_deadline, &ev))
 			return 0;
 		if ((ev->response_type & 0x7f) == XCB_SELECTION_NOTIFY) {
 			xcb_selection_notify_event_t *sn =
 				(xcb_selection_notify_event_t *)ev;
-			if (sn->selection == selection &&
+			if (sn->requestor == requestor &&
+			    sn->selection == selection &&
+			    sn->target == target &&
 			    (sn->property == property ||
 			     sn->property == XCB_ATOM_NONE)) {
 				*out = *sn;
@@ -757,46 +898,305 @@ static int wait_selection_notify(xcb_atom_t selection, xcb_atom_t property,
 	return 0;
 }
 
-static int query_targets(xcb_atom_t selection, xcb_timestamp_t timestamp,
-			xcb_atom_t **targets_out, size_t *count_out)
+static int read_property32(xcb_window_t win, xcb_atom_t property,
+			   int delete_flag, size_t max_values,
+			   uint32_t **values_out, size_t *count_out,
+			   xcb_atom_t *type_out, size_t *bytes_after_out)
 {
-	xcb_selection_notify_event_t sev;
+	xcb_get_property_cookie_t ck, ck2;
+	xcb_get_property_reply_t *rep, *rep2;
+	size_t avail, to_read;
+	uint32_t *copy;
+
+	*values_out = NULL;
+	*count_out = 0;
+	*type_out = XCB_ATOM_NONE;
+	*bytes_after_out = 0;
+	ck = xcb_get_property(xc, 0, win, property,
+			      XCB_GET_PROPERTY_TYPE_ANY, 0, 0);
+	rep = xcb_get_property_reply(xc, ck, NULL);
+	if (!rep)
+		return -1;
+	*type_out = rep->type;
+	if (rep->type == XCB_ATOM_NONE) {
+		free(rep);
+		return 0;
+	}
+	if (rep->format != 32) {
+		free(rep);
+		return -1;
+	}
+	avail = rep->bytes_after / 4;
+	free(rep);
+	to_read = avail < max_values ? avail : max_values;
+	if (to_read == 0) {
+		*values_out = malloc(sizeof(uint32_t));
+		*bytes_after_out = avail * 4;
+		return *values_out ? 1 : -1;
+	}
+	ck2 = xcb_get_property(xc, delete_flag, win, property,
+			       XCB_GET_PROPERTY_TYPE_ANY, 0, (uint32_t)to_read);
+	rep2 = xcb_get_property_reply(xc, ck2, NULL);
+	if (!rep2)
+		return -1;
+	if (rep2->type == XCB_ATOM_NONE || rep2->format != 32) {
+		free(rep2);
+		return -1;
+	}
+	*type_out = rep2->type;
+	*count_out = rep2->value_len;
+	*bytes_after_out = rep2->bytes_after;
+	copy = malloc(rep2->value_len ? (size_t)rep2->value_len * 4 : 1);
+	if (copy && rep2->value_len > 0)
+		memcpy(copy, xcb_get_property_value(rep2),
+		       (size_t)rep2->value_len * 4);
+	free(rep2);
+	if (!copy)
+		return -1;
+	*values_out = copy;
+	return 1;
+}
+
+static int receive_property32_incr(xcb_window_t win, xcb_atom_t property,
+				   size_t max_values, long long deadline_ms,
+				   uint32_t **values_out, size_t *count_out)
+{
+	uint32_t *data, *chunk;
+	size_t size = 0, clen, bafter;
+	xcb_atom_t chunk_acc = XCB_ATOM_NONE, ctype;
+	xcb_generic_event_t *ev;
+	long long chunk_deadline, effective;
+	int rr;
+
+	*values_out = NULL;
+	*count_out = 0;
+	data = malloc((max_values ? max_values : 1) * sizeof(uint32_t));
+	if (!data)
+		return 0;
+	xcb_delete_property(xc, win, property);
+	xcb_flush(xc);
+	chunk_deadline = clip_monotonic_ms() + INCR_WAIT_MS;
+	for (;;) {
+		if (conversion_cancelled(deadline_ms)) {
+			free(data);
+			return 0;
+		}
+		if (size >= max_values) {
+			*values_out = data;
+			*count_out = size;
+			return 1;
+		}
+		effective = chunk_deadline;
+		if (deadline_ms >= 0 && deadline_ms < effective)
+			effective = deadline_ms;
+		if (!next_event_poll(effective, &ev)) {
+			free(data);
+			return 0;
+		}
+		if ((ev->response_type & 0x7f) != XCB_PROPERTY_NOTIFY ||
+		    ((xcb_property_notify_event_t *)ev)->window != win ||
+		    ((xcb_property_notify_event_t *)ev)->atom != property ||
+		    ((xcb_property_notify_event_t *)ev)->state !=
+			XCB_PROPERTY_NEW_VALUE) {
+			dispatch_during_capture(ev, NULL);
+			continue;
+		}
+		free(ev);
+		chunk = NULL;
+		clen = 0;
+		bafter = 0;
+		ctype = XCB_ATOM_NONE;
+		rr = read_property32(win, property, 1, max_values - size,
+				     &chunk, &clen, &ctype, &bafter);
+		if (rr == 0 && ctype == XCB_ATOM_NONE)
+			continue;
+		if (rr < 0) {
+			free(chunk);
+			free(data);
+			return 0;
+		}
+		if (conversion_cancelled(deadline_ms)) {
+			free(chunk);
+			free(data);
+			return 0;
+		}
+		if (chunk_acc == XCB_ATOM_NONE)
+			chunk_acc = ctype;
+		else if (ctype != chunk_acc) {
+			free(chunk);
+			free(data);
+			return 0;
+		}
+		if (clen == 0) {
+			free(chunk);
+			*values_out = data;
+			*count_out = size;
+			return 1;
+		}
+		chunk_deadline = clip_monotonic_ms() + INCR_WAIT_MS;
+		memcpy(data + size, chunk, clen * sizeof(uint32_t));
+		size += clen;
+		free(chunk);
+	}
+}
+
+static int retrieve_property32(xcb_window_t win, xcb_atom_t property,
+			       xcb_atom_t incr_atom, size_t max_values,
+			       long long deadline_ms,
+			       uint32_t **values_out, size_t *count_out)
+{
 	xcb_get_property_cookie_t ck;
 	xcb_get_property_reply_t *rep;
+	xcb_atom_t type;
+	size_t bafter;
+	int rr;
+
+	*values_out = NULL;
+	*count_out = 0;
+	if (conversion_cancelled(deadline_ms))
+		return 0;
+	ck = xcb_get_property(xc, 0, win, property,
+			      XCB_GET_PROPERTY_TYPE_ANY, 0, 0);
+	rep = xcb_get_property_reply(xc, ck, NULL);
+	if (!rep)
+		return 0;
+	if (rep->type == XCB_ATOM_NONE) {
+		free(rep);
+		return 0;
+	}
+	if (incr_atom != XCB_ATOM_NONE && rep->type == incr_atom) {
+		free(rep);
+		return receive_property32_incr(win, property, max_values,
+					       deadline_ms, values_out,
+					       count_out);
+	}
+	if (rep->format != 32) {
+		free(rep);
+		return 0;
+	}
+	free(rep);
+	rr = read_property32(win, property, 1, max_values, values_out,
+			     count_out, &type, &bafter);
+	if (conversion_cancelled(deadline_ms)) {
+		free(*values_out);
+		*values_out = NULL;
+		*count_out = 0;
+		return 0;
+	}
+	return rr == 1;
+}
+
+static int convert_selection_u32(xcb_atom_t selection, xcb_atom_t target,
+				 xcb_timestamp_t timestamp,
+				 size_t max_values, long long deadline_ms,
+				 uint32_t **values_out, size_t *count_out)
+{
+	xcb_selection_notify_event_t sev;
+	xcb_window_t win;
+	int ok;
+
+	*values_out = NULL;
+	*count_out = 0;
+	win = create_conversion_window();
+	xcb_convert_selection(xc, win, selection, target,
+			      atom_wmclipd_property, timestamp);
+	xcb_flush(xc);
+	if (!wait_selection_notify(win, selection, target,
+				   atom_wmclipd_property, deadline_ms, &sev) ||
+	    sev.property == XCB_ATOM_NONE) {
+		destroy_conversion_window(win);
+		return 0;
+	}
+	ok = retrieve_property32(win, atom_wmclipd_property, atom_incr,
+				 max_values, deadline_ms,
+				 values_out, count_out);
+	destroy_conversion_window(win);
+	return ok;
+}
+
+static int acquire_server_timestamp(long long deadline_ms,
+				    xcb_timestamp_t *ts_out)
+{
+	xcb_generic_event_t *ev;
+	xcb_property_notify_event_t *pn;
+	long long effective = clip_monotonic_ms() + SELECTION_WAIT_MS;
+
+	*ts_out = 0;
+	if (deadline_ms >= 0 && deadline_ms < effective)
+		effective = deadline_ms;
+	xcb_delete_property(xc, owner_window, atom_wmclipd_timestamp);
+	xcb_change_property(xc, XCB_PROP_MODE_APPEND, owner_window,
+			    atom_wmclipd_timestamp, XCB_ATOM_STRING, 8, 0,
+			    NULL);
+	xcb_flush(xc);
+	while (running) {
+		if (conversion_cancelled(effective))
+			return 0;
+		if (!next_event_poll(effective, &ev))
+			return 0;
+		if ((ev->response_type & 0x7f) == XCB_PROPERTY_NOTIFY) {
+			pn = (xcb_property_notify_event_t *)ev;
+			if (pn->window == owner_window &&
+			    pn->atom == atom_wmclipd_timestamp &&
+			    pn->state == XCB_PROPERTY_NEW_VALUE) {
+				*ts_out = pn->time;
+				free(ev);
+				return 1;
+			}
+		}
+		dispatch_during_capture(ev, NULL);
+	}
+	return 0;
+}
+
+static int drain_queued_events_bounded(long long deadline_ms)
+{
+	xcb_generic_event_t *ev;
+	long long start = clip_monotonic_ms();
+	int count = 0;
+
+	for (;;) {
+		ev = poll_queued_event();
+		if (!ev)
+			return 1;
+		count++;
+		if (count > 8192 || clip_monotonic_ms() - start > 1000 ||
+		    conversion_cancelled(deadline_ms)) {
+			free(ev);
+			return 0;
+		}
+		dispatch_during_capture(ev, NULL);
+	}
+}
+
+static int query_targets_deadline(xcb_atom_t selection,
+				  xcb_timestamp_t timestamp,
+				  long long deadline_ms,
+				  xcb_atom_t **targets_out,
+				  size_t *count_out)
+{
+	uint32_t *values = NULL;
+	size_t count = 0, i;
 	xcb_atom_t *copy;
 
 	*targets_out = NULL;
 	*count_out = 0;
-
-	xcb_convert_selection(xc, owner_window, selection, atom_targets,
-			      atom_wmclipd_property, timestamp);
-	xcb_flush(xc);
-
-	if (!wait_selection_notify(selection, atom_wmclipd_property, &sev) ||
-	    sev.property == XCB_ATOM_NONE) {
+	if (!convert_selection_u32(selection, atom_targets, timestamp,
+				  TARGETS_READ_MAX_ITEMS, deadline_ms,
+				  &values, &count) ||
+	    count == 0) {
+		free(values);
 		return 0;
 	}
-
-	ck = xcb_get_property(xc, 1, owner_window, atom_wmclipd_property,
-			      XCB_ATOM_ATOM, 0, 1024);
-	rep = xcb_get_property_reply(xc, ck, NULL);
-	if (!rep)
-		return 0;
-
-	if (rep->type != XCB_ATOM_ATOM || rep->format != 32 ||
-	    rep->value_len == 0 || rep->bytes_after != 0) {
-		free(rep);
-		return 0;
-	}
-
-	copy = wmalloc(sizeof(xcb_atom_t) * (size_t)rep->value_len);
-	memcpy(copy, xcb_get_property_value(rep),
-	       sizeof(xcb_atom_t) * (size_t)rep->value_len);
+	copy = wmalloc(sizeof(xcb_atom_t) * count);
+	for (i = 0; i < count; i++)
+		copy[i] = (xcb_atom_t)values[i];
+	free(values);
 	*targets_out = copy;
-	*count_out = rep->value_len;
-	free(rep);
+	*count_out = count;
 	return 1;
 }
+
 
 static int target_in_list(const xcb_atom_t *targets, size_t count,
 			  xcb_atom_t atom)
@@ -832,43 +1232,47 @@ static xcb_atom_t choose_preferred_target(const xcb_atom_t *targets,
 
 static int request_selection_data(xcb_atom_t selection, xcb_atom_t target,
 				  xcb_timestamp_t timestamp,
+				  long long deadline_ms, size_t max_bytes,
 				  xcb_atom_t *type_out,
 				  unsigned char **data_out, size_t *len_out)
 {
 	xcb_selection_notify_event_t sev;
+	xcb_window_t win;
 	unsigned char *data;
 	xcb_atom_t type;
 	size_t len;
+	int ok = 0;
 
 	*data_out = NULL;
 	*len_out = 0;
 	*type_out = XCB_ATOM_NONE;
-
-	xcb_delete_property(xc, owner_window, atom_wmclipd_property);
-	xcb_convert_selection(xc, owner_window, selection, target,
+	win = create_conversion_window();
+	xcb_convert_selection(xc, win, selection, target,
 			      atom_wmclipd_property, timestamp);
 	xcb_flush(xc);
 
-	if (!wait_selection_notify(selection, atom_wmclipd_property, &sev) ||
-	    sev.property == XCB_ATOM_NONE) {
-		return 0;
+	if (wait_selection_notify(win, selection, target,
+				  atom_wmclipd_property, deadline_ms, &sev) &&
+	    sev.property != XCB_ATOM_NONE) {
+		data = clip_retrieve_property_deadline(xc, win,
+						       atom_wmclipd_property,
+						       atom_incr, max_bytes,
+						       INCR_WAIT_MS,
+						       dispatch_during_capture,
+						       NULL, deadline_ms,
+						       save_abort_fn,
+						       &type, &len);
+		if (data && selection_type_matches_target(target, type)) {
+			*type_out = type == XCB_ATOM_NONE ? target : type;
+			*data_out = data;
+			*len_out = len;
+			ok = 1;
+		} else {
+			free(data);
+		}
 	}
-
-	data = clip_retrieve_property(xc, owner_window, atom_wmclipd_property,
-				     atom_incr, CLIP_DEFAULT_MAX_BYTES,
-				     INCR_WAIT_MS, dispatch_during_capture,
-				     NULL, &type, &len);
-	if (!data)
-		return 0;
-	if (!selection_type_matches_target(target, type)) {
-		free(data);
-		return 0;
-	}
-
-	*type_out = type == XCB_ATOM_NONE ? target : type;
-	*data_out = data;
-	*len_out = len;
-	return 1;
+	destroy_conversion_window(win);
+	return ok;
 }
 
 static xcb_window_t selection_owner(xcb_atom_t selection)
@@ -972,7 +1376,7 @@ static int publish_base64_entry(const ClipHistoryEntry *entry)
 	return publish_base64_entry_with_claim(entry, claim_selection);
 }
 
-static int capture_selection(xcb_atom_t selection, ClipBuffer *buf,
+static int capture_selection_inner(xcb_atom_t selection, ClipBuffer *buf,
 			     xcb_timestamp_t timestamp, int claim_after_capture)
 {
 	xcb_atom_t *targets = NULL;
@@ -983,19 +1387,28 @@ static int capture_selection(xcb_atom_t selection, ClipBuffer *buf,
 	xcb_atom_t fallbacks[6];
 	size_t i;
 	int ok = 0;
+	int cooperative = 0;
+	long long deadline_ms;
 
 	debug_log("capturing %s", debug_selection_name(selection));
 
 	if (selection_owner(selection) == owner_window)
 		return 1;
 
+	deadline_ms = clip_monotonic_ms() + CAPTURE_DEADLINE_MS;
 	target = XCB_ATOM_NONE;
-	if (query_targets(selection, timestamp, &targets, &target_count))
+	if (query_targets_deadline(selection, timestamp, deadline_ms,
+				   &targets, &target_count)) {
 		target = choose_preferred_target(targets, target_count);
+		if (selection == atom_clipboard &&
+		    target_in_list(targets, target_count, atom_save_targets))
+			cooperative = 1;
+	}
 	wfree(targets);
 
 	if (target != XCB_ATOM_NONE)
 		ok = request_selection_data(selection, target, timestamp,
+					    deadline_ms, CLIP_DEFAULT_MAX_BYTES,
 					    &type, &data, &size);
 
 	if (!ok) {
@@ -1009,9 +1422,12 @@ static int capture_selection(xcb_atom_t selection, ClipBuffer *buf,
 		for (i = 0; i < sizeof(fallbacks) / sizeof(fallbacks[0]); i++) {
 			if (fallbacks[i] == target)
 				continue;
+			if (clip_monotonic_ms() >= deadline_ms)
+				break;
 			if (request_selection_data(selection, fallbacks[i],
-						   timestamp, &type, &data,
-						   &size)) {
+						   timestamp, deadline_ms,
+						   CLIP_DEFAULT_MAX_BYTES,
+						   &type, &data, &size)) {
 				ok = 1;
 				break;
 			}
@@ -1022,7 +1438,7 @@ static int capture_selection(xcb_atom_t selection, ClipBuffer *buf,
 		free(data);
 		debug_log("capture failed for %s",
 			  debug_selection_name(selection));
-		if (buffer_has_payload(buf))
+		if (!cooperative && buffer_has_payload(buf))
 			claim_selection(selection, buf, timestamp);
 		return 0;
 	}
@@ -1031,6 +1447,7 @@ static int capture_selection(xcb_atom_t selection, ClipBuffer *buf,
 	buf->kind = CONTENT_CAPTURED;
 	buf->data = data;
 	buf->size = size;
+	buf->cooperative = cooperative;
 	buf->type = type == XCB_ATOM_NONE ? target : type;
 	if (verbose) {
 		char *type_name = debug_atom_name(buf->type);
@@ -1038,7 +1455,7 @@ static int capture_selection(xcb_atom_t selection, ClipBuffer *buf,
 			  debug_selection_name(selection), buf->size, type_name);
 		wfree(type_name);
 	}
-	if (claim_after_capture) {
+	if (claim_after_capture && !cooperative) {
 		claim_selection(selection, buf, timestamp);
 	} else {
 		buf->owns = 0;
@@ -1047,6 +1464,20 @@ static int capture_selection(xcb_atom_t selection, ClipBuffer *buf,
 	}
 	history_add_from_buffer(buf);
 	return 1;
+}
+
+static int capture_selection(xcb_atom_t selection, ClipBuffer *buf,
+			     xcb_timestamp_t timestamp, int claim_after_capture)
+{
+	int rc;
+
+	capture_in_progress++;
+	rc = capture_selection_inner(selection, buf, timestamp,
+				     claim_after_capture);
+	capture_in_progress--;
+	if (capture_in_progress == 0)
+		drain_pending_work();
+	return rc;
 }
 
 static int copy_captured_payload(ClipBuffer *dst, const ClipBuffer *src)
@@ -2177,6 +2608,12 @@ static void history_load(void)
 static int mirror_primary_to_clipboard(xcb_timestamp_t timestamp,
 				       const char *reason, int images_only)
 {
+	if (clipboard_buffer.cooperative) {
+		xcb_window_t clipboard_owner = selection_owner(atom_clipboard);
+
+		if (clipboard_owner != 0 && clipboard_owner != owner_window)
+			return 0;
+	}
 	if (images_only && !is_image_atom(primary_buffer.type))
 		return 0;
 	if (!copy_captured_payload(&clipboard_buffer, &primary_buffer))
@@ -2200,11 +2637,12 @@ static int mirror_clipboard_text_to_primary(const char *reason)
 	return 1;
 }
 
-static void add_atom_unique(xcb_atom_t *atoms, int *count, xcb_atom_t atom)
+static void add_atom_unique(xcb_atom_t *atoms, int *count, int capacity,
+			    xcb_atom_t atom)
 {
 	int i;
 
-	if (atom == XCB_ATOM_NONE)
+	if (atom == XCB_ATOM_NONE || *count >= capacity)
 		return;
 	for (i = 0; i < *count; i++) {
 		if (atoms[i] == atom)
@@ -2217,32 +2655,41 @@ static int make_targets(const ClipBuffer *buf, xcb_atom_t *atoms)
 {
 	int count = 0;
 
-	add_atom_unique(atoms, &count, atom_targets);
+	add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_targets);
+
+	if (buf->save_count > 0) {
+		size_t i;
+
+		for (i = 0; i < buf->save_count; i++)
+			add_atom_unique(atoms, &count, CLIP_TARGETS_MAX,
+					buf->save_set[i].target);
+		return count;
+	}
 
 	if (buf->kind == CONTENT_SCREENSHOT) {
-		add_atom_unique(atoms, &count, buf->type);
-		add_atom_unique(atoms, &count, atom_uri_list);
-		add_atom_unique(atoms, &count, atom_utf8);
-		add_atom_unique(atoms, &count, XCB_ATOM_STRING);
-		add_atom_unique(atoms, &count, atom_text_plain);
-		add_atom_unique(atoms, &count, atom_text_plain_utf8);
+		add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, buf->type);
+		add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_uri_list);
+		add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_utf8);
+		add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, XCB_ATOM_STRING);
+		add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_text_plain);
+		add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_text_plain_utf8);
 		return count;
 	}
 
 	if (buf->kind == CONTENT_CAPTURED) {
-		add_atom_unique(atoms, &count, buf->type);
+		add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, buf->type);
 		if (buffer_is_saved_path(buf)) {
-			add_atom_unique(atoms, &count, atom_uri_list);
-			add_atom_unique(atoms, &count, atom_text_plain);
-			add_atom_unique(atoms, &count, atom_text_plain_utf8);
+			add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_uri_list);
+			add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_text_plain);
+			add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_text_plain_utf8);
 			return count;
 		}
 		if (is_text_atom(buf->type)) {
-			add_atom_unique(atoms, &count, atom_utf8);
-			add_atom_unique(atoms, &count, XCB_ATOM_STRING);
-			add_atom_unique(atoms, &count, atom_text);
-			add_atom_unique(atoms, &count, atom_text_plain);
-			add_atom_unique(atoms, &count, atom_text_plain_utf8);
+			add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_utf8);
+			add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, XCB_ATOM_STRING);
+			add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_text);
+			add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_text_plain);
+			add_atom_unique(atoms, &count, CLIP_TARGETS_MAX, atom_text_plain_utf8);
 		}
 	}
 
@@ -2255,6 +2702,20 @@ static int payload_for_request(ClipBuffer *buf, xcb_atom_t target,
 {
 	if (!buffer_has_payload(buf))
 		return 0;
+
+	if (buf->save_count > 0) {
+		size_t i;
+
+		for (i = 0; i < buf->save_count; i++) {
+			if (target == buf->save_set[i].target) {
+				*data = buf->save_set[i].data;
+				*size = buf->save_set[i].size;
+				*type = buf->save_set[i].type;
+				return 1;
+			}
+		}
+		return 0;
+	}
 
 	if (buf->kind == CONTENT_SCREENSHOT) {
 		if (target == buf->type && buf->data) {
@@ -2303,7 +2764,7 @@ static int payload_for_request(ClipBuffer *buf, xcb_atom_t target,
 	return 0;
 }
 
-static void send_selection_notify(xcb_selection_request_event_t *req,
+static void send_selection_notify(const xcb_selection_request_event_t *req,
 				 xcb_atom_t property)
 {
 	xcb_selection_notify_event_t ev;
@@ -2319,10 +2780,459 @@ static void send_selection_notify(xcb_selection_request_event_t *req,
 	wXFlush(xc);
 }
 
+static int save_target_excluded(xcb_atom_t atom)
+{
+	return atom == XCB_ATOM_NONE || atom == atom_delete ||
+	       atom == atom_insert_property ||
+	       atom == atom_insert_selection || atom == atom_multiple ||
+	       atom == atom_targets || atom == atom_target_sizes ||
+	       atom == atom_save_targets || atom == atom_timestamp;
+}
+
+static size_t filter_save_targets(const xcb_atom_t *in, size_t in_count,
+				  xcb_atom_t *out, size_t out_cap)
+{
+	size_t i, o = 0;
+	int dup;
+
+	for (i = 0; i < in_count; i++) {
+		if (save_target_excluded(in[i]))
+			continue;
+		dup = 0;
+		for (size_t j = 0; j < o; j++) {
+			if (out[j] == in[i])
+				dup = 1;
+		}
+		if (dup || o >= out_cap)
+			continue;
+		out[o++] = in[i];
+	}
+	return o;
+}
+
+static uint32_t save_estimate_for(const uint32_t *sizes, size_t count,
+				  xcb_atom_t target, int *found)
+{
+	size_t i;
+
+	*found = 0;
+	for (i = 0; i + 1 < count; i += 2) {
+		if (sizes[i] == (uint32_t)target) {
+			*found = 1;
+			return sizes[i + 1];
+		}
+	}
+	return 0;
+}
+
+static size_t apply_save_size_policy(xcb_atom_t *targets, size_t count,
+				     const uint32_t *sizes, size_t sizes_count)
+{
+	size_t i, o = 0, budget = CLIP_SAVE_TOTAL_MAX;
+	int exhausted = 0, found;
+	uint32_t est;
+
+	for (i = 0; i < count; i++) {
+		if (exhausted)
+			break;
+		if (sizes) {
+			est = save_estimate_for(sizes, sizes_count, targets[i],
+						&found);
+		} else {
+			est = 0;
+			found = 0;
+		}
+		if (found) {
+			if (est == 0xFFFFFFFFu ||
+			    (size_t)est > CLIP_SAVE_TARGET_MAX)
+				continue;
+			if (est > 0) {
+				if ((size_t)est > budget) {
+					exhausted = 1;
+					continue;
+				}
+				budget -= est;
+			}
+		}
+		targets[o++] = targets[i];
+	}
+	return o;
+}
+
+static size_t choose_preferred_saved(const ClipBuffer *staged)
+{
+	xcb_atom_t prefs[6];
+	size_t p, i;
+
+	prefs[0] = atom_png;
+	prefs[1] = atom_jpeg;
+	prefs[2] = atom_utf8;
+	prefs[3] = XCB_ATOM_STRING;
+	prefs[4] = atom_text;
+	prefs[5] = atom_compound_text;
+	for (p = 0; p < 6; p++) {
+		for (i = 0; i < staged->save_count; i++) {
+			if (staged->save_set[i].target == prefs[p])
+				return i;
+		}
+	}
+	return 0;
+}
+
+static int save_requests_match(const xcb_selection_request_event_t *a,
+			       const xcb_selection_request_event_t *b)
+{
+	return a->requestor == b->requestor && a->selection == b->selection &&
+	       a->target == b->target && a->time == b->time;
+}
+
+static void queue_save_request(const xcb_selection_request_event_t *req)
+{
+	ClipPendingSave item;
+	size_t i;
+	int matches = 0;
+
+	item.request = *req;
+	item.deadline_ms = clip_monotonic_ms() + SAVE_TARGETS_DEADLINE_MS;
+	item.set_serial = clipboard_set_serial;
+	if (save_pending_count < SAVE_PENDING_MAX) {
+		save_pending[save_pending_count++] = item;
+		return;
+	}
+	if (save_active_valid && save_requests_match(req, &save_active_request))
+		matches = 1;
+	for (i = 0; i < save_pending_count; i++) {
+		if (save_requests_match(req, &save_pending[i].request))
+			matches = 1;
+	}
+	if (matches && !save_overflow_pending) {
+		save_overflow = item;
+		save_overflow_pending = 1;
+		save_cancel = 1;
+		return;
+	}
+	send_selection_notify(req, XCB_ATOM_NONE);
+}
+
+static void handle_save_targets(const xcb_selection_request_event_t *req)
+{
+	if (capture_in_progress || save_in_progress || popup_active) {
+		queue_save_request(req);
+		return;
+	}
+	execute_save_targets(req,
+			     clip_monotonic_ms() + SAVE_TARGETS_DEADLINE_MS,
+			     clipboard_set_serial);
+}
+
+static int finalize_save(const xcb_selection_request_event_t *req,
+			 xcb_timestamp_t claim_ts, long long deadline_ms,
+			 int is_noop, ClipBuffer *staged,
+			 xcb_window_t source_owner, uint64_t start_serial,
+			 int *owner_failed)
+{
+	xcb_window_t mgr_owner, clip_owner;
+	int attempt, valid, claimed, still_unowned;
+
+	(void)req;
+	*owner_failed = 0;
+	if (!is_noop && clipboard_revalidate_pending &&
+	    deferred_clipboard_owner == 0) {
+		if (deferred_clipboard_time != 0)
+			claim_ts = deferred_clipboard_time;
+		else if (!acquire_server_timestamp(deadline_ms, &claim_ts))
+			return 0;
+	}
+	for (attempt = 0; attempt < 2; attempt++) {
+		xcb_grab_server(xc);
+		xcb_flush(xc);
+		if (!drain_queued_events_bounded(deadline_ms)) {
+			xcb_ungrab_server(xc);
+			xcb_flush(xc);
+			return 0;
+		}
+		mgr_owner = selection_owner(atom_clipboard_manager);
+		clip_owner = selection_owner(atom_clipboard);
+		valid = manager_owns && manager_window &&
+			mgr_owner == manager_window &&
+			clipboard_set_serial == start_serial &&
+			!conversion_cancelled(deadline_ms);
+		if (is_noop)
+			valid = valid && clip_owner == owner_window;
+		else
+			valid = valid && (clip_owner == source_owner ||
+					  clip_owner == 0);
+		if (!valid) {
+			if (!is_noop &&
+			    clip_owner != source_owner && clip_owner != 0)
+				*owner_failed = 1;
+			if (is_noop && clip_owner != owner_window &&
+			    clip_owner != source_owner)
+				*owner_failed = 1;
+			xcb_ungrab_server(xc);
+			xcb_flush(xc);
+			return 0;
+		}
+		if (is_noop) {
+			xcb_ungrab_server(xc);
+			xcb_flush(xc);
+			return 1;
+		}
+		claimed = claim_selection(atom_clipboard, staged, claim_ts);
+		if (claimed) {
+			clear_buffer(&clipboard_buffer);
+			clipboard_buffer = *staged;
+			*staged = (ClipBuffer){ 0 };
+			xcb_ungrab_server(xc);
+			xcb_flush(xc);
+			return 1;
+		}
+		still_unowned = selection_owner(atom_clipboard) == 0;
+		xcb_ungrab_server(xc);
+		xcb_flush(xc);
+		if (attempt == 0 && still_unowned && clip_owner == 0 &&
+		    !conversion_cancelled(deadline_ms) &&
+		    acquire_server_timestamp(deadline_ms, &claim_ts))
+			continue;
+		return 0;
+	}
+	return 0;
+}
+
+static void execute_save_targets(const xcb_selection_request_event_t *req,
+				 long long deadline_ms,
+				 uint64_t start_serial)
+{
+	ClipBuffer staged = { 0 };
+	ClipBuffer pref = { 0 };
+	xcb_atom_t targets[SAVE_TARGETS_MAX_ITEMS];
+	size_t target_count = 0, sizes_count = 0, i, pref_index;
+	uint32_t *sizes = NULL;
+	xcb_atom_t notify_property, type;
+	xcb_timestamp_t ts;
+	xcb_window_t source_owner = 0;
+	int busy = 0, success = 0, is_noop = 0, has_pref = 0;
+	int owner_failed = 0, list_ready = 0, all_answerable;
+	const unsigned char *payload_data;
+	size_t payload_size, remaining;
+	unsigned char *data;
+	size_t len;
+	xcb_get_property_cookie_t ck;
+	xcb_get_property_reply_t *rep;
+	uint32_t *vals;
+	size_t vc;
+	xcb_atom_t mt[CLIP_TARGETS_MAX];
+	int mc;
+	size_t per;
+
+	notify_property = req->property == XCB_ATOM_NONE ? req->target :
+							   req->property;
+	ts = req->time;
+	if (!running || !manager_owns || !run_clipboard || !manager_window ||
+	    req->owner != manager_window || (req->response_type & 0x80) ||
+	    clip_monotonic_ms() >= deadline_ms)
+		goto finish;
+	save_in_progress = 1;
+	busy = 1;
+	save_active_request = *req;
+	save_active_valid = 1;
+	save_start_set_serial = start_serial;
+	if (ts == XCB_CURRENT_TIME &&
+	    !acquire_server_timestamp(deadline_ms, &ts))
+		goto finish;
+	source_owner = selection_owner(atom_clipboard);
+	save_source_owner = source_owner;
+	if (source_owner == 0) {
+		clipboard_revalidate_pending = 1;
+		deferred_clipboard_owner = 0;
+		deferred_clipboard_time = ts;
+		goto finish;
+	}
+	if (req->property != XCB_ATOM_NONE) {
+		ck = xcb_get_property(xc, 0, req->requestor, req->property,
+				      XCB_ATOM_ATOM, 0,
+				      SAVE_TARGETS_MAX_ITEMS + 1);
+		rep = xcb_get_property_reply(xc, ck, NULL);
+		if (rep) {
+			if (rep->type == XCB_ATOM_NONE) {
+				free(rep);
+			} else if (rep->type != XCB_ATOM_ATOM ||
+				   rep->format != 32) {
+				free(rep);
+				goto finish;
+			} else {
+				target_count = filter_save_targets(
+					(const xcb_atom_t *)xcb_get_property_value(rep),
+					rep->value_len, targets,
+					SAVE_TARGETS_MAX_ITEMS);
+				if (rep->bytes_after != 0 ||
+				    rep->value_len > SAVE_TARGETS_MAX_ITEMS)
+					debug_log("SAVE_TARGETS list truncated");
+				free(rep);
+				if (target_count == 0)
+					goto finish;
+				list_ready = 1;
+			}
+		}
+	}
+	if (!list_ready) {
+		if (source_owner == owner_window) {
+			mc = make_targets(&clipboard_buffer, mt);
+			target_count = filter_save_targets(mt, (size_t)mc,
+							   targets,
+							   SAVE_TARGETS_MAX_ITEMS);
+		} else {
+			vals = NULL;
+			vc = 0;
+			if (!convert_selection_u32(atom_clipboard, atom_targets,
+						   ts, TARGETS_READ_MAX_ITEMS,
+						   deadline_ms, &vals, &vc)) {
+				free(vals);
+				goto finish;
+			}
+			target_count = filter_save_targets(
+				(const xcb_atom_t *)vals, vc, targets,
+				SAVE_TARGETS_MAX_ITEMS);
+			free(vals);
+		}
+		if (target_count == 0)
+			goto finish;
+	}
+	if (source_owner != owner_window)
+		convert_selection_u32(atom_clipboard, atom_target_sizes, ts,
+				      2 * SAVE_TARGETS_MAX_ITEMS, deadline_ms,
+				      &sizes, &sizes_count);
+	target_count = apply_save_size_policy(targets, target_count, sizes,
+					      sizes_count);
+	free(sizes);
+	sizes = NULL;
+	if (target_count == 0)
+		goto finish;
+	if (source_owner == owner_window) {
+		all_answerable = 1;
+		for (i = 0; i < target_count; i++) {
+			if (!payload_for_request(&clipboard_buffer, targets[i],
+						 &payload_data, &payload_size,
+						 &type))
+				all_answerable = 0;
+		}
+		if (!all_answerable)
+			goto finish;
+		is_noop = 1;
+	} else {
+		remaining = CLIP_SAVE_TOTAL_MAX;
+		staged.save_set = wmalloc(sizeof(ClipSavedTarget) *
+					  SAVE_TARGETS_MAX_ITEMS);
+		staged.save_count = 0;
+		for (i = 0; i < target_count; i++) {
+			data = NULL;
+			len = 0;
+			type = XCB_ATOM_NONE;
+			if (conversion_cancelled(deadline_ms))
+				break;
+			per = remaining < CLIP_SAVE_TARGET_MAX ?
+			      remaining : CLIP_SAVE_TARGET_MAX;
+			if (per == 0)
+				continue;
+			if (request_selection_data(atom_clipboard, targets[i], ts,
+						   deadline_ms, per, &type,
+						   &data, &len)) {
+				staged.save_set[staged.save_count].target =
+					targets[i];
+				staged.save_set[staged.save_count].type = type;
+				staged.save_set[staged.save_count].data = data;
+				staged.save_set[staged.save_count].size = len;
+				staged.save_count++;
+				remaining -= len;
+			} else {
+				debug_log("SAVE_TARGETS conversion failed");
+			}
+		}
+		if (staged.save_count == 0)
+			goto finish;
+		pref_index = choose_preferred_saved(&staged);
+		staged.kind = CONTENT_CAPTURED;
+		staged.type = staged.save_set[pref_index].type;
+		staged.size = staged.save_set[pref_index].size;
+		staged.data = wmalloc(staged.size + 1);
+		if (staged.size > 0)
+			memcpy(staged.data, staged.save_set[pref_index].data,
+			       staged.size);
+		staged.data[staged.size] = '\0';
+		pref.kind = CONTENT_CAPTURED;
+		pref.type = staged.save_set[pref_index].type;
+		pref.size = staged.save_set[pref_index].size;
+		pref.data = wmalloc(pref.size + 1);
+		if (pref.size > 0)
+			memcpy(pref.data, staged.save_set[pref_index].data,
+			       pref.size);
+		pref.data[pref.size] = '\0';
+		has_pref = 1;
+	}
+	success = finalize_save(req, ts, deadline_ms, is_noop, &staged,
+				source_owner, start_serial, &owner_failed);
+finish:
+	if (has_pref)
+		history_add_from_buffer(&pref);
+	if (success) {
+		xcb_change_property(xc, XCB_PROP_MODE_REPLACE, req->requestor,
+				    notify_property, atom_null, 8, 0, NULL);
+		xcb_flush(xc);
+		send_selection_notify(req, notify_property);
+	} else {
+		send_selection_notify(req, XCB_ATOM_NONE);
+	}
+	free(sizes);
+	clear_buffer(&pref);
+	clear_buffer(&staged);
+	if (busy) {
+		save_in_progress = 0;
+		save_active_valid = 0;
+		save_source_owner = 0;
+	}
+	if (owner_failed)
+		clipboard_revalidate_pending = 1;
+	drain_pending_work();
+}
+
+static void handle_manager_request(xcb_selection_request_event_t *req)
+{
+	xcb_atom_t property, mt[3];
+	uint32_t value;
+
+	property = req->property == XCB_ATOM_NONE ? req->target :
+						   req->property;
+	if (req->target == atom_save_targets) {
+		handle_save_targets(req);
+		return;
+	}
+	if ((req->response_type & 0x80) || !manager_owns || !manager_window) {
+		send_selection_notify(req, XCB_ATOM_NONE);
+		return;
+	}
+	if (req->target == atom_targets) {
+		mt[0] = atom_targets;
+		mt[1] = atom_timestamp;
+		mt[2] = atom_save_targets;
+		xcb_change_property(xc, XCB_PROP_MODE_REPLACE, req->requestor,
+				    property, XCB_ATOM_ATOM, 32, 3, mt);
+		send_selection_notify(req, property);
+		return;
+	}
+	if (req->target == atom_timestamp) {
+		value = manager_claim_time;
+		xcb_change_property(xc, XCB_PROP_MODE_REPLACE, req->requestor,
+				    property, XCB_ATOM_INTEGER, 32, 1, &value);
+		send_selection_notify(req, property);
+		return;
+	}
+	send_selection_notify(req, XCB_ATOM_NONE);
+}
+
 static void handle_selection_request(xcb_selection_request_event_t *req)
 {
 	ClipBuffer *buf;
-	xcb_atom_t property, targets[12], type;
+	xcb_atom_t property, targets[CLIP_TARGETS_MAX], type;
 	const unsigned char *data;
 	size_t size;
 	int count;
@@ -2334,6 +3244,10 @@ static void handle_selection_request(xcb_selection_request_event_t *req)
 			  debug_selection_name(req->selection), target_name,
 			  (unsigned int)req->requestor);
 		wfree(target_name);
+	}
+	if (req->selection == atom_clipboard_manager) {
+		handle_manager_request(req);
+		return;
 	}
 	buf = NULL;
 	if (req->selection == atom_clipboard)
@@ -2381,6 +3295,22 @@ static void handle_selection_clear(xcb_selection_clear_event_t *ev)
 {
 	ClipBuffer *buf;
 
+	if (ev->selection == atom_clipboard_manager) {
+		if (manager_owns && manager_window &&
+		    selection_owner(atom_clipboard_manager) ==
+		    manager_window)
+			return;
+		if (manager_owns || manager_window) {
+			manager_owns = 0;
+			debug_log("lost CLIPBOARD_MANAGER ownership");
+			if (manager_window) {
+				xcb_destroy_window(xc, manager_window);
+				xcb_flush(xc);
+				manager_window = 0;
+			}
+		}
+		return;
+	}
 	if (ev->selection == atom_clipboard)
 		buf = &clipboard_buffer;
 	else if (ev->selection == atom_primary)
@@ -2429,6 +3359,31 @@ static void handle_selection_change(xcb_xfixes_selection_notify_event_t *ev)
 		buf = &primary_buffer;
 	else
 		return;
+
+	if (capture_in_progress || save_in_progress) {
+		if (ev->selection == atom_primary) {
+			if (ev->owner == owner_window) {
+				primary_pending_deadline = 0;
+			} else {
+				primary_pending_ts = ev->timestamp;
+				primary_pending_deadline =
+					clip_monotonic_ms() + PRIMARY_DEBOUNCE_MS;
+			}
+			return;
+		}
+		if (ev->subtype ==
+			    XCB_XFIXES_SELECTION_EVENT_SET_SELECTION_OWNER &&
+		    ev->owner != owner_window)
+			clipboard_set_serial++;
+		clipboard_revalidate_pending = 1;
+		deferred_clipboard_owner = ev->owner;
+		deferred_clipboard_time = ev->timestamp;
+		return;
+	}
+	if (ev->selection == atom_clipboard &&
+	    ev->subtype == XCB_XFIXES_SELECTION_EVENT_SET_SELECTION_OWNER &&
+	    ev->owner != owner_window)
+		clipboard_set_serial++;
 
 	if (ev->owner == owner_window) {
 		if (ev->selection == atom_primary)
@@ -2497,6 +3452,65 @@ static void flush_primary_pending(void)
 	else if (clipboard_owner == 0)
 		mirror_primary_to_clipboard(primary_pending_ts,
 					    "clipboard empty", 1);
+}
+
+static void reevaluate_clipboard(void)
+{
+	xcb_window_t owner = selection_owner(atom_clipboard);
+	xcb_timestamp_t ts = deferred_clipboard_time;
+	int captured;
+
+	if (owner == owner_window) {
+		clipboard_buffer.owns = 1;
+		return;
+	}
+	if (owner == 0) {
+		if (buffer_has_payload(&clipboard_buffer))
+			claim_selection(atom_clipboard, &clipboard_buffer, ts);
+		return;
+	}
+	captured = capture_selection(atom_clipboard, &clipboard_buffer, ts, 1);
+	if (captured && selection_owner(atom_primary) == owner)
+		mirror_clipboard_text_to_primary("same source owner");
+}
+
+static void drain_pending_work(void)
+{
+	ClipPendingSave item;
+	size_t i;
+
+	if (drain_in_progress || capture_in_progress || save_in_progress ||
+	    popup_active)
+		return;
+	drain_in_progress = 1;
+	while (running) {
+		if (save_cancel && save_overflow_pending) {
+			for (i = 0; i < save_pending_count; i++)
+				send_selection_notify(&save_pending[i].request,
+						      XCB_ATOM_NONE);
+			save_pending_count = 0;
+			send_selection_notify(&save_overflow.request,
+					      XCB_ATOM_NONE);
+			save_overflow_pending = 0;
+			save_cancel = 0;
+			continue;
+		}
+		if (clipboard_revalidate_pending) {
+			clipboard_revalidate_pending = 0;
+			reevaluate_clipboard();
+			continue;
+		}
+		if (save_pending_count == 0)
+			break;
+		item = save_pending[0];
+		if (save_pending_count > 1)
+			memmove(&save_pending[0], &save_pending[1],
+				sizeof(save_pending[0]) * (save_pending_count - 1));
+		save_pending_count--;
+		execute_save_targets(&item.request, item.deadline_ms,
+				     item.set_serial);
+	}
+	drain_in_progress = 0;
 }
 
 static void handle_x_event(xcb_generic_event_t *ev)
@@ -2771,7 +3785,7 @@ static char *export_entry_file(const ClipHistoryEntry *entry, const char *user_d
 	size_t off, dirlen, namelen;
 	long name_max;
 	ssize_t written;
-	int dirfd, fd, i, saved_errno, ok;
+	int dirfd, fd, i, saved_errno, ok, ret;
 	time_t now;
 
 	if (entry->type == atom_png)
@@ -2837,9 +3851,13 @@ static char *export_entry_file(const ClipHistoryEntry *entry, const char *user_d
 	fd = -1;
 	for (i = 0; i < CLIP_EXPORT_MAX_TRIES; i++) {
 		if (i == 0)
-			snprintf(name, sizeof(name), "%s%s", stem, extension);
+			ret = snprintf(name, sizeof(name), "%s%s", stem, extension);
 		else
-			snprintf(name, sizeof(name), "%s_%d%s", stem, i, extension);
+			ret = snprintf(name, sizeof(name), "%s_%d%s", stem, i, extension);
+		if (ret < 0 || (size_t)ret >= sizeof(name)) {
+			errno = ENAMETOOLONG;
+			break;
+		}
 		fd = openat(dirfd, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
 		if (fd >= 0 || errno != EEXIST)
 			break;
@@ -3280,6 +4298,17 @@ static void intern_atoms(void)
 	atom_text_plain = WXInternAtom(xc, "text/plain");
 	atom_text_plain_utf8 = WXInternAtom(xc, "text/plain;charset=utf-8");
 	atom_wmclipd_property = WXInternAtom(xc, "WMCLIPD_SELECTION");
+	atom_clipboard_manager = WXInternAtom(xc, "CLIPBOARD_MANAGER");
+	atom_save_targets = WXInternAtom(xc, "SAVE_TARGETS");
+	atom_target_sizes = WXInternAtom(xc, "TARGET_SIZES");
+	atom_multiple = WXInternAtom(xc, "MULTIPLE");
+	atom_delete = WXInternAtom(xc, "DELETE");
+	atom_insert_property = WXInternAtom(xc, "INSERT_PROPERTY");
+	atom_insert_selection = WXInternAtom(xc, "INSERT_SELECTION");
+	atom_timestamp = WXInternAtom(xc, "TIMESTAMP");
+	atom_manager_message = WXInternAtom(xc, "MANAGER");
+	atom_null = WXInternAtom(xc, "NULL");
+	atom_wmclipd_timestamp = WXInternAtom(xc, "WMCLIPD_TIMESTAMP");
 
 	atom_primary = XCB_ATOM_PRIMARY;
 }
@@ -3306,6 +4335,74 @@ static int init_x11(void)
 	debug_log("opened X display, owner window=0x%x",
 		  (unsigned int)owner_window);
 	return 1;
+}
+
+static void claim_manager_selection(void)
+{
+	xcb_timestamp_t ts;
+	xcb_client_message_event_t ev;
+	xcb_window_t root0;
+	int claimed = 0;
+
+	if (selection_owner(atom_clipboard_manager) != 0) {
+		fprintf(stderr, "%s: CLIPBOARD_MANAGER is already owned, "
+			"manager support disabled\n", prog);
+		manager_owns = 0;
+		return;
+	}
+	manager_window = xcb_generate_id(xc);
+	xcb_create_window(xc, XCB_COPY_FROM_PARENT, manager_window,
+			  root_window, -1, -1, 1, 1, 0,
+			  XCB_WINDOW_CLASS_INPUT_ONLY,
+			  XCB_COPY_FROM_PARENT, 0, NULL);
+	xcb_flush(xc);
+	if (!acquire_server_timestamp(-1, &ts)) {
+		fprintf(stderr, "%s: cannot acquire a timestamp for "
+			"CLIPBOARD_MANAGER, manager support disabled\n", prog);
+		xcb_destroy_window(xc, manager_window);
+		xcb_flush(xc);
+		manager_window = 0;
+		manager_owns = 0;
+		return;
+	}
+	manager_claim_time = ts;
+	xcb_grab_server(xc);
+	xcb_flush(xc);
+	if (selection_owner(atom_clipboard_manager) == 0) {
+		xcb_set_selection_owner(xc, manager_window,
+					atom_clipboard_manager,
+					manager_claim_time);
+		xcb_flush(xc);
+		claimed = selection_owner(atom_clipboard_manager) ==
+			  manager_window;
+	}
+	xcb_ungrab_server(xc);
+	xcb_flush(xc);
+	if (!claimed) {
+		fprintf(stderr, "%s: failed to own CLIPBOARD_MANAGER, "
+			"manager support disabled\n", prog);
+		xcb_destroy_window(xc, manager_window);
+		xcb_flush(xc);
+		manager_window = 0;
+		manager_owns = 0;
+		return;
+	}
+	manager_owns = 1;
+	root0 = xcconn_root(xc, 0);
+	memset(&ev, 0, sizeof(ev));
+	ev.response_type = XCB_CLIENT_MESSAGE;
+	ev.format = 32;
+	ev.window = root0;
+	ev.type = atom_manager_message;
+	ev.data.data32[0] = manager_claim_time;
+	ev.data.data32[1] = atom_clipboard_manager;
+	ev.data.data32[2] = manager_window;
+	ev.data.data32[3] = 0;
+	ev.data.data32[4] = 0;
+	WXSendEvent32(xc, &ev, sizeof(ev), 0, root0,
+		      XCB_EVENT_MASK_STRUCTURE_NOTIFY);
+	xcb_flush(xc);
+	debug_log("owning CLIPBOARD_MANAGER");
 }
 
 static int init_clipboard_monitor(void)
@@ -3339,6 +4436,8 @@ static int init_clipboard_monitor(void)
 
 	xcb_xfixes_select_selection_input(xc, root_window, atom_clipboard, mask);
 	xcb_xfixes_select_selection_input(xc, root_window, atom_primary, mask);
+
+	claim_manager_selection();
 
 	clipboard_owner = selection_owner(atom_clipboard);
 	primary_owner = selection_owner(atom_primary);
@@ -4379,6 +5478,7 @@ static void show_clipboard_popup(bool keyed)
 	ensure_popup();
 	if (!popup_wscr) {
 		popup_active = 0;
+		drain_pending_work();
 		return;
 	}
 
@@ -4821,6 +5921,7 @@ static void show_clipboard_popup(bool keyed)
 	popup_tick_keyed = false;
 	popup_last_close_ms = clip_monotonic_ms();
 	popup_active = 0;
+	drain_pending_work();
 }
 
 int main(int argc, char **argv)

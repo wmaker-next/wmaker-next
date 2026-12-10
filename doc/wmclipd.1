@@ -14,8 +14,14 @@ wmclipd \- X11 clipboard daemon for Window Maker
 .B wmclipd
 runs as a user-started X11 clipboard helper. In clipboard mode it monitors
 the CLIPBOARD and PRIMARY selections and preserves supported text and image
-payloads after the original owner exits. In screenshot mode it subscribes to
-Window Maker screenshot IPC events and publishes each saved screenshot to the
+payloads after the original owner exits. It also claims the
+.B CLIPBOARD_MANAGER
+selection and honors
+.B SAVE_TARGETS
+requests, so a cooperative CLIPBOARD owner can hand off the requested
+targets before it exits and the saved formats remain available for
+pasting afterwards. In screenshot mode it subscribes to Window Maker
+screenshot IPC events and publishes each saved screenshot to the
 CLIPBOARD selection.
 .PP
 When clipboard history is enabled (the default), wmclipd keeps a ring of the
