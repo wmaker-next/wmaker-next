@@ -1,0 +1,28 @@
+# Valgrind suppressions for the daemon part of `make memcheck`, passed in
+# addition to test/memcheck-suppressions.txt for daemon processes only.
+# wmaker itself keeps the stricter base file.
+
+# PipeWire keeps the client configuration and module allocations that
+# pw_context_new() parses and loads for the process lifetime. Every
+# wmsoundd leak record is inside libpipewire under that call.
+{
+   pipewire-lifetime-cache
+   Memcheck:Leak
+   match-leak-kinds: definite,indirect,possible
+   ...
+   obj:*/libpipewire-0.3.so*
+   ...
+}
+
+# cairo keeps surface and pattern allocations in its own hash tables,
+# reachable only through interior pointers after wmcompd destroys its
+# surfaces at shutdown. The reported totals are a fixed lifetime
+# footprint and do not grow with the number of painted frames.
+{
+   cairo-lifetime-cache
+   Memcheck:Leak
+   match-leak-kinds: definite,indirect,possible
+   ...
+   obj:*/libcairo.so*
+   ...
+}

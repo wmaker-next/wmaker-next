@@ -305,7 +305,9 @@ check-cppcheck:
 # test/memcheck-drive.sh exits 77 when valgrind or the X-drive tools are
 # missing, 99 when Valgrind reports something. The process-lifetime
 # caches that cannot be released are listed in
-# test/memcheck-suppressions.txt.
+# test/memcheck-suppressions.txt, with daemon-only caches (PipeWire,
+# cairo) in test/memcheck-daemon-suppressions.txt for the util daemons
+# the drive also runs under Valgrind.
 memcheck:
 	@$(top_srcdir)/test/memcheck-drive.sh; rc=$$?; \
 	case $$rc in \
