@@ -156,26 +156,109 @@ static const char *xpm_next_data_line(struct xpm_line_source *src)
 	return NULL;
 }
 
-/*
- * The quoted payload of a FILE line ("...", possibly followed by a
- * comma). In-memory lines are the raw payload.
- */
+static int xpm_escape_value(const char *p, size_t avail, unsigned char *out,
+			    size_t *used)
+{
+	unsigned int v;
+	size_t n;
+
+	if (avail < 2)
+		return 0;
+	switch (p[1]) {
+	case 'n':
+		*out = '\n';
+		*used = 2;
+		return 1;
+	case 't':
+		*out = '\t';
+		*used = 2;
+		return 1;
+	case 'r':
+		*out = '\r';
+		*used = 2;
+		return 1;
+	case 'b':
+		*out = '\b';
+		*used = 2;
+		return 1;
+	case 'f':
+		*out = '\f';
+		*used = 2;
+		return 1;
+	case 'v':
+		*out = '\v';
+		*used = 2;
+		return 1;
+	case 'a':
+		*out = '\a';
+		*used = 2;
+		return 1;
+	case 'x':
+		v = 0;
+		n = 0;
+		while (2 + n < avail && isxdigit((unsigned char)p[2 + n])) {
+			v = v * 16 + (isdigit((unsigned char)p[2 + n]) ? p[2 + n] - '0'
+				: tolower((unsigned char)p[2 + n]) - 'a' + 10);
+			n++;
+		}
+		if (!n)
+			return 0;
+		*out = (unsigned char)v;
+		*used = 2 + n;
+		return 1;
+	default:
+		if (p[1] >= '0' && p[1] <= '7') {
+			v = 0;
+			n = 0;
+			while (1 + n < avail && n < 3 && p[1 + n] >= '0' && p[1 + n] <= '7') {
+				v = v * 8 + (p[1 + n] - '0');
+				n++;
+			}
+			*out = (unsigned char)v;
+			*used = 1 + n;
+			return 1;
+		}
+		*out = (unsigned char)p[1];
+		*used = 2;
+		return 1;
+	}
+}
+
 static const char *xpm_row_payload(struct xpm_line_source *src,
 				   const char *row, size_t *plen)
 {
-	const char *first, *last;
+	const char *first;
+	char *w, *r;
 
 	if (!src->file) {
 		*plen = strlen(row);
 		return row;
 	}
 	first = strchr(row, '"');
-	last = first ? strchr(first + 1, '"') : NULL;
-	if (!first || !last) {
+	if (!first) {
 		*plen = 0;
 		return NULL;
 	}
-	*plen = (size_t)(last - first - 1);
+	w = (char *)first + 1;
+	r = w;
+	while (*r && *r != '"') {
+		if (*r == '\\') {
+			unsigned char decoded;
+			size_t used;
+
+			if (!xpm_escape_value(r, strlen(r), &decoded, &used))
+				break;
+			*w++ = (char)decoded;
+			r += used;
+		} else {
+			*w++ = *r++;
+		}
+	}
+	if (*r != '"') {
+		*plen = 0;
+		return NULL;
+	}
+	*plen = (size_t)(w - (first + 1));
 	return first + 1;
 }
 
@@ -241,6 +324,7 @@ static const struct xpm_named_color xpm_color_names[] = {
 	{ "lightgreen",	0x90, 0xee, 0x90 },
 	{ "lightcyan",	0xe0, 0xff, 0xff },
 	{ "lightyellow", 0xff, 0xff, 0xe0 },
+	{ "lightgoldenrodyellow", 0xfa, 0xad, 0x55 },
 	{ "gray10",	0x1a, 0x1a, 0x1a },
 	{ "gray20",	0x33, 0x33, 0x33 },
 	{ "gray30",	0x4d, 0x4d, 0x4d },
@@ -311,13 +395,16 @@ static int xpm_named_color(const char *s, size_t len,
 			   unsigned char *blue)
 {
 	char tmp[32];
-	size_t i;
+	size_t i, n = 0;
 
 	if (len == 0 || len >= sizeof(tmp))
 		return 0;
-	for (i = 0; i < len; i++)
-		tmp[i] = tolower((unsigned char)s[i]);
-	tmp[len] = '\0';
+	for (i = 0; i < len; i++) {
+		if (s[i] == ' ' || s[i] == '\t')
+			continue;
+		tmp[n++] = tolower((unsigned char)s[i]);
+	}
+	tmp[n] = '\0';
 	for (i = 0; i < sizeof(xpm_color_names) / sizeof(xpm_color_names[0]); i++) {
 		if (strcmp(tmp, xpm_color_names[i].name) == 0) {
 			*red = xpm_color_names[i].red;
@@ -365,7 +452,7 @@ static int xpm_resolve_color(RContext *context, const char *s, size_t len,
 	if (s[0] == '%')
 		return xpm_gray_color(s, len, red, green, blue);
 	if ((len == 4 && strncasecmp(s, "none", 4) == 0)
-	    || (len == 11 && strcasecmp(s, "transparent") == 0)) {
+	    || (len == 11 && strncasecmp(s, "transparent", 11) == 0)) {
 		*red = 0;
 		*green = 0;
 		*blue = 0;
@@ -382,16 +469,35 @@ static int xpm_resolve_color(RContext *context, const char *s, size_t len,
  * pick the value of the best entry: c, then g4/g, then m. Symbolic
  * (s) and unknown keys are consumed and ignored.
  */
+static int xpm_key_priority(const char *p, size_t len)
+{
+	if (len == 1 && p[0] == 'c')
+		return 4;
+	if (len == 1 && p[0] == 'g')
+		return 3;
+	if (len == 2 && p[0] == 'g' && p[1] == '4')
+		return 3;
+	if (len == 1 && p[0] == 'm')
+		return 2;
+	return 0;
+}
+
+static int xpm_is_key_token(const char *p, size_t len)
+{
+	return xpm_key_priority(p, len) > 0
+		|| (len == 1 && p[0] == 's');
+}
+
 static int xpm_pick_color_value(const char *p, size_t len,
 				const char **val, size_t *vlen)
 {
-	size_t i = 0;
+	size_t i = 0, j;
 	int best = 0;
 	const char *bval = NULL;
 	size_t bvlen = 0;
 
 	while (i < len) {
-		size_t klen, nlen;
+		size_t klen, vend, tstart, tlen;
 		int prio;
 
 		while (i < len && (p[i] == ' ' || p[i] == '\t'))
@@ -401,30 +507,43 @@ static int xpm_pick_color_value(const char *p, size_t len,
 		klen = 0;
 		while (i + klen < len && p[i + klen] != ' ' && p[i + klen] != '\t')
 			klen++;
-		if (klen == 1 && p[i] == 'c')
-			prio = 4;
-		else if (klen == 1 && p[i] == 'g')
-			prio = 3;
-		else if (klen == 2 && p[i] == 'g' && p[i + 1] == '4')
-			prio = 3;
-		else if (klen == 1 && p[i] == 'm')
-			prio = 2;
-		else
-			prio = 0;
+		prio = xpm_key_priority(p + i, klen);
 		i += klen;
 		while (i < len && (p[i] == ' ' || p[i] == '\t'))
 			i++;
-		nlen = 0;
-		while (i + nlen < len && p[i + nlen] != ' ' && p[i + nlen] != '\t')
-			nlen++;
-		if (nlen == 0)
+		if (i >= len)
+			return 0;
+		vend = len;
+		j = i;
+		while (j < len) {
+			while (j < len && p[j] != ' ' && p[j] != '\t')
+				j++;
+			if (j >= len)
+				break;
+			tstart = j;
+			while (j < len && (p[j] == ' ' || p[j] == '\t'))
+				j++;
+			if (j >= len)
+				break;
+			tlen = 0;
+			while (j + tlen < len && p[j + tlen] != ' ' && p[j + tlen] != '\t')
+				tlen++;
+			if (xpm_is_key_token(p + j, tlen)) {
+				vend = tstart;
+				break;
+			}
+			j += tlen;
+		}
+		while (vend > i && (p[vend - 1] == ' ' || p[vend - 1] == '\t'))
+			vend--;
+		if (vend == i)
 			return 0;
 		if (prio > best) {
 			best = prio;
 			bval = p + i;
-			bvlen = nlen;
+			bvlen = vend - i;
 		}
-		i += nlen;
+		i = vend;
 	}
 	*val = bval;
 	*vlen = bvlen;

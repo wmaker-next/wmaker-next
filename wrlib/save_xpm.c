@@ -26,6 +26,7 @@
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
+#include <unistd.h>
 
 #include "wraster.h"
 #include "imgformat.h"
@@ -59,56 +60,109 @@ typedef struct XPMColor {
 	struct XPMColor *next;
 } XPMColor;
 
+typedef struct XPMPalette {
+	XPMColor *list;
+	XPMColor **table;
+	unsigned int tsize;
+	unsigned int count;
+} XPMPalette;
+
+#define XPM_MAX_COLORS	65536
 #define I2CHAR(i)	((i)<12 ? (i)+'0' : ((i)<38 ? (i)+'A'-12 : (i)+'a'-38))
 #define CINDEX(xpmc)	(((unsigned)(xpmc)->red)<<16|((unsigned)(xpmc)->green)<<8|((unsigned)(xpmc)->blue))
 
-static XPMColor *lookfor(XPMColor * list, int index)
+static unsigned int xpm_color_hash(unsigned int v)
 {
-	if (!list)
-		return NULL;
+	v ^= v >> 16;
+	v *= 0x7feb352dU;
+	v ^= v >> 15;
+	v *= 0x846ca68bU;
+	v ^= v >> 16;
+	return v;
+}
 
-	for (; list != NULL; list = list->next) {
-		if (CINDEX(list) == index)
-			return list;
+static XPMColor *lookfor(XPMPalette *palette, unsigned int index)
+{
+	unsigned int slot;
+
+	if (!palette->table)
+		return NULL;
+	slot = xpm_color_hash(index) & (palette->tsize - 1);
+	while (palette->table[slot]) {
+		if (CINDEX(palette->table[slot]) == index)
+			return palette->table[slot];
+		slot = (slot + 1) & (palette->tsize - 1);
 	}
 	return NULL;
 }
 
-/*
- * Looks for the color in the colormap and inserts if it is not found.
- *
- * list is a binary search list. The unbalancing problem is just ignored.
- *
- * Returns 0 on error
- */
-static int addcolor(XPMColor ** list, unsigned r, unsigned g, unsigned b, int *colors)
+static int palette_grow(XPMPalette *palette)
+{
+	unsigned int newsize = palette->tsize ? palette->tsize * 2 : 1024;
+	XPMColor **newtable;
+	XPMColor *node;
+
+	newtable = calloc(newsize, sizeof(XPMColor *));
+	if (!newtable) {
+		RErrorCode = RERR_NOMEMORY;
+		return 0;
+	}
+	for (node = palette->list; node; node = node->next) {
+		unsigned int slot = xpm_color_hash(CINDEX(node)) & (newsize - 1);
+
+		while (newtable[slot])
+			slot = (slot + 1) & (newsize - 1);
+		newtable[slot] = node;
+	}
+	free(palette->table);
+	palette->table = newtable;
+	palette->tsize = newsize;
+	return 1;
+}
+
+static int addcolor(XPMPalette *palette, unsigned int r, unsigned int g, unsigned int b, int *colors)
 {
 	XPMColor *tmpc;
 	XPMColor *newc;
-	int index;
+	unsigned int index, slot;
 
 	index = r << 16 | g << 8 | b;
 
-	tmpc = lookfor(*list, index);
+	tmpc = lookfor(palette, index);
 
 	if (tmpc)
 		return 1;
 
+	if (*colors >= XPM_MAX_COLORS) {
+		RErrorCode = RERR_BADIMAGEFILE;
+		return 0;
+	}
+
+	if (!palette->table || (palette->count + 1) * 10 > palette->tsize * 7) {
+		if (!palette_grow(palette))
+			return 0;
+	}
+
 	newc = malloc(sizeof(XPMColor));
 
 	if (!newc) {
-
 		RErrorCode = RERR_NOMEMORY;
-
 		return 0;
 	}
 
 	newc->red = r;
 	newc->green = g;
 	newc->blue = b;
-	newc->next = *list;
-	*list = newc;
+	newc->index = 0;
+	newc->next = palette->list;
+	palette->list = newc;
 
+	slot = xpm_color_hash(index) & (palette->tsize - 1);
+	while (palette->table[slot])
+		slot = (slot + 1) & (palette->tsize - 1);
+	palette->table[slot] = newc;
+
+	palette->count++;
 	(*colors)++;
 
 	return 1;
@@ -127,19 +181,21 @@ static char *index2str(char *buffer, int index, int charsPerPixel)
 	return buffer;
 }
 
-static void outputcolormap(FILE * file, XPMColor * colormap, int charsPerPixel)
+static int outputcolormap(FILE *file, XPMColor *colormap, int charsPerPixel)
 {
 	int index;
 	char buf[128];
 
 	if (!colormap)
-		return;
+		return 1;
 
 	for (index = 0; colormap != NULL; colormap = colormap->next, index++) {
 		colormap->index = index;
-		fprintf(file, "\"%s c #%02x%02x%02x\",\n",
-			index2str(buf, index, charsPerPixel), colormap->red, colormap->green, colormap->blue);
+		if (fprintf(file, "\"%s c #%02x%02x%02x\",\n",
+			    index2str(buf, index, charsPerPixel), colormap->red, colormap->green, colormap->blue) < 0)
+			return 0;
 	}
+	return 1;
 }
 
 static void freecolormap(XPMColor * colormap)
@@ -160,13 +216,16 @@ int RSaveXPM(RImage * image, const char *filename)
 	int x, y;
 	int colorCount = 0;
 	int charsPerPixel;
-	XPMColor *colormap = NULL;
+	XPMPalette palette;
 	XPMColor *tmpc;
 	int i;
 	int ok = 0;
+	int stream_failed;
 	unsigned char *r, *g, *b, *a;
 	char transp[16];
 	char buf[128];
+
+	memset(&palette, 0, sizeof(palette));
 
 	if (!image || !image->data) {
 		RErrorCode = RERR_BADIMAGEFILE;
@@ -197,9 +256,8 @@ int RSaveXPM(RImage * image, const char *filename)
 	for (y = 0; y < image->height; y++) {
 		for (x = 0; x < image->width; x++) {
 			if (!a || *a > 127) {
-				if (!addcolor(&colormap, *r, *g, *b, &colorCount)) {
+				if (!addcolor(&palette, *r, *g, *b, &colorCount))
 					goto uhoh;
-				}
 			}
 			if (a) {
 				r += 4;
@@ -221,7 +279,11 @@ int RSaveXPM(RImage * image, const char *filename)
 	/* write header info */
 	fprintf(file, "\"%i %i %i %i\",\n", image->width, image->height, colorCount, charsPerPixel);
 
-	/* write colormap data */
+	if (ferror(file)) {
+		RErrorCode = RERR_WRITE;
+		goto uhoh;
+	}
+
 	if (a) {
 		for (i = 0; i < charsPerPixel; i++)
 			transp[i] = ' ';
@@ -230,7 +292,10 @@ int RSaveXPM(RImage * image, const char *filename)
 		fprintf(file, "\"%s c None\",\n", transp);
 	}
 
-	outputcolormap(file, colormap, charsPerPixel);
+	if (!outputcolormap(file, palette.list, charsPerPixel) || ferror(file)) {
+		RErrorCode = RERR_WRITE;
+		goto uhoh;
+	}
 
 	r = image->data;
 	g = image->data + 1;
@@ -248,7 +313,7 @@ int RSaveXPM(RImage * image, const char *filename)
 		for (x = 0; x < image->width; x++) {
 
 			if (!a || *a > 127) {
-				tmpc = lookfor(colormap, (unsigned)*r << 16 | (unsigned)*g << 8 | (unsigned)*b);
+				tmpc = lookfor(&palette, (unsigned int)*r << 16 | (unsigned int)*g << 8 | (unsigned int)*b);
 
 				fprintf(file, "%s", index2str(buf, tmpc->index, charsPerPixel));
 			} else {
@@ -273,15 +338,25 @@ int RSaveXPM(RImage * image, const char *filename)
 			fprintf(file, "\"};\n");
 	}
 
-	ok = 1;
- uhoh:
-	errno = 0;
-	fclose(file);
-	if (ok && errno == ENOSPC) {
+	if (ferror(file)) {
 		RErrorCode = RERR_WRITE;
+		goto uhoh;
 	}
 
-	freecolormap(colormap);
+	ok = 1;
+ uhoh:
+	stream_failed = ferror(file);
+	if (fclose(file) != 0)
+		stream_failed = 1;
+	if (ok && stream_failed) {
+		ok = 0;
+		RErrorCode = RERR_WRITE;
+	}
+	if (!ok)
+		unlink(filename);
+
+	freecolormap(palette.list);
+	free(palette.table);
 
 	return ok ? 1 : 0;
 }

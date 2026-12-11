@@ -918,6 +918,60 @@ static void test_xpm_extended(void)
 	CHECK(xpmdata_noctx((char **)huge_dims) == NULL);
 }
 
+static void test_xpm_file_forms(void)
+{
+	static const char escaped[] =
+		"/* XPM */\n"
+		"static char *x[] = {\n"
+		"\"2 1 2 1\",\n"
+		"\"\\\" c #ff0000\",\n"
+		"\"\\\\ c #00ff00\",\n"
+		"\"\\\"\\\\\"\n"
+		"};\n";
+	static const char transparent_word[] =
+		"/* XPM */\n"
+		"static char *x[] = {\n"
+		"\"2 1 2 1\",\n"
+		"\"t c transparent s foo\",\n"
+		"\"r c #ff0000\",\n"
+		"\"tr\"\n"
+		"};\n";
+	static const char multiword[] =
+		"/* XPM */\n"
+		"static char *x[] = {\n"
+		"\"2 1 2 1\",\n"
+		"\"x c light goldenrod yellow s foo\",\n"
+		"\"y c #010203\",\n"
+		"\"xy\"\n"
+		"};\n";
+	RImage *img;
+
+	img = load_noctx(write_sample("esc.xpm", escaped, sizeof(escaped) - 1));
+	CHECK(img != NULL);
+	if (img) {
+		CHECK(img->data[0] == 255 && img->data[1] == 0 && img->data[2] == 0);
+		CHECK(img->data[3] == 0 && img->data[4] == 255 && img->data[5] == 0);
+		RReleaseImage(img);
+	}
+
+	img = load_noctx(write_sample("transp.xpm", transparent_word, sizeof(transparent_word) - 1));
+	CHECK(img != NULL);
+	if (img) {
+		CHECK(img->format == RRGBAFormat);
+		CHECK(img->data[0] == 0 && img->data[1] == 0 && img->data[2] == 0 && img->data[3] == 0);
+		CHECK(img->data[4] == 255 && img->data[7] == 255);
+		RReleaseImage(img);
+	}
+
+	img = load_noctx(write_sample("multi.xpm", multiword, sizeof(multiword) - 1));
+	CHECK(img != NULL);
+	if (img) {
+		CHECK(img->data[0] == 250 && img->data[1] == 173 && img->data[2] == 85);
+		CHECK(img->data[3] == 1 && img->data[4] == 2 && img->data[5] == 3);
+		RReleaseImage(img);
+	}
+}
+
 /* RImageLoadLimit accounting for loaders that slurp the input */
 static void test_load_budget(void)
 {
@@ -1131,8 +1185,11 @@ static void test_cache(void)
 {
 	char pa[256], pb[256], pc[256], pd[256];
 	char oe_buf[32], op_buf[32];
+	char fdpath[64];
 	struct stat st;
 	struct timespec touch[2];
+	struct timespec fixed[2];
+	int fda, fdb;
 	RImage *img, *img2;
 	const char *oe, *op;
 
@@ -1207,13 +1264,41 @@ static void test_cache(void)
 	CHECK(img && img->data[0] == 255 && img->data[1] == 0 && img->data[2] == 0);
 	RReleaseImage(img);
 
-	/* a vanished file evicts its own entries and keeps failing */
 	img = load_noctx(pc);
 	CHECK(img != NULL && img->data[0] == 128);
 	RReleaseImage(img);
 	unlink(pc);
 	img = load_noctx(pc);
 	CHECK(img == NULL);
+
+	setenv("RIMAGE_CACHE", "3", 1);
+	setenv("RIMAGE_CACHE_SIZE", "4096", 1);
+	RReleaseCache();
+	write_ppm(pa, sizeof(pa), "fd-a.ppm", 255, 0, 0);
+	write_ppm(pb, sizeof(pb), "fd-b.ppm", 0, 0, 255);
+	fixed[0].tv_sec = fixed[1].tv_sec = 1700000000;
+	fixed[0].tv_nsec = fixed[1].tv_nsec = 123456789;
+	CHECK(utimensat(AT_FDCWD, pa, fixed, 0) == 0);
+	CHECK(utimensat(AT_FDCWD, pb, fixed, 0) == 0);
+	fda = open(pa, O_RDONLY);
+	CHECK(fda >= 0);
+	snprintf(fdpath, sizeof(fdpath), "/proc/self/fd/%d", fda);
+	img = load_noctx(fdpath);
+	CHECK(img != NULL && img->data[0] == 255 && img->data[2] == 0);
+	if (img)
+		RReleaseImage(img);
+	close(fda);
+	fdb = open(pb, O_RDONLY);
+	CHECK(fdb >= 0);
+	if (fdb != fda) {
+		CHECK(dup2(fdb, fda) >= 0);
+		close(fdb);
+	}
+	img = load_noctx(fdpath);
+	CHECK(img != NULL && img->data[0] == 0 && img->data[2] == 255);
+	if (img)
+		RReleaseImage(img);
+	close(fda);
 
 	/* restore the caller's cache environment */
 	if (oe)
@@ -1373,6 +1458,7 @@ int main(void)
 	test_stb_formats();
 	test_xpm_transparent();
 	test_xpm_extended();
+	test_xpm_file_forms();
 	test_svg();
 	test_heif();
 	test_jxr();

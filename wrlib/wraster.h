@@ -706,7 +706,7 @@ RColor RPickWCAGText(unsigned char r, unsigned char g, unsigned char b);
 
 /****** Global Variables *******/
 
-extern int RErrorCode;
+extern _Thread_local int RErrorCode;
 
 #ifdef __cplusplus
 }

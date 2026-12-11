@@ -424,12 +424,12 @@ static void test_combine_color(void)
 
 	RCombineImageWithColor(img, &bg);
 
-	/* fully opaque pixel keeps its own colour exactly */
 	p = pixel(img, 0, 0);
 	CHECK(p[0] == 200 && p[1] == 0 && p[2] == 0);
-	/* fully transparent pixel becomes the background exactly */
+	CHECK(p[3] == 255);
 	p = pixel(img, 0, 1);
 	CHECK(p[0] == 100 && p[1] == 100 && p[2] == 100);
+	CHECK(p[3] == 255);
 
 	RReleaseImage(img);
 }
@@ -591,6 +591,62 @@ static void test_combine_alpha_equiv(void)
 	RReleaseImage(dst);
 }
 
+static void test_copy_area(void)
+{
+	RImage *src, *dst;
+	int x, y;
+
+	src = RCreateImage(3, 2, 1);
+	CHECK(src != NULL);
+	if (!src)
+		return;
+	for (y = 0; y < 2; y++)
+		for (x = 0; x < 3; x++) {
+			unsigned char *p = pixel(src, x, y);
+
+			p[0] = 10 + x + 10 * y;
+			p[1] = 100;
+			p[2] = 200;
+			p[3] = 255;
+		}
+
+	dst = RCreateImage(4, 3, 0);
+	CHECK(dst != NULL);
+	if (!dst) {
+		RReleaseImage(src);
+		return;
+	}
+
+	RCopyArea(dst, src, 0, 0, 3, 2, 0, 0);
+	CHECK(pixel(dst, 0, 0)[0] == 10 && pixel(dst, 2, 0)[0] == 12);
+	CHECK(pixel(dst, 0, 1)[0] == 20 && pixel(dst, 2, 1)[0] == 22);
+	CHECK(pixel(dst, 0, 1)[1] == 100 && pixel(dst, 2, 1)[2] == 200);
+	memset(dst->data, 0, 4 * 3 * 3);
+
+	RCopyArea(dst, src, 1, 0, 2, 2, 1, 1);
+	CHECK(pixel(dst, 1, 1)[0] == 11 && pixel(dst, 2, 1)[0] == 12);
+	CHECK(pixel(dst, 1, 2)[0] == 21 && pixel(dst, 2, 2)[0] == 22);
+	CHECK(pixel(dst, 0, 0)[0] == 0 && pixel(dst, 3, 2)[0] == 0);
+	memset(dst->data, 0, 4 * 3 * 3);
+
+	RCopyArea(dst, src, 0, 0, 4, 4, 0, 0);
+	CHECK(pixel(dst, 2, 1)[0] == 22);
+	CHECK(pixel(dst, 3, 0)[0] == 0 && pixel(dst, 0, 2)[0] == 0);
+	memset(dst->data, 0, 4 * 3 * 3);
+
+	RCopyArea(dst, src, -1, 0, 2, 2, 0, 0);
+	CHECK(pixel(dst, 0, 0)[0] == 0 && pixel(dst, 0, 1)[0] == 0);
+	CHECK(pixel(dst, 1, 0)[0] == 10 && pixel(dst, 1, 1)[0] == 20);
+	memset(dst->data, 0, 4 * 3 * 3);
+
+	RCopyArea(dst, src, 0, 0, 2, 2, -1, 0);
+	CHECK(pixel(dst, 0, 0)[0] == 11 && pixel(dst, 0, 1)[0] == 21);
+	CHECK(pixel(dst, 1, 0)[0] == 0 && pixel(dst, 1, 1)[0] == 0);
+
+	RReleaseImage(dst);
+	RReleaseImage(src);
+}
+
 static void test_cairo_bridge(void)
 {
 	RImage *img;
@@ -672,6 +728,7 @@ int main(void)
 	test_combine_color();
 	test_blend_endpoints();
 	test_combine_alpha_equiv();
+	test_copy_area();
 	test_cairo_bridge();
 
 	return check_report("check_image");

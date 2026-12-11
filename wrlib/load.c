@@ -30,6 +30,7 @@
 #include <string.h>
 #include <time.h>
 #include <assert.h>
+#include <pthread.h>
 
 #include "wraster.h"
 #include "imgformat.h"
@@ -89,13 +90,16 @@ unsigned char *RReadWholeFile(const char *path, size_t *out_size)
 typedef struct RCachedImage {
 	RImage *image;
 	char *file;
-	struct timespec last_modif;	/* nanosecond mtime from st_mtim */
-	time_t last_use;	/* last time image was used */
-	/* cache key: render size for vector formats, 0 for raster */
+	struct timespec last_modif;
+	time_t last_use;
 	unsigned width, height;
-	/* frame index for multi-frame formats, 0 elsewhere */
 	int index;
+	dev_t st_dev;
+	ino_t st_ino;
+	int has_id;
 } RCachedImage;
+
+static pthread_mutex_t RImageCacheLock = PTHREAD_MUTEX_INITIALIZER;
 
 static char *copy_cache_filename(const char *file)
 {
@@ -237,6 +241,12 @@ static void init_cache(void)
 {
 	char *tmp;
 
+	pthread_mutex_lock(&RImageCacheLock);
+	if (RImageCacheSize >= 0) {
+		pthread_mutex_unlock(&RImageCacheLock);
+		return;
+	}
+
 	tmp = getenv("RIMAGE_CACHE");
 	if (!tmp || sscanf(tmp, "%i", &RImageCacheSize) != 1)
 		RImageCacheSize = IMAGE_CACHE_DEFAULT_NBENTRIES;
@@ -258,16 +268,19 @@ static void init_cache(void)
 		if (RImageCache == NULL) {
 			fprintf(stderr, _("wrlib: out of memory for image cache\n"));
 			RImageCacheSize = 0;
+			pthread_mutex_unlock(&RImageCacheLock);
 			return;
 		}
 		memset(RImageCache, 0, sizeof(RCachedImage) * RImageCacheSize);
 	}
+	pthread_mutex_unlock(&RImageCacheLock);
 }
 
 void RReleaseCache(void)
 {
 	int i;
 
+	pthread_mutex_lock(&RImageCacheLock);
 	if (RImageCacheSize > 0) {
 		for (i = 0; i < RImageCacheSize; i++) {
 			if (RImageCache[i].file) {
@@ -279,6 +292,7 @@ void RReleaseCache(void)
 		RImageCache = NULL;
 		RImageCacheSize = -1;
 	}
+	pthread_mutex_unlock(&RImageCacheLock);
 }
 
 RImage *RLoadImage(RContext *context, const char *file, int index)
@@ -320,7 +334,7 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 
 	fmt = identFile(file);
 	if (fmt == IM_ERROR) {
-		/* the file is gone, drop anything cached for it */
+		pthread_mutex_lock(&RImageCacheLock);
 		if (RImageCacheSize > 0 && RImageCache) {
 			for (i = 0; i < RImageCacheSize; i++) {
 				if (RImageCache[i].file
@@ -331,6 +345,7 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 				}
 			}
 		}
+		pthread_mutex_unlock(&RImageCacheLock);
 		return NULL;
 	}
 
@@ -342,20 +357,21 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 	}
 #endif
 
+	pthread_mutex_lock(&RImageCacheLock);
 	if (RImageCacheSize > 0 && RImageCache) {
-
 		for (i = 0; i < RImageCacheSize; i++) {
 			if (RImageCache[i].file && strcmp(file, RImageCache[i].file) == 0
 			    && RImageCache[i].width == key_w && RImageCache[i].height == key_h
 			    && RImageCache[i].index == index) {
-
-				if (stat(file, &st) == 0
+				if (RImageCache[i].has_id && stat(file, &st) == 0
+				    && st.st_dev == RImageCache[i].st_dev
+				    && st.st_ino == RImageCache[i].st_ino
 				    && st.st_mtim.tv_sec == RImageCache[i].last_modif.tv_sec
 				    && st.st_mtim.tv_nsec == RImageCache[i].last_modif.tv_nsec) {
 					RImageCache[i].last_use = time(NULL);
-
-					return RCloneImage(RImageCache[i].image);
-
+					image = RCloneImage(RImageCache[i].image);
+					pthread_mutex_unlock(&RImageCacheLock);
+					return image;
 				} else {
 					free(RImageCache[i].file);
 					RImageCache[i].file = NULL;
@@ -364,6 +380,7 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 			}
 		}
 	}
+	pthread_mutex_unlock(&RImageCacheLock);
 
 	switch (fmt) {
 
@@ -447,17 +464,17 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 		return NULL;
 	}
 
-	/* store image in cache */
+	pthread_mutex_lock(&RImageCacheLock);
 	if (RImageCacheSize > 0 && RImageCache && image &&
 	    (RImageCacheMaxImage == 0 || RImageCacheMaxImage >= image->width * image->height)) {
 		time_t oldest = time(NULL);
 		int oldest_idx = 0;
 		int done = 0;
+		int has_id = (stat(file, &st) == 0);
 
-		if (stat(file, &st) != 0) {
-			/* If we can't get the info, at least use a valid time to reduce risk of problems */
+		if (!has_id) {
+			memset(&st, 0, sizeof(st));
 			st.st_mtim.tv_sec = oldest;
-			st.st_mtim.tv_nsec = 0;
 		}
 
 		for (i = 0; i < RImageCacheSize; i++) {
@@ -465,11 +482,14 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 				RImage *cached = RCloneImage(image);
 				char *cache_file;
 
-				if (!cached)
+				if (!cached) {
+					pthread_mutex_unlock(&RImageCacheLock);
 					return image;
+				}
 				cache_file = copy_cache_filename(file);
 				if (!cache_file) {
 					RReleaseImage(cached);
+					pthread_mutex_unlock(&RImageCacheLock);
 					return image;
 				}
 				RImageCache[i].file = cache_file;
@@ -479,6 +499,9 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 				RImageCache[i].width = key_w;
 				RImageCache[i].height = key_h;
 				RImageCache[i].index = index;
+				RImageCache[i].st_dev = st.st_dev;
+				RImageCache[i].st_ino = st.st_ino;
+				RImageCache[i].has_id = has_id;
 				done = 1;
 				break;
 			} else {
@@ -489,16 +512,18 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 			}
 		}
 
-		/* if no slot available, dump least recently used one */
 		if (!done) {
 			RImage *cached = RCloneImage(image);
 			char *cache_file;
 
-			if (!cached)
+			if (!cached) {
+				pthread_mutex_unlock(&RImageCacheLock);
 				return image;
+			}
 			cache_file = copy_cache_filename(file);
 			if (!cache_file) {
 				RReleaseImage(cached);
+				pthread_mutex_unlock(&RImageCacheLock);
 				return image;
 			}
 			free(RImageCache[oldest_idx].file);
@@ -510,8 +535,12 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 			RImageCache[oldest_idx].width = key_w;
 			RImageCache[oldest_idx].height = key_h;
 			RImageCache[oldest_idx].index = index;
+			RImageCache[oldest_idx].st_dev = st.st_dev;
+			RImageCache[oldest_idx].st_ino = st.st_ino;
+			RImageCache[oldest_idx].has_id = has_id;
 		}
 	}
+	pthread_mutex_unlock(&RImageCacheLock);
 
 	return image;
 }

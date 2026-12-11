@@ -25,6 +25,7 @@
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
+#include <unistd.h>
 #include <png.h>
 
 #include "wraster.h"
@@ -201,6 +202,7 @@ int RSavePNG(RImage *img, const char *filename, char *title)
 	unsigned char *png_data = NULL;
 	size_t png_size = 0;
 	size_t written;
+	int failed;
 
 	if (!img || !filename) {
 		RErrorCode = RERR_BADIMAGEFILE;
@@ -221,13 +223,13 @@ int RSavePNG(RImage *img, const char *filename, char *title)
 		return 0;
 	}
 
-	/* Write PNG data to file */
 	written = fwrite(png_data, 1, png_size, file);
-	fclose(file);
-
-	/* Check if all data was written */
-	if (written != png_size) {
+	failed = ferror(file);
+	if (fclose(file) != 0)
+		failed = 1;
+	if (failed || written != png_size) {
 		free(png_data);
+		unlink(filename);
 		RErrorCode = RERR_WRITE;
 		return 0;
 	}

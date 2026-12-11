@@ -25,7 +25,13 @@
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
+#include <setjmp.h>
+#include <unistd.h>
 #include <jpeglib.h>
+
+#ifdef HAVE_STDNORETURN
+#include <stdnoreturn.h>
+#endif
 
 #include "wraster.h"
 #include "imgformat.h"
@@ -78,9 +84,110 @@ static void jpeg_term_mem_destination(j_compress_ptr cinfo)
 	/* Don't free dest->buffer here - caller will free it */
 }
 
-/*
- *  Save RImage to JPEG data in memory
- */
+struct jpeg_save_error {
+	struct jpeg_error_mgr pub;
+	jmp_buf setjmp_buffer;
+};
+
+static noreturn void jpeg_save_error_exit(j_common_ptr cinfo)
+{
+	struct jpeg_save_error *myerr = (struct jpeg_save_error *)cinfo->err;
+
+	(*cinfo->err->output_message)(cinfo);
+	longjmp(myerr->setjmp_buffer, 1);
+}
+
+static int jpeg_write_memory(unsigned char *buffer, size_t row_stride,
+			     unsigned int width, unsigned int height, char *title,
+			     unsigned char **out_buf, size_t *out_size)
+{
+	struct jpeg_compress_struct *cinfo = NULL;
+	struct jpeg_save_error *jerr = NULL;
+	struct jpeg_mem_data *mem_data = NULL;
+	struct jpeg_destination_mgr *jpeg_dest = NULL;
+	JSAMPROW row_pointer;
+	int created = 0;
+
+	*out_buf = NULL;
+	*out_size = 0;
+
+	cinfo = malloc(sizeof(*cinfo));
+	jerr = malloc(sizeof(*jerr));
+	mem_data = calloc(1, sizeof(*mem_data));
+	jpeg_dest = malloc(sizeof(*jpeg_dest));
+	if (!cinfo || !jerr || !mem_data || !jpeg_dest) {
+		RErrorCode = RERR_NOMEMORY;
+		goto fail;
+	}
+
+	memset(cinfo, 0, sizeof(*cinfo));
+	cinfo->err = jpeg_std_error(&jerr->pub);
+	jerr->pub.error_exit = jpeg_save_error_exit;
+
+	if (setjmp(jerr->setjmp_buffer)) {
+		RErrorCode = RERR_INTERNAL;
+		goto fail;
+	}
+
+	created = 1;
+	jpeg_create_compress(cinfo);
+
+	mem_data->out_buf = out_buf;
+	mem_data->out_size = out_size;
+	jpeg_dest->init_destination = jpeg_init_mem_destination;
+	jpeg_dest->empty_output_buffer = jpeg_empty_mem_output_buffer;
+	jpeg_dest->term_destination = jpeg_term_mem_destination;
+	cinfo->dest = jpeg_dest;
+	cinfo->dest->next_output_byte = NULL;
+	cinfo->dest->free_in_buffer = 0;
+	cinfo->client_data = mem_data;
+
+	cinfo->image_width = width;
+	cinfo->image_height = height;
+	cinfo->input_components = 3;
+	cinfo->in_color_space = JCS_RGB;
+
+	jpeg_set_defaults(cinfo);
+	jpeg_set_quality(cinfo, 85, TRUE);
+	jpeg_start_compress(cinfo, TRUE);
+
+	if (title) {
+		size_t title_len = strlen(title);
+
+		if (title_len > 65533)
+			title_len = 65533;
+		jpeg_write_marker(cinfo, JPEG_COM, (const JOCTET *)title, title_len);
+	}
+
+	while (cinfo->next_scanline < cinfo->image_height) {
+		row_pointer = (JSAMPROW)&buffer[(size_t)cinfo->next_scanline * row_stride];
+		jpeg_write_scanlines(cinfo, &row_pointer, 1);
+	}
+
+	jpeg_finish_compress(cinfo);
+	jpeg_destroy_compress(cinfo);
+	created = 0;
+
+	free(cinfo);
+	free(jerr);
+	free(jpeg_dest);
+	free(mem_data);
+	return 1;
+
+ fail:
+	if (created && cinfo)
+		jpeg_destroy_compress(cinfo);
+	if (mem_data && mem_data->buffer) {
+		free(mem_data->buffer);
+		*out_buf = NULL;
+		*out_size = 0;
+	}
+	free(cinfo);
+	free(jerr);
+	free(jpeg_dest);
+	free(mem_data);
+	return 0;
+}
 
 int RSaveRawJPEG(RImage *img, char *title, unsigned char **out_buf, size_t *out_size)
 {
@@ -88,11 +195,7 @@ int RSaveRawJPEG(RImage *img, char *title, unsigned char **out_buf, size_t *out_
 	unsigned char *buffer;
 	size_t row_stride, buffer_size;
 	RColor pixel;
-	struct jpeg_compress_struct cinfo;
-	struct jpeg_error_mgr jerr;
-	struct jpeg_destination_mgr jpeg_dest;
-	struct jpeg_mem_data mem_data;
-	JSAMPROW row_pointer;
+	int ok;
 
 	*out_buf = NULL;
 	*out_size = 0;
@@ -117,63 +220,21 @@ int RSaveRawJPEG(RImage *img, char *title, unsigned char **out_buf, size_t *out_
 		for (x = 0; x < img->width; x++) {
 			size_t offset = (size_t)y * row_stride + (size_t)x * 3;
 
+			unsigned int alpha, nalpha;
+
 			RGetPixel(img, x, y, &pixel);
-			/* Handle transparent pixels by converting them to white
-			 * since JPEG doesn't support transparency */
-			if (pixel.alpha == 0) {
-				buffer[offset + 0] = 255; /* white red */
-				buffer[offset + 1] = 255; /* white green */
-				buffer[offset + 2] = 255; /* white blue */
-			} else {
-				buffer[offset + 0] = pixel.red;
-				buffer[offset + 1] = pixel.green;
-				buffer[offset + 2] = pixel.blue;
-			}
+			alpha = pixel.alpha;
+			nalpha = 255 - alpha;
+			buffer[offset + 0] = (pixel.red * alpha + 255 * nalpha) / 255;
+			buffer[offset + 1] = (pixel.green * alpha + 255 * nalpha) / 255;
+			buffer[offset + 2] = (pixel.blue * alpha + 255 * nalpha) / 255;
 		}
 	}
 
-	/* Setup Exception handling */
-	cinfo.err = jpeg_std_error(&jerr);
-
-	/* Initialize cinfo structure */
-	jpeg_create_compress(&cinfo);
-
-	/* Set up custom memory destination */
-	mem_data.out_buf = out_buf;
-	mem_data.out_size = out_size;
-	jpeg_dest.init_destination = jpeg_init_mem_destination;
-	jpeg_dest.empty_output_buffer = jpeg_empty_mem_output_buffer;
-	jpeg_dest.term_destination = jpeg_term_mem_destination;
-	cinfo.dest = &jpeg_dest;
-	cinfo.dest->next_output_byte = NULL;
-	cinfo.dest->free_in_buffer = 0;
-	cinfo.client_data = &mem_data;
-
-	cinfo.image_width = img->width;
-	cinfo.image_height = img->height;
-	cinfo.input_components = 3;
-	cinfo.in_color_space = JCS_RGB;
-
-	jpeg_set_defaults(&cinfo);
-	jpeg_set_quality(&cinfo, 85, TRUE);
-	jpeg_start_compress(&cinfo, TRUE);
-
-	/* Set title if any */
-	if (title)
-		jpeg_write_marker(&cinfo, JPEG_COM, (const JOCTET*)title, strlen(title));
-
-	while (cinfo.next_scanline < cinfo.image_height) {
-		row_pointer = (JSAMPROW) &buffer[(size_t)cinfo.next_scanline * row_stride];
-		jpeg_write_scanlines(&cinfo, &row_pointer, 1);
-	}
-
-	jpeg_finish_compress(&cinfo);
-	jpeg_destroy_compress(&cinfo);
-	
-	/* Clean */
+	ok = jpeg_write_memory(buffer, row_stride, img->width, img->height, title, out_buf, out_size);
 	free(buffer);
 
-	return 1;
+	return ok;
 }
 
 /*
@@ -186,6 +247,7 @@ int RSaveJPEG(RImage *img, const char *filename, char *title)
 	unsigned char *jpeg_data;
 	size_t jpeg_size;
 	size_t written;
+	int failed;
 
 	/* Generate JPEG data in memory */
 	if (!RSaveRawJPEG(img, title, &jpeg_data, &jpeg_size)) {
@@ -201,10 +263,12 @@ int RSaveJPEG(RImage *img, const char *filename, char *title)
 	}
 
 	written = fwrite(jpeg_data, 1, jpeg_size, file);
-	fclose(file);
+	failed = ferror(file);
+	if (fclose(file) != 0)
+		failed = 1;
 	free(jpeg_data);
-
-	if (written != jpeg_size) {
+	if (failed || written != jpeg_size) {
+		unlink(filename);
 		RErrorCode = RERR_WRITE;
 		return 0;
 	}

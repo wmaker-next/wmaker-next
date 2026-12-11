@@ -33,7 +33,7 @@
 
 char *WRasterLibVersion = "0.9";
 
-int RErrorCode = RERR_NONE;
+_Thread_local int RErrorCode = RERR_NONE;
 
 #define HAS_ALPHA(I)	((I)->format == RRGBAFormat)
 
@@ -262,29 +262,49 @@ void RCombineImagesWithOpaqueness(RImage * image, RImage * src, int opaqueness)
 #undef COP
 }
 
-static int calculateCombineArea(RImage *des, int *sx, int *sy, unsigned int *swidth,
+static int calculateCombineArea(RImage *des, RImage *src, int *sx, int *sy, unsigned int *swidth,
 				unsigned int *sheight, int *dx, int *dy)
 {
 	int width = (int)*swidth, height = (int)*sheight;
 
 	if (*dx < 0) {
-		*sx = -*dx;
+		*sx += -*dx;
 		width = width + *dx;
 		*dx = 0;
 	}
 
-	if (*dx + width > des->width) {
-		width = des->width - *dx;
-	}
-
 	if (*dy < 0) {
-		*sy = -*dy;
+		*sy += -*dy;
 		height = height + *dy;
 		*dy = 0;
 	}
 
-	if (*dy + height > des->height) {
+	if (*sx < 0) {
+		width += *sx;
+		*dx += -*sx;
+		*sx = 0;
+	}
+
+	if (*sy < 0) {
+		height += *sy;
+		*dy += -*sy;
+		*sy = 0;
+	}
+
+	if (*dx + width > des->width)
+		width = des->width - *dx;
+
+	if (*dy + height > des->height)
 		height = des->height - *dy;
+
+	if (*sx >= src->width || *sy >= src->height) {
+		width = 0;
+		height = 0;
+	} else {
+		if (width > src->width - *sx)
+			width = src->width - *sx;
+		if (height > src->height - *sy)
+			height = src->height - *sy;
 	}
 
 	if (height > 0 && width > 0) {
@@ -303,7 +323,7 @@ void RCombineArea(RImage * image, RImage * src, int sx, int sy, unsigned width, 
 	unsigned char *s;
 	int alpha, calpha;
 
-	if (!calculateCombineArea(image, &sx, &sy, &width, &height, &dx, &dy))
+	if (!calculateCombineArea(image, src, &sx, &sy, &width, &height, &dx, &dy))
 		return;
 
 	if (!HAS_ALPHA(src)) {
@@ -381,7 +401,7 @@ void RCopyArea(RImage * image, RImage * src, int sx, int sy, unsigned width, uns
 	unsigned char *d;
 	unsigned char *s;
 
-	if (!calculateCombineArea(image, &sx, &sy, &width, &height, &dx, &dy))
+	if (!calculateCombineArea(image, src, &sx, &sy, &width, &height, &dx, &dy))
 		return;
 
 	if (!HAS_ALPHA(src)) {
@@ -418,13 +438,13 @@ void RCopyArea(RImage * image, RImage * src, int sx, int sy, unsigned width, uns
 	} else {
 		int dalpha = HAS_ALPHA(image);
 
-		swi = src->width * 4;
+		swi = (src->width - width) * 4;
 		s = src->data + (sy * (int)src->width + sx) * 4;
 		if (dalpha) {
-			dwi = image->width * 4;
+			dwi = (image->width - width) * 4;
 			d = image->data + (dy * (int)image->width + dx) * 4;
 		} else {
-			dwi = image->width * 3;
+			dwi = (image->width - width) * 3;
 			d = image->data + (dy * (int)image->width + dx) * 3;
 		}
 
@@ -459,7 +479,7 @@ RCombineAreaWithOpaqueness(RImage * image, RImage * src, int sx, int sy,
 	int dalpha = HAS_ALPHA(image);
 	int dch = (dalpha ? 4 : 3);
 
-	if (!calculateCombineArea(image, &sx, &sy, &width, &height, &dx, &dy))
+	if (!calculateCombineArea(image, src, &sx, &sy, &width, &height, &dx, &dy))
 		return;
 
 	d = image->data + (dy * image->width + dx) * dch;
@@ -553,7 +573,7 @@ void RCombineImageWithColor(RImage * image, const RColor * color)
 		d++;
 		*d = (((int)*d * alpha) + (b * nalpha)) / 255;
 		d++;
-		d++;
+		*d++ = 255;
 	}
 }
 

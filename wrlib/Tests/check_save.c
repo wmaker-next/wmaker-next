@@ -160,6 +160,134 @@ static void test_png_alpha(RContext *context, const char *path)
 }
 #endif
 
+#ifdef USE_JPEG
+static void test_jpeg_alpha_blend(RContext *context, const char *path)
+{
+	RImage *img;
+	RImage *decoded;
+	int x, y;
+
+	img = RCreateImage(30, 10, 1);
+	CHECK(img != NULL);
+	if (!img)
+		return;
+	for (y = 0; y < 10; y++)
+		for (x = 0; x < 30; x++) {
+			unsigned char *p = img->data + (y * 30 + x) * 4;
+
+			if (x < 10) {
+				p[0] = 200; p[1] = 0; p[2] = 0; p[3] = 0;
+			} else if (x < 20) {
+				p[0] = 0; p[1] = 200; p[2] = 0; p[3] = 128;
+			} else {
+				p[0] = 0; p[1] = 0; p[2] = 200; p[3] = 255;
+			}
+		}
+
+	CHECK(RSaveTitledImage(img, path, "jpg", NULL) != 0);
+	decoded = RLoadImage(context, path, 0);
+	CHECK(decoded != NULL);
+	if (decoded) {
+		unsigned char *p0 = decoded->data + (5 * decoded->width + 5) * 3;
+		unsigned char *p1 = decoded->data + (5 * decoded->width + 15) * 3;
+		unsigned char *p2 = decoded->data + (5 * decoded->width + 25) * 3;
+
+		CHECK(abs((int)p0[0] - 255) <= 20 && abs((int)p0[1] - 255) <= 20 && abs((int)p0[2] - 255) <= 20);
+		CHECK(abs((int)p1[0] - 127) <= 25 && abs((int)p1[1] - 227) <= 25 && abs((int)p1[2] - 127) <= 25);
+		CHECK(abs((int)p2[0] - 0) <= 20 && abs((int)p2[1] - 0) <= 20 && abs((int)p2[2] - 200) <= 20);
+		RReleaseImage(decoded);
+	}
+	RReleaseImage(img);
+}
+
+static void test_jpeg_huge_title(RImage *img, const char *path)
+{
+	char *title = malloc(70000);
+
+	CHECK(title != NULL);
+	if (!title)
+		return;
+	memset(title, 'a', 69999);
+	title[69999] = '\0';
+	CHECK(RSaveTitledImage(img, path, "jpg", title) != 0);
+	free(title);
+}
+#endif
+
+static void test_write_failures(RImage *img)
+{
+#ifdef USE_PNG
+	CHECK(RSaveTitledImage(img, "/dev/full", "png", NULL) == 0);
+#endif
+#ifdef USE_JPEG
+	CHECK(RSaveTitledImage(img, "/dev/full", "jpg", NULL) == 0);
+#endif
+	CHECK(RSaveTitledImage(img, "/dev/full", "XPM", NULL) == 0);
+}
+
+static void test_xpm_palette(RContext *context, const char *path, const char *bigpath)
+{
+	RImage *img;
+	RImage *big;
+	RImage *decoded;
+	int i;
+
+	img = RCreateImage(3, 2, 1);
+	CHECK(img != NULL);
+	if (!img)
+		return;
+	for (i = 0; i < 6; i++) {
+		img->data[i * 4 + 0] = 10 + i;
+		img->data[i * 4 + 1] = 50 + i;
+		img->data[i * 4 + 2] = 90 + i;
+		img->data[i * 4 + 3] = 255;
+	}
+	img->data[3] = 0;
+	CHECK(RSaveTitledImage(img, path, "XPM", NULL) != 0);
+	decoded = RLoadImage(context, path, 0);
+	CHECK(decoded != NULL);
+	if (decoded) {
+		CHECK(decoded->data[3] == 0);
+		CHECK(decoded->data[4] == 11 && decoded->data[5] == 51 && decoded->data[6] == 91 && decoded->data[7] == 255);
+		CHECK(decoded->data[20] == 15 && decoded->data[21] == 55 && decoded->data[22] == 95);
+		RReleaseImage(decoded);
+	}
+	RReleaseImage(img);
+
+	big = RCreateImage(256, 256, 0);
+	CHECK(big != NULL);
+	if (!big)
+		return;
+	for (i = 0; i < 256 * 256; i++) {
+		big->data[i * 3 + 0] = i & 255;
+		big->data[i * 3 + 1] = (i >> 8) & 255;
+		big->data[i * 3 + 2] = 0;
+	}
+	CHECK(RSaveTitledImage(big, path, "XPM", NULL) != 0);
+	decoded = RLoadImage(context, path, 0);
+	CHECK(decoded != NULL);
+	if (decoded) {
+		unsigned char *last = decoded->data + (255 * 256 + 255) * 3;
+
+		CHECK(last[0] == 255 && last[1] == 255 && last[2] == 0);
+		RReleaseImage(decoded);
+	}
+	RReleaseImage(big);
+
+	big = RCreateImage(257, 257, 0);
+	CHECK(big != NULL);
+	if (!big)
+		return;
+	for (i = 0; i < 257 * 257; i++) {
+		big->data[i * 3 + 0] = i & 255;
+		big->data[i * 3 + 1] = (i >> 8) & 255;
+		big->data[i * 3 + 2] = (i >> 16) & 255;
+	}
+	CHECK(RSaveTitledImage(big, bigpath, "XPM", NULL) == 0);
+	CHECK(access(bigpath, F_OK) != 0);
+	RReleaseImage(big);
+}
+
 int main(void)
 {
 	RImage *img;
@@ -168,6 +296,8 @@ int main(void)
 	char png_path[256];
 	char jpg_path[256];
 	char alpha_path[256];
+	char xpm_path[256];
+	char palette_path[256];
 	int encoded = 0;
 	int i;
 
@@ -197,6 +327,8 @@ int main(void)
 	snprintf(png_path, sizeof(png_path), "%s/save.png", tmpdir);
 	snprintf(jpg_path, sizeof(jpg_path), "%s/save.jpg", tmpdir);
 	snprintf(alpha_path, sizeof(alpha_path), "%s/alpha.png", tmpdir);
+	snprintf(xpm_path, sizeof(xpm_path), "%s/save.xpm", tmpdir);
+	snprintf(palette_path, sizeof(palette_path), "%s/palette.xpm", tmpdir);
 
 #ifdef USE_PNG
 	CHECK(RSaveTitledImage(img, png_path, "png", "check_save") != 0);
@@ -209,7 +341,12 @@ int main(void)
 	CHECK(RSaveTitledImage(img, jpg_path, "jpg", "check_save") != 0);
 	expect_roundtrip(&context, "JPEG", img, jpg_path, "JPEG");
 	encoded++;
+	test_jpeg_alpha_blend(&context, alpha_path);
+	test_jpeg_huge_title(img, jpg_path);
 #endif
+
+	test_write_failures(img);
+	test_xpm_palette(&context, xpm_path, palette_path);
 
 	if (!encoded) {
 		fprintf(stderr, "SKIP: neither PNG nor JPEG encoder is enabled\n");
@@ -221,6 +358,8 @@ int main(void)
 	unlink(png_path);
 	unlink(jpg_path);
 	unlink(alpha_path);
+	unlink(xpm_path);
+	unlink(palette_path);
 	RReleaseImage(img);
 	rmdir(tmpdir);
 
