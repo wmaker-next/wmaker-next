@@ -92,6 +92,9 @@ xcb_xfixes_fetch_region_reply(xcb_connection_t *c,
 		injected = true;
 	}
 	reply = real_reply(c, cookie, error);
+	if (reply && xcb_xfixes_fetch_region_rectangles_length(reply) >= 32)
+		fprintf(stderr, "comp-damage: fragmented count=%d\n",
+			xcb_xfixes_fetch_region_rectangles_length(reply));
 	if (injected) {
 		xcb_rectangle_t *rects;
 		int count, i;
@@ -161,6 +164,27 @@ static int wait_pixel(Display *dpy, Window root, int x, int y, unsigned long exp
 	return -1;
 }
 
+static int check_pieces(Display *dpy, Window root, int count, int shifted)
+{
+	XImage *image;
+	unsigned long black = BlackPixel(dpy, DefaultScreen(dpy));
+	unsigned long white = WhitePixel(dpy, DefaultScreen(dpy));
+	int i, x, y, ok = 1;
+
+	image = XGetImage(dpy, root, 100, 100, 160, 100, AllPlanes, ZPixmap);
+	if (!image)
+		return 0;
+	for (i = 0; i < count; i++) {
+		x = 8 + (i % 10) * 12;
+		y = 8 + (i / 10) * 12;
+		if (XGetPixel(image, x, y) != (shifted ? black : white)
+		    || XGetPixel(image, x + 5, y) != (shifted ? white : black))
+			ok = 0;
+	}
+	XDestroyImage(image);
+	return ok;
+}
+
 int main(int argc, char **argv)
 {
 	Display *dpy;
@@ -168,7 +192,8 @@ int main(int argc, char **argv)
 	XSetWindowAttributes attr;
 	GC gc;
 	FILE *fp;
-	int elapsed;
+	XRectangle pieces[60], shifted[60];
+	int elapsed, i, stage, count;
 
 	if (argc != 2) {
 		fprintf(stderr, "comp-damage: expected exactly one argument\n");
@@ -221,6 +246,72 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	printf("damage published after %d ms\n", elapsed);
+
+	XSetForeground(dpy, gc, BlackPixel(dpy, DefaultScreen(dpy)));
+	XFillRectangle(dpy, win, gc, 0, 0, 160, 100);
+	XSync(dpy, False);
+	if (wait_pixel(dpy, root, 200, 130, BlackPixel(dpy, DefaultScreen(dpy))) < 0) {
+		fprintf(stderr, "comp-damage: fragmented test reset failed\n");
+		return 1;
+	}
+	sleep_ms(100);
+	for (i = 0; i < 60; i++) {
+		pieces[i].x = 8 + (i % 10) * 12;
+		pieces[i].y = 8 + (i / 10) * 12;
+		pieces[i].width = 4;
+		pieces[i].height = 4;
+		shifted[i] = pieces[i];
+		shifted[i].x += 5;
+	}
+	for (stage = 0; stage < 3; stage++) {
+		count = stage == 0 ? 32 : stage == 1 ? 33 : 60;
+		XSetForeground(dpy, gc, WhitePixel(dpy, DefaultScreen(dpy)));
+		XGrabServer(dpy);
+		for (i = 0; i < count; i++) {
+			XFillRectangle(dpy, win, gc, pieces[i].x, pieces[i].y, 4, 4);
+			XSync(dpy, False);
+		}
+		XUngrabServer(dpy);
+		XSync(dpy, False);
+		for (i = 0; i < 200 && !check_pieces(dpy, root, count, 0); i++)
+			sleep_ms(10);
+		if (i == 200) {
+			fprintf(stderr, "comp-damage: fragmented redraw failed for %d pieces\n", count);
+			return 1;
+		}
+		sleep_ms(10);
+		if (stage < 2) {
+			XSetForeground(dpy, gc, BlackPixel(dpy, DefaultScreen(dpy)));
+			XFillRectangle(dpy, win, gc, 0, 0, 160, 100);
+			XSync(dpy, False);
+			if (wait_pixel(dpy, root, 108, 108,
+				       BlackPixel(dpy, DefaultScreen(dpy))) < 0) {
+				fprintf(stderr, "comp-damage: fragmented test reset failed\n");
+				return 1;
+			}
+			sleep_ms(100);
+		}
+	}
+	XGrabServer(dpy);
+	XSetForeground(dpy, gc, BlackPixel(dpy, DefaultScreen(dpy)));
+	for (i = 0; i < 60; i++) {
+		XFillRectangle(dpy, win, gc, pieces[i].x, pieces[i].y, 4, 4);
+		XSync(dpy, False);
+	}
+	XSetForeground(dpy, gc, WhitePixel(dpy, DefaultScreen(dpy)));
+	for (i = 0; i < 60; i++) {
+		XFillRectangle(dpy, win, gc, shifted[i].x, shifted[i].y, 4, 4);
+		XSync(dpy, False);
+	}
+	XUngrabServer(dpy);
+	XSync(dpy, False);
+	for (i = 0; i < 200 && !check_pieces(dpy, root, 60, 1); i++)
+		sleep_ms(10);
+	if (i == 200) {
+		fprintf(stderr, "comp-damage: fragmented move left stale pixels\n");
+		return 1;
+	}
+	sleep_ms(100);
 
 	attr.background_pixel = WhitePixel(dpy, DefaultScreen(dpy));
 	second = XCreateWindow(dpy, root, 300, 100, 160, 100, 0,

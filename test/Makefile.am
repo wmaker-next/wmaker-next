@@ -23,6 +23,6 @@ EXTRA_DIST += accent-picker-drive.sh accent-picker-client.c
 EXTRA_DIST += opacity-session-drive.sh
 EXTRA_DIST += comp-cover-client.c
 EXTRA_DIST += comp-burst-client.c
-EXTRA_DIST += comp-damage-client.c comp-damage-drive.sh comp-pause-drive.sh
+EXTRA_DIST += comp-damage-client.c comp-damage-drive.sh comp-kaboom-inject.c comp-kaboom-drive.sh comp-pause-drive.sh
 EXTRA_DIST += comp-crtc-client.c
 EXTRA_DIST += osd-watcher.c

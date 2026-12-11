@@ -79,6 +79,10 @@ cat >"$RUNTIME/home/Defaults/WCompositor" <<'DOMAIN'
 DOMAIN
 
 PRELOAD="$RUNTIME/inject.so"
+SWAP_OPTION=--no-present
+if [ "${COMP_DAMAGE_FORCE_SWAP:-0}" = 1 ]; then
+	SWAP_OPTION=--force-swap
+fi
 if ldd "$WMCOMPD" 2>/dev/null | grep -q libasan; then
 	ASAN_LIB=$(${CC:-cc} -print-file-name=libasan.so)
 	[ -f "$ASAN_LIB" ] || fatal "cannot locate AddressSanitizer runtime"
@@ -89,7 +93,7 @@ DISPLAY=$DPY HOME="$RUNTIME/home" WMAKER_USER_ROOT="$RUNTIME/home" \
 	LD_LIBRARY_PATH="$ROOT/WINGs/.libs:$ROOT/wrlib/.libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 	LD_PRELOAD="$PRELOAD" WMCOMPD_TEST_DAMAGE_MARKER="$RUNTIME/marker" \
 	ASAN_OPTIONS="$(drive_asan_options)" \
-	"$WMCOMPD" --no-present --debug >"$COMPLOG" 2>&1 < /dev/null &
+	"$WMCOMPD" "$SWAP_OPTION" --debug --metrics >"$COMPLOG" 2>&1 < /dev/null &
 COMP_PID=$!
 echo "$COMP_PID comp" >> "$PIDFILE"
 wait_for 50 grep -q 'refresh-limited fallback' "$COMPLOG" || fatal "wmcompd did not start"
@@ -98,4 +102,18 @@ DISPLAY=$DPY "$RUNTIME/client" "$RUNTIME/marker" >"$CLIENTLOG" 2>&1 \
 	|| fatal "damage client failed"
 grep -q 'comp-damage: injection region=fresh' "$COMPLOG" \
 	|| fatal "previous damage was not removed from the region"
-printf 'PASS: fresh damage, queued redraw and vanished-window repaint\n'
+awk '
+	/comp-damage: fragmented count=/ {
+		split($3, a, "=")
+		count = a[2]
+		next
+	}
+	count && /event=frame / {
+		if (count == 32 && $0 ~ /damage_rects=32 full=0/) precise = 1
+		if (count == 33 && $0 ~ /damage_rects=1 full=0/) collapsed = 1
+		if (count >= 60 && $0 ~ /damage_rects=1 full=0/) burst = 1
+		count = 0
+	}
+	END { exit !(precise && collapsed && burst) }
+' "$COMPLOG" || fatal "damage clipping did not honor the fragmentation threshold"
+printf 'PASS: fresh, fragmented and queued damage, swap repair and vanished-window repaint\n'
