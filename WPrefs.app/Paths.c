@@ -288,6 +288,8 @@ static void createPanel(Panel * p)
 
 	panel->black = WMBlackColor(scr);
 	panel->gray = WMGrayColor(scr);
+	if (panel->red)
+		WMReleaseColor(panel->red);
 	panel->red = WMCreateRGBColor(scr, 0xffff, 0, 0, true);
 	panel->font = WMSystemFontOfSize(scr, 12);
 
@@ -397,6 +399,20 @@ static void createPanel(Panel * p)
 	showData(panel);
 }
 
+static void prepareForClose(Panel *p)
+{
+	_Panel *panel = (_Panel *) p;
+
+	if (panel->red)
+		WMReleaseColor(panel->red);
+	if (panel->black)
+		WMReleaseColor(panel->black);
+	if (panel->gray)
+		WMReleaseColor(panel->gray);
+	if (panel->font)
+		WMReleaseFont(panel->font);
+}
+
 Panel *InitPaths(WMWidget *parent)
 {
 	_Panel *panel;
@@ -412,6 +428,7 @@ Panel *InitPaths(WMWidget *parent)
 	panel->callbacks.createWidgets = createPanel;
 	panel->callbacks.updateDomain = storeData;
 	panel->callbacks.undoChanges = showData;
+	panel->callbacks.prepareForClose = prepareForClose;
 
 	AddSection(panel, ICON_FILE);
 
