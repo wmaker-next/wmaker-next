@@ -27,8 +27,13 @@
 #include <math.h>
 #include <time.h>
 
+#ifdef USE_XSHAPE
+#include <xcb/shape.h>
+#endif
+
 #include <cairo-xcb.h>
 
+#include <WINGs/WINGsP.h>
 #include <wraster.h>
 
 #include "WindowMaker.h"
@@ -63,8 +68,15 @@ void DoKaboom(WScreen * scr, xcb_window_t win, int x, int y)
 	char pvx[PIECES], pvy[PIECES];
 	/* in MkLinux/PPC gcc seems to think that char is unsigned? */
 	signed char ax[PIECES], ay[PIECES];
-	cairo_surface_t *snap, *ws, *root;
+	cairo_surface_t *snap, *ws, *root, *osurf;
 	cairo_t *cr;
+	xcb_window_t overlay;
+	xcb_pixmap_t overlay_buf = XCB_NONE;
+	xcb_gcontext_t overlay_gc = XCB_NONE;
+	xcb_void_cookie_t cookie;
+	xcb_generic_error_t *error;
+	int last_x1 = 0, last_y1 = 0, last_x2 = 0, last_y2 = 0;
+	bool composited, use_overlay;
 
 	/* the icon core window is at rc->xvisual, and painting the root
 	 * through the same visual works whenever its depth matches the
@@ -75,6 +87,22 @@ void DoKaboom(WScreen * scr, xcb_window_t win, int x, int y)
 		xcb_unmap_window(wdisp->conn, win);
 		return;
 	}
+
+	/* the compositor owns the root pixmap. Pieces drawn there never
+	 * enter its frames, so use an overlay window or skip */
+	composited = W_ScreenCheckCompositor(scr->wmscreen) != 0;
+	use_overlay = false;
+#ifdef USE_XSHAPE
+	use_overlay = composited && rc->xvisual_argb && scr->wmscreen->visual_argb
+	    && wdisp->xext.shape.supported;
+#endif
+	if (composited && !use_overlay) {
+		xcb_unmap_window(wdisp->conn, win);
+		return;
+	}
+	overlay = XCB_NONE;
+	osurf = NULL;
+	root = NULL;
 
 	/* pull a client-side copy while the window is still mapped so
 	 * the pieces stay valid after the unmap below */
@@ -92,9 +120,89 @@ void DoKaboom(WScreen * scr, xcb_window_t win, int x, int y)
 		return;
 	}
 
-	root = cairo_xcb_surface_create(rc->xc, (xcb_drawable_t)scr->root_win,
-					rc->xvisual, sw, sh);
-	cr = cairo_create(root);
+	if (use_overlay) {
+		overlay = xcb_generate_id(wdisp->conn);
+		cookie = xcb_create_window_checked(wdisp->conn, 32, overlay, scr->root_win, 0, 0,
+						   sw, sh, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT,
+						   scr->wmscreen->visual_argb->visual_id,
+						   XCB_CW_BACK_PIXEL | XCB_CW_BORDER_PIXEL
+						   | XCB_CW_OVERRIDE_REDIRECT | XCB_CW_COLORMAP,
+						   (const uint32_t[]){ 0, 0, true, rc->cmap_argb });
+		error = xcb_request_check(wdisp->conn, cookie);
+		if (error) {
+			wwarning("cannot create explosion overlay: X error %u", error->error_code);
+			free(error);
+			cairo_surface_destroy(snap);
+			xcb_unmap_window(wdisp->conn, win);
+			return;
+		}
+#ifdef USE_XSHAPE
+		xcb_shape_rectangles(wdisp->conn, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT,
+				     XCB_CLIP_ORDERING_UNSORTED, overlay, 0, 0, 0, NULL);
+#endif
+		overlay_buf = xcb_generate_id(wdisp->conn);
+		cookie = xcb_create_pixmap_checked(wdisp->conn, 32, overlay_buf, overlay, sw, sh);
+		error = xcb_request_check(wdisp->conn, cookie);
+		if (error) {
+			wwarning("cannot create explosion buffer: X error %u", error->error_code);
+			free(error);
+			xcb_destroy_window(wdisp->conn, overlay);
+			cairo_surface_destroy(snap);
+			xcb_unmap_window(wdisp->conn, win);
+			return;
+		}
+		overlay_gc = xcb_generate_id(wdisp->conn);
+		cookie = xcb_create_gc_checked(wdisp->conn, overlay_gc, overlay_buf,
+					       XCB_GC_GRAPHICS_EXPOSURES, (const uint32_t[]){ 0 });
+		error = xcb_request_check(wdisp->conn, cookie);
+		if (error) {
+			wwarning("cannot create explosion graphics context: X error %u", error->error_code);
+			free(error);
+			xcb_free_pixmap(wdisp->conn, overlay_buf);
+			xcb_destroy_window(wdisp->conn, overlay);
+			cairo_surface_destroy(snap);
+			xcb_unmap_window(wdisp->conn, win);
+			return;
+		}
+		osurf = cairo_xcb_surface_create(rc->xc, overlay_buf,
+						 rc->xvisual_argb, sw, sh);
+		if (cairo_surface_status(osurf) != CAIRO_STATUS_SUCCESS) {
+			wwarning("cannot create explosion drawing surface: %s",
+				 cairo_status_to_string(cairo_surface_status(osurf)));
+			cairo_surface_destroy(osurf);
+			xcb_free_gc(wdisp->conn, overlay_gc);
+			xcb_free_pixmap(wdisp->conn, overlay_buf);
+			xcb_destroy_window(wdisp->conn, overlay);
+			cairo_surface_destroy(snap);
+			xcb_unmap_window(wdisp->conn, win);
+			return;
+		}
+		cr = cairo_create(osurf);
+		cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+		cairo_set_source_rgba(cr, 0, 0, 0, 0);
+		cairo_paint(cr);
+		cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+		cairo_surface_flush(osurf);
+		xcb_configure_window(wdisp->conn, overlay, XCB_CONFIG_WINDOW_STACK_MODE, (const uint32_t[]){ XCB_STACK_MODE_ABOVE });
+		cookie = xcb_map_window_checked(wdisp->conn, overlay);
+		error = xcb_request_check(wdisp->conn, cookie);
+		if (error) {
+			wwarning("cannot map explosion overlay: X error %u", error->error_code);
+			free(error);
+			cairo_destroy(cr);
+			cairo_surface_destroy(osurf);
+			xcb_free_gc(wdisp->conn, overlay_gc);
+			xcb_free_pixmap(wdisp->conn, overlay_buf);
+			xcb_destroy_window(wdisp->conn, overlay);
+			cairo_surface_destroy(snap);
+			xcb_unmap_window(wdisp->conn, win);
+			return;
+		}
+	} else {
+		root = cairo_xcb_surface_create(rc->xc, (xcb_drawable_t)scr->root_win,
+						rc->xvisual, sw, sh);
+		cr = cairo_create(root);
+	}
 
 	for (i = 0, k = 0; i < isize / ICON_KABOOM_PIECE_SIZE && k < PIECES; i++) {
 		for (j = 0; j < isize / ICON_KABOOM_PIECE_SIZE && k < PIECES; j++) {
@@ -121,17 +229,29 @@ void DoKaboom(WScreen * scr, xcb_window_t win, int x, int y)
 	j = k;
 	while (k > 0) {
 		xcb_generic_event_t *foo = NULL;
+		int x1 = sw, y1 = sh, x2 = 0, y2 = 0;
+		int copy_x1, copy_y1, copy_x2, copy_y2;
 
 		if (WXEvqTakeTyped(wdisp->conn, XCB_BUTTON_PRESS, XCB_NONE, &foo)) {
 			WXEvqPutBack(foo);
-			xcb_clear_area(wdisp->conn, 0, scr->root_win, 0, 0, 0, 0);
+			if (!use_overlay)
+				xcb_clear_area(wdisp->conn, 0, scr->root_win, 0, 0, 0, 0);
 			break;
 		}
 
+		if (use_overlay && last_x2 > last_x1 && last_y2 > last_y1) {
+			cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+			cairo_set_source_rgba(cr, 0, 0, 0, 0);
+			cairo_rectangle(cr, last_x1, last_y1,
+					last_x2 - last_x1, last_y2 - last_y1);
+			cairo_fill(cr);
+			cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+		}
 		for (i = 0; i < j; i++) {
 			if (ax[i] >= 0) {
 				int _px = px[i] >> KAB_PRECISION;
-				xcb_clear_area(wdisp->conn, false, scr->root_win, _px, py[i], ICON_KABOOM_PIECE_SIZE, ICON_KABOOM_PIECE_SIZE);
+				if (!use_overlay)
+					xcb_clear_area(wdisp->conn, false, scr->root_win, _px, py[i], ICON_KABOOM_PIECE_SIZE, ICON_KABOOM_PIECE_SIZE);
 				px[i] += pvx[i];
 				py[i] += pvy[i];
 				_px = px[i] >> KAB_PRECISION;
@@ -146,18 +266,64 @@ void DoKaboom(WScreen * scr, xcb_window_t win, int x, int y)
 					cairo_rectangle(cr, _px, py[i],
 						ICON_KABOOM_PIECE_SIZE, ICON_KABOOM_PIECE_SIZE);
 					cairo_fill(cr);
+					if (use_overlay && _px < sw && py[i] < sh
+					    && _px + ICON_KABOOM_PIECE_SIZE > 0
+					    && py[i] + ICON_KABOOM_PIECE_SIZE > 0) {
+						if (_px < x1)
+							x1 = _px > 0 ? _px : 0;
+						if (py[i] < y1)
+							y1 = py[i] > 0 ? py[i] : 0;
+						if (_px + ICON_KABOOM_PIECE_SIZE > x2)
+							x2 = _px + ICON_KABOOM_PIECE_SIZE < sw ?
+								_px + ICON_KABOOM_PIECE_SIZE : sw;
+						if (py[i] + ICON_KABOOM_PIECE_SIZE > y2)
+							y2 = py[i] + ICON_KABOOM_PIECE_SIZE < sh ?
+								py[i] + ICON_KABOOM_PIECE_SIZE : sh;
+					}
 				}
 			}
 		}
 
-		cairo_surface_flush(root);
+		cairo_surface_flush(use_overlay ? osurf : root);
+		if (use_overlay) {
+			copy_x1 = x1;
+			copy_y1 = y1;
+			copy_x2 = x2;
+			copy_y2 = y2;
+			if (last_x2 > last_x1 && last_y2 > last_y1) {
+				if (last_x1 < copy_x1)
+					copy_x1 = last_x1;
+				if (last_y1 < copy_y1)
+					copy_y1 = last_y1;
+				if (last_x2 > copy_x2)
+					copy_x2 = last_x2;
+				if (last_y2 > copy_y2)
+					copy_y2 = last_y2;
+			}
+			if (copy_x2 > copy_x1 && copy_y2 > copy_y1)
+				xcb_copy_area(wdisp->conn, overlay_buf, overlay, overlay_gc,
+					      copy_x1, copy_y1, copy_x1, copy_y1,
+					      copy_x2 - copy_x1, copy_y2 - copy_y1);
+			last_x1 = x1;
+			last_y1 = y1;
+			last_x2 = x2;
+			last_y2 = y2;
+		}
 		wXFlush(wdisp->conn);
 		wusleep(MINIATURIZE_ANIMATION_DELAY_Z * 2);
 	}
 
 	cairo_destroy(cr);
-	cairo_surface_destroy(root);
+	if (use_overlay) {
+		cairo_surface_destroy(osurf);
+		xcb_free_gc(wdisp->conn, overlay_gc);
+		xcb_free_pixmap(wdisp->conn, overlay_buf);
+		xcb_destroy_window(wdisp->conn, overlay);
+	} else {
+		cairo_surface_destroy(root);
+	}
 	cairo_surface_destroy(snap);
+	wXFlush(wdisp->conn);
 #endif	/* NORMAL_ICON_KABOOM */
 }
 
