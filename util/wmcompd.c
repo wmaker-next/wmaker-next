@@ -80,6 +80,7 @@
 #define MAX_OPAQUE_REGION_RECTS 128
 #define OCC_MAX_RECTS 128
 #define MAX_DAMAGE_FETCH_RECTS 256
+#define MAX_DAMAGE_PAINT_RECTS 32
 #define MAX_TREE_CHILDREN 512
 #define MAX_TREE_DEPTH 6
 #define MAX_RANDR_CRTCS 64
@@ -1846,9 +1847,8 @@ static void damage_region_destroy(struct root_screen *s)
 	s->swap_region = XCB_XFIXES_REGION_NONE;
 }
 
-/* fetch the accumulated region. A region with more rectangles than the
- * cap is collapsed to its bounding box, which over-paints but stays
- * correct. Returns -1 when the server could not answer */
+/* Fetch and consume the accumulated region. Fragmented damage is painted
+ * as one bounding box to avoid expensive Cairo clips. */
 static int damage_fetch_rects(struct root_screen *s, xcb_rectangle_t *out,
 			      int max)
 {
@@ -1869,10 +1869,6 @@ static int damage_fetch_rects(struct root_screen *s, xcb_rectangle_t *out,
 				      xcb_xfixes_fetch_region_rectangles(rep));
 		xcb_xfixes_subtract_region(g.conn, s->damage_region,
 					    s->damage_scratch, s->damage_region);
-		/* the frame needs its own region for the async Present;
-		 * the scratch region is reused by damage consumers */
-		xcb_xfixes_set_region(g.conn, s->frame_region, (uint32_t)n,
-				      xcb_xfixes_fetch_region_rectangles(rep));
 	} else {
 		xcb_xfixes_set_region(g.conn, s->damage_region, 0, NULL);
 		xcb_xfixes_set_region(g.conn, s->frame_region, 0, NULL);
@@ -1882,11 +1878,11 @@ static int damage_fetch_rects(struct root_screen *s, xcb_rectangle_t *out,
 		free(rep);
 		return 0;
 	}
-	if (n > max) {
-		int x1 = rects[0].x, y1 = rects[0].y;
-		int x2 = x1 + rects[0].width, y2 = y1 + rects[0].height;
+	if (n > max || n > MAX_DAMAGE_PAINT_RECTS) {
+		int x1 = s->width, y1 = s->height;
+		int x2 = 0, y2 = 0;
 
-		for (i = 1; i < n; i++) {
+		for (i = 0; i < n; i++) {
 			int rx2 = rects[i].x + rects[i].width;
 			int ry2 = rects[i].y + rects[i].height;
 
@@ -1899,14 +1895,33 @@ static int damage_fetch_rects(struct root_screen *s, xcb_rectangle_t *out,
 			if (ry2 > y2)
 				y2 = ry2;
 		}
+		if (x1 < 0)
+			x1 = 0;
+		if (y1 < 0)
+			y1 = 0;
+		if (x2 > s->width)
+			x2 = s->width;
+		if (y2 > s->height)
+			y2 = s->height;
+		if (x2 <= x1 || y2 <= y1) {
+			xcb_xfixes_set_region(g.conn, s->frame_region, 0, NULL);
+			free(rep);
+			return 0;
+		}
+		if (x1 > INT16_MAX || y1 > INT16_MAX
+		    || x2 - x1 > UINT16_MAX || y2 - y1 > UINT16_MAX) {
+			free(rep);
+			return -1;
+		}
 		out[0].x = (int16_t)x1;
 		out[0].y = (int16_t)y1;
 		out[0].width = (uint16_t)(x2 - x1);
 		out[0].height = (uint16_t)(y2 - y1);
-		free(rep);
-		return 1;
+		n = 1;
+	} else {
+		memcpy(out, rects, (size_t)n * sizeof(*out));
 	}
-	memcpy(out, rects, (size_t)n * sizeof(*out));
+	xcb_xfixes_set_region(g.conn, s->frame_region, (uint32_t)n, out);
 	free(rep);
 	return n;
 }
@@ -4554,7 +4569,7 @@ static int probe_refresh_rate_legacy(xcb_window_t root)
 	while (mi.rem) {
 		xcb_randr_mode_info_t *grown;
 
-		nmodes = mi.index + 1;
+		nmodes++;
 		grown = realloc(modes, (size_t)nmodes * sizeof(*modes));
 		if (!grown)
 			goto out;
@@ -4638,7 +4653,7 @@ static int probe_refresh_rate(xcb_window_t root)
 	while (mi.rem) {
 		xcb_randr_mode_info_t *grown;
 
-		nmodes = mi.index + 1;
+		nmodes++;
 		grown = realloc(modes, (size_t)nmodes * sizeof(*modes));
 		if (!grown)
 			goto out;

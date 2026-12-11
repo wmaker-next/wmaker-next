@@ -349,7 +349,8 @@ wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/
 DISPLAY=$DPY xsetroot -solid 'rgb:20/60/a0' >>"$LOG" 2>&1 || fatal "xsetroot failed"
 
 note "start wmaker"
-LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+PATH="$ROOT/util/.libs${PATH:+:$PATH}" \
+	LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 	ASAN_OPTIONS="$(drive_asan_options)" \
 	DISPLAY=$DPY \
 	"$ROOT/src/.libs/wmaker" --for-real >>"$LOG" 2>&1 &

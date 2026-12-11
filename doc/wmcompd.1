@@ -177,8 +177,9 @@ fullscreen transitions. The window is repainted normally while it waits.
 Paint and publish only the accumulated damaged area instead of the whole
 screen each frame. Damage rectangles, window geometry and shadow extents,
 wallpaper reloads and output changes are merged into a bounded XFixes
-region. Setting NO forces a full-screen repaint every frame, which is a
-conservative escape hatch for buggy clients or drivers.
+region. Highly fragmented damage is painted as its bounding box to keep
+clipping costs bounded. Setting NO forces a full-screen repaint every
+frame, which is a conservative escape hatch for buggy clients or drivers.
 .TP
 .B DisableComposite = YES|NO (default NO)
 Tear the root redirection down and stop painting, exactly as if the
