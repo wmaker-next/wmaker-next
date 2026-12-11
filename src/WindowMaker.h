@@ -247,6 +247,7 @@ typedef struct WCoord {
 typedef struct WDisplay {
 	xcb_connection_t *conn;        /* attached by wDisplayAttach() */
 	int default_screen;
+	struct WAtomNameCache *type_name_cache;
 
 	/* window -> object tables (the XContext replacements) */
 	struct {

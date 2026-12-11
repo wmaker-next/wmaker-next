@@ -23,6 +23,7 @@
 
 #include "WindowMaker.h"
 #include "wdisplay.h"
+#include "wmatomname.h"
 
 #include <WINGs/WUtil.h>
 
@@ -73,6 +74,7 @@ void wDisplayDestroy(void)
 	if (wdisp->context.stack)
 		WMFreeHashTable(wdisp->context.stack);
 
+	wAtomNameCacheDestroy(wdisp->type_name_cache);
 	wfree(wdisp);
 	wdisp = NULL;
 }

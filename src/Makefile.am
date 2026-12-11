@@ -195,6 +195,8 @@ wmaker_SOURCES = 	\
 	wdefaults.h \
 	wdisplay.c \
 	wdisplay.h \
+	wmatomname.c \
+	wmatomname.h \
 	window.c \
 	window.h \
 	winmenu.c \

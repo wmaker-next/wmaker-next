@@ -269,7 +269,7 @@ void wWindowDestroy(WWindow *wwin)
 
 		for (k = 0; k < wwin->wm_type_count; k++)
 			if (wwin->wm_type_names[k])
-				free(wwin->wm_type_names[k]);
+				wfree(wwin->wm_type_names[k]);
 		wfree(wwin->wm_type_names);
 	}
 

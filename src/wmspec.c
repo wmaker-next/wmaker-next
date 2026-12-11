@@ -53,6 +53,7 @@
 #include "appicon.h"
 #include "dock.h"
 #include "wmspec.h"
+#include "wmatomname.h"
 #include "compositor.h"
 #include "icon.h"
 #include "stacking.h"
@@ -64,10 +65,7 @@
 #include "startup_notify.h"
 
 
-/* Cap on the number of _NET_WM_WINDOW_TYPE atoms resolved via
- * wXGetAtomName() per window. The property reader allows up to 16 MiB
- * of atoms, so without this cap a hostile client can stall the WM
- * with millions of synchronous round trips at manage time. */
+/* Bound the number of client-supplied window types resolved per window. */
 #define NET_WM_WINDOW_TYPE_MAX 32
 
 
@@ -2009,16 +2007,6 @@ void wNETWMRcvClientHints(WWindow *wwin, WNETWMHintCookies *ck, int *layer, int 
 
 	atoms = WXRcvAtomList(wdisp->conn, ck->type, &nitems);
 	if (atoms) {
-		/* Retain the advertised _NET_WM_WINDOW_TYPE list and its
-		 * resolved atom names on WWindow so the dynamic-rule
-		 * MatchWindowType predicate can test against every type
-		 * (not just the first one Window Maker understood) without
-		 * calling wXGetAtomName() on the per-title-change re-eval
-		 * path. Free any prior copy first: this path also runs on
-		 * the inspector re-apply path (wWindowSetupInitialAttributes
-		 * with ck=NULL), which re-reads the property.
-		 * Cap the retained list so a hostile client cannot stall
-		 * the WM with millions of XGetAtomName round trips. */
 		size_t capped = nitems > NET_WM_WINDOW_TYPE_MAX ? NET_WM_WINDOW_TYPE_MAX : nitems;
 
 		if (wwin->wm_types)
@@ -2028,23 +2016,19 @@ void wNETWMRcvClientHints(WWindow *wwin, WNETWMHintCookies *ck, int *layer, int 
 
 			for (k = 0; k < (size_t)wwin->wm_type_count; k++)
 				if (wwin->wm_type_names[k])
-					free(wwin->wm_type_names[k]);
+					wfree(wwin->wm_type_names[k]);
 			wfree(wwin->wm_type_names);
 		}
 		wwin->wm_types = NULL;
 		wwin->wm_type_names = NULL;
 		wwin->wm_type_count = 0;
 		if (capped > 0) {
-			size_t k;
-
 			wwin->wm_types = wmalloc(sizeof(xcb_atom_t) * capped);
 			memcpy(wwin->wm_types, atoms, sizeof(xcb_atom_t) * capped);
 			wwin->wm_type_names = wmalloc(sizeof(char *) * capped);
-			for (k = 0; k < capped; k++) {
-				char *nm = wXGetAtomName(wdisp->conn, atoms[k]);
-
-				wwin->wm_type_names[k] = nm; /* may be NULL */
-			}
+			if (!wdisp->type_name_cache)
+				wdisp->type_name_cache = wAtomNameCacheCreate(wdisp->conn);
+			wAtomNameCacheGet(wdisp->type_name_cache, atoms, capped, wwin->wm_type_names);
 			wwin->wm_type_count = (int)capped;
 		}
 

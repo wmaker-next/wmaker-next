@@ -297,7 +297,7 @@ typedef struct WWindow {
 	xcb_atom_t *wm_types;			/* full _NET_WM_WINDOW_TYPE atom list as
 						 * advertised by the client (read once) */
 	int wm_type_count;
-	char **wm_type_names;		/* XGetAtomName() result per wm_types[],
+	char **wm_type_names;		/* resolved name per wm_types[],
 						 * pre-resolved at manage time so the rule
 						 * lookup never calls XGetAtomName() */
 	GNUstepWMAttributes *wm_gnustep_attr;	/* GNUstep window attributes */
