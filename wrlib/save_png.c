@@ -91,6 +91,7 @@ int RSaveRawPNG(RImage *img, char *title, unsigned char **out_buf, size_t *out_s
 	RColor pixel;
 	int x, y;
 	int width, height;
+	int channels;
 	size_t row_size;
 	struct png_mem_data png_data = {NULL, 0, 0};
 
@@ -98,13 +99,12 @@ int RSaveRawPNG(RImage *img, char *title, unsigned char **out_buf, size_t *out_s
 	*out_size = 0;
 
 	if (!RImageDimensionsWithinLimits(img->width, img->height) ||
-	    (size_t)img->width > SIZE_MAX / (3 * sizeof(png_byte))) {
+	    (size_t)img->width > SIZE_MAX / (4 * sizeof(png_byte))) {
 		RErrorCode = RERR_BADIMAGEFILE;
 		return 0;
 	}
 	width = (int)img->width;
 	height = (int)img->height;
-	row_size = (size_t)width * 3 * sizeof(png_byte);
 
 	/* Initialize write structure */
 	png_ptr = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
@@ -133,8 +133,12 @@ int RSaveRawPNG(RImage *img, char *title, unsigned char **out_buf, size_t *out_s
 	/* Set up memory I/O */
 	png_set_write_fn(png_ptr, &png_data, png_write_to_memory, png_flush_memory);
 
+	channels = (img->format == RRGBAFormat) ? 4 : 3;
+	row_size = (size_t)width * (size_t)channels * sizeof(png_byte);
+
 	/* Write header (8 bit colour depth) */
-	png_set_IHDR(png_ptr, png_info_ptr, width, height, 8, PNG_COLOR_TYPE_RGB,
+	png_set_IHDR(png_ptr, png_info_ptr, width, height, 8,
+			channels == 4 ? PNG_COLOR_TYPE_RGBA : PNG_COLOR_TYPE_RGB,
 			PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_BASE,
 			PNG_FILTER_TYPE_BASE);
 
@@ -149,7 +153,6 @@ int RSaveRawPNG(RImage *img, char *title, unsigned char **out_buf, size_t *out_s
 
 	png_write_info(png_ptr, png_info_ptr);
 
-	/* Allocate memory for one row (3 bytes per pixel - RGB) */
 	png_row = (png_bytep) malloc(row_size);
 	if (!png_row) {
 		if (png_data.buffer)
@@ -165,10 +168,12 @@ int RSaveRawPNG(RImage *img, char *title, unsigned char **out_buf, size_t *out_s
 			png_byte *ptr;
 			
 			RGetPixel(img, x, y, &pixel);
-			ptr = &(png_row[x * 3]);
+			ptr = &(png_row[x * channels]);
 			ptr[0] = pixel.red;
 			ptr[1] = pixel.green;
 			ptr[2] = pixel.blue;
+			if (channels == 4)
+				ptr[3] = pixel.alpha;
 		}
 		png_write_row(png_ptr, png_row);
 	}

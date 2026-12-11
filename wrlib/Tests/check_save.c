@@ -108,6 +108,58 @@ static void expect_roundtrip(RContext *context, const char *what,
 }
 #endif
 
+#ifdef USE_PNG
+static void test_png_alpha(RContext *context, const char *path)
+{
+	RImage *img;
+	RImage *decoded;
+	RImage *rgb;
+	unsigned char *buf = NULL;
+	size_t size = 0;
+
+	img = RCreateImage(3, 1, 1);
+	if (!img) {
+		fprintf(stderr, "FAIL png alpha: RCreateImage returned NULL\n");
+		check_failures++;
+		return;
+	}
+	img->data[0] = 255; img->data[1] = 0; img->data[2] = 0; img->data[3] = 0;
+	img->data[4] = 0; img->data[5] = 255; img->data[6] = 0; img->data[7] = 128;
+	img->data[8] = 0; img->data[9] = 0; img->data[10] = 255; img->data[11] = 255;
+
+	CHECK(RSaveTitledImage(img, path, "png", NULL) != 0);
+	CHECK(file_byte(path, 25) == 6);
+
+	decoded = RLoadImage(context, path, 0);
+	if (!decoded) {
+		fprintf(stderr, "FAIL png alpha: RLoadImage returned NULL (%s)\n",
+			RMessageForError(RErrorCode));
+		check_failures++;
+	} else {
+		CHECK(decoded->format == RRGBAFormat);
+		CHECK(decoded->data[0] == 255 && decoded->data[3] == 0);
+		CHECK(decoded->data[5] == 255 && decoded->data[7] == 128);
+		CHECK(decoded->data[10] == 255 && decoded->data[11] == 255);
+		RReleaseImage(decoded);
+	}
+
+	CHECK(RSaveRawImage(img, "PNG", &buf, &size) != 0);
+	CHECK(size > 26 && buf[25] == 6);
+	free(buf);
+	buf = NULL;
+	RReleaseImage(img);
+
+	rgb = RCreateImage(1, 1, 0);
+	CHECK(rgb != NULL);
+	if (rgb) {
+		CHECK(RSaveRawImage(rgb, "PNG", &buf, &size) != 0);
+		CHECK(size > 26 && buf[25] == 2);
+		free(buf);
+		RReleaseImage(rgb);
+	}
+}
+#endif
+
 int main(void)
 {
 	RImage *img;
@@ -115,6 +167,7 @@ int main(void)
 	RContextAttributes attrs;
 	char png_path[256];
 	char jpg_path[256];
+	char alpha_path[256];
 	int encoded = 0;
 	int i;
 
@@ -143,10 +196,12 @@ int main(void)
 
 	snprintf(png_path, sizeof(png_path), "%s/save.png", tmpdir);
 	snprintf(jpg_path, sizeof(jpg_path), "%s/save.jpg", tmpdir);
+	snprintf(alpha_path, sizeof(alpha_path), "%s/alpha.png", tmpdir);
 
 #ifdef USE_PNG
 	CHECK(RSaveTitledImage(img, png_path, "png", "check_save") != 0);
 	expect_roundtrip(&context, "PNG", img, png_path, "PNG");
+	test_png_alpha(&context, alpha_path);
 	encoded++;
 #endif
 
@@ -165,6 +220,7 @@ int main(void)
 
 	unlink(png_path);
 	unlink(jpg_path);
+	unlink(alpha_path);
 	RReleaseImage(img);
 	rmdir(tmpdir);
 
