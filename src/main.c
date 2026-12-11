@@ -83,6 +83,7 @@ const char *__lsan_default_suppressions(void)
 #include "misc.h"
 #include "framewin.h"
 #include "startup_notify.h"
+#include "icon.h"
 #include "xsmp.h"
 #include "wsound.h"
 
@@ -249,6 +250,7 @@ noreturn void Exit(int status)
 	wXDGAppListInvalidate();
 	wXDGMimeInvalidate();
 	wXDGDocListInvalidate();
+	wAsyncImageShutdown();
 	RShutdown(); /* wrlib clean exit */
 	wutil_shutdown();  /* WUtil clean-up */
 

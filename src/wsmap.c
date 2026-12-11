@@ -402,7 +402,6 @@ static WWorkspaceMap *create_workspace_map(WScreen *scr, W_WorkspaceMap *wsmap_a
 	WMFrame *framel = WMCreateFrame(wsmap->win);
 	WMResizeWidget(framel, wsmap->wswidth, wsmap->border_width);
 	WMSetFrameRelief(framel, WRSimple);
-	wWorkspaceMapUpdate(scr);
 
 	wsmap->xcount = 0;
 	if (edge == WD_TOP) {

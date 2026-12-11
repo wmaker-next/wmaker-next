@@ -198,6 +198,8 @@ void wWindowDestroy(WWindow *wwin)
 	if (!wwin || !wwin->screen_ptr || wwin->flags.destroyed)
 		return;
 
+	wAsyncImageCancelTarget(wwin);
+
 	if (wwin->screen_ptr->cmap_window == wwin)
 		wwin->screen_ptr->cmap_window = NULL;
 

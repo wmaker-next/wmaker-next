@@ -104,4 +104,5 @@ void wNETWMUpdateVisibleIconName(WWindow *wwin, const char *visible, const char 
 void wNETFrameExtents(WWindow *wwin);
 void wNETCleanupFrameExtents(WWindow *wwin);
 RImage *get_window_image_from_x11(xcb_window_t window);
+RImage *wmspecIconImageFromData(const uint32_t *data, size_t items);
 #endif

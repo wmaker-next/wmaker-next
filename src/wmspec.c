@@ -667,6 +667,20 @@ static RImage *findBestIcon(const uint32_t *data, size_t items)
 	return ret_image;
 }
 
+RImage *wmspecIconImageFromData(const uint32_t *data, size_t items)
+{
+	RImage *image;
+
+	if (!data || items < 2)
+		return NULL;
+
+	image = findBestIcon(data, items);
+	if (!image)
+		return NULL;
+
+	return wIconValidateIconSize(image, w_global.config->icon_size);
+}
+
 static RImage *get_window_image_from_x11_ck(WXCookie ck)
 {
 	RImage *image;
@@ -677,19 +691,8 @@ static RImage *get_window_image_from_x11_ck(WXCookie ck)
 	if (!property)
 		return NULL;
 
-	if (items < 2) {
-		wfree(property);
-		return NULL;
-	}
-
-	/* Find the best icon */
-	image = findBestIcon(property, items);
+	image = wmspecIconImageFromData(property, items);
 	wfree(property);
-	if (!image)
-		return NULL;
-
-	/* Resize the image to the correct value */
-	image = wIconValidateIconSize(image, w_global.config->icon_size);
 
 	return image;
 }
@@ -706,46 +709,31 @@ RImage *get_window_image_from_x11(xcb_window_t window)
 		WXReqFormat32(wdisp->conn, window, net_wm_icon, XCB_ATOM_CARDINAL, 1u << 22));
 }
 
-static void updateIconImageCk(WWindow *wwin, WXCookie icon_ck)
+static void install_net_icon_image(void *target, RImage *image, int error, void *data)
 {
+	WWindow *wwin = target;
 	WApplication *app;
 	bool had_image;
 
-	/* Remove the icon image from X11 */
+	(void)error;
+	(void)data;
 	had_image = (wwin->net_icon_image != NULL);
 	if (wwin->net_icon_image)
 		RReleaseImage(wwin->net_icon_image);
 
-	/* Save the icon in the X11 icon */
-	wwin->net_icon_image = get_window_image_from_x11_ck(icon_ck);
+	wwin->net_icon_image = image;
 
 	if (wwin->frame)
 		wWindowRefreshTitlebarIcon(wwin);
 
-	/* Refresh the Window Icon */
 	if (wwin->icon)
 		wIconUpdate(wwin->icon);
 
-	/* Refresh the application icon. The app_icon's owner is
-	 * main_window_desc, whose net_icon_image was copied once at
-	 * wApplicationCreate time, so propagate the new image there too
-	 * or wIconUpdate below will not see it (clients that set
-	 * _NET_WM_ICON only after mapping otherwise keep the default).
-	 * When this window neither had nor has a _NET_WM_ICON there is
-	 * nothing to propagate and the app icon's source (wm_hints
-	 * icon_pixmap or the user database) has not changed, so skip the
-	 * re-derive instead of round-tripping for the same RImage. */
 	if (!had_image && !wwin->net_icon_image)
 		return;
 
 	app = wApplicationOf(wwin->main_window);
 	if (app) {
-		/* Only seed a leader that has no icon of its own, so a
-		 * hidden group-leader stub still receives the first real
-		 * window's image for the appicon, but a secondary window
-		 * (a different WM_CLASS instance under the same leader)
-		 * cannot overwrite the appicon with its own icon on every
-		 * property update. */
 		if (app->main_window_desc && app->main_window_desc != wwin
 		    && !app->main_window_desc->net_icon_image) {
 			app->main_window_desc->net_icon_image =
@@ -756,6 +744,17 @@ static void updateIconImageCk(WWindow *wwin, WXCookie icon_ck)
 			wAppIconPaint(app->app_icon);
 		}
 	}
+}
+
+static void updateIconImageCk(WWindow *wwin, WXCookie icon_ck)
+{
+	size_t items = 0;
+	uint32_t *property;
+
+	property = WXRcvCardinalList(wdisp->conn, icon_ck, &items);
+	wAsyncImageFromARGB(wwin, property, property ? items : 0, install_net_icon_image, NULL);
+	if (property)
+		wfree(property);
 }
 
 static void updateIconImage(WWindow *wwin)

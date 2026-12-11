@@ -22,6 +22,9 @@
 #ifndef WMICON_H_
 #define WMICON_H_
 
+#include <stddef.h>
+#include <stdint.h>
+
 #include "wcore.h"
 #include "window.h"
 #include "iconscale.h"
@@ -91,4 +94,16 @@ void set_icon_image_from_image(WIcon *icon, RImage *image);
 void set_icon_minipreview(WIcon *icon, RImage *image);
 
 void remove_cache_icon(char *filename);
+
+typedef void (*WAsyncImageDone)(void *target, RImage *image, int error, void *data);
+
+void wAsyncImageLoadFile(void *target, RContext *context, const char *path,
+			 unsigned int width, unsigned int height, int max_size,
+			 WAsyncImageDone done, void *data);
+void wAsyncImageFromARGB(void *target, const uint32_t *pixels, size_t items,
+			 WAsyncImageDone done, void *data);
+void wAsyncImageScale(void *target, RImage *src, unsigned int width,
+		      unsigned int height, WAsyncImageDone done, void *data);
+void wAsyncImageCancelTarget(void *target);
+void wAsyncImageShutdown(void);
 #endif /* WMICON_H_ */

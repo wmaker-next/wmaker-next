@@ -51,6 +51,7 @@
 #include "def_svgs.h"
 #include "menu.h"
 #include "window.h"
+#include "icon.h"
 #include "main.h"
 #include "actions.h"
 #include "properties.h"
@@ -1483,25 +1484,22 @@ static void hideMiniScreenshot(void *data)
 	}
 }
 
-/* scale to a tenth of the root, bounded to the head */
-static RImage *miniScreenshotImage(WScreen *scr, RImage *img, int head)
+static void miniScreenshotSize(WScreen *scr, int head, int *thumb_w, int *thumb_h)
 {
 	WMRect headRect = wGetRectForHead(scr, head);
-	int thumb_w = scr->scr_width / 10;
-	int thumb_h = scr->scr_height / 10;
 	int max_w = headRect.size.width - 2 * 20;
 	int max_h = headRect.size.height - 2 * 20;
 
-	/* keep the 20-pixel placement margins */
-	if (thumb_w > max_w)
-		thumb_w = max_w;
-	if (thumb_h > max_h)
-		thumb_h = max_h;
-	if (thumb_w < 1)
-		thumb_w = 1;
-	if (thumb_h < 1)
-		thumb_h = 1;
-	return RSmoothScaleImage(img, thumb_w, thumb_h);
+	*thumb_w = scr->scr_width / 10;
+	*thumb_h = scr->scr_height / 10;
+	if (*thumb_w > max_w)
+		*thumb_w = max_w;
+	if (*thumb_h > max_h)
+		*thumb_h = max_h;
+	if (*thumb_w < 1)
+		*thumb_w = 1;
+	if (*thumb_h < 1)
+		*thumb_h = 1;
 }
 
 static void showMiniScreenshot(WScreen *scr, RImage *img, int head)
@@ -1549,6 +1547,18 @@ static void showMiniScreenshot(WScreen *scr, RImage *img, int head)
 	scr->mini_screenshot_timeout = time(NULL) + 2;
 }
 
+static void install_mini_screenshot(void *target, RImage *image, int error, void *data)
+{
+	WScreen *scr = target;
+	int head = (int)(intptr_t)data;
+
+	(void)error;
+	if (!image)
+		return;
+	showMiniScreenshot(scr, image, head);
+	RReleaseImage(image);
+}
+
 void ScreenCapture(WScreen *scr, int mode)
 {
 	time_t s;
@@ -1559,9 +1569,9 @@ void ScreenCapture(WScreen *scr, int mode)
 	char *filepath;
 	char *screenshot_dir;
 	RImage *img = NULL;
-	RImage *scale_img = NULL;
 	WMRect captureRect = { 0 };
 	int head = -1;
+	int thumb_w, thumb_h;
 
 #ifdef USE_PNG
 	char *filetype = ".png";
@@ -1678,9 +1688,9 @@ void ScreenCapture(WScreen *scr, int mode)
 			if (w_global.config->screenshot_thumbnail_position != WD_NONE) {
 				if (head < 0)
 					head = wGetHeadForPointerLocation(scr);
-				scale_img = miniScreenshotImage(scr, img, head);
-				showMiniScreenshot(scr, scale_img, head);
-				RReleaseImage(scale_img);
+				miniScreenshotSize(scr, head, &thumb_w, &thumb_h);
+				wAsyncImageScale(scr, img, (unsigned int)thumb_w, (unsigned int)thumb_h,
+						 install_mini_screenshot, (void *)(intptr_t)head);
 			}
 #ifdef DEBUG
 			wmessage("screenshot filepath: %s", filepath);
@@ -1694,6 +1704,7 @@ void ScreenCapture(WScreen *scr, int mode)
 
 void wScreenDestroy(WScreen *scr)
 {
+	wAsyncImageCancelTarget(scr);
 #ifdef USE_SVG
 	wButtonGlyphCacheDestroy(scr);
 #endif

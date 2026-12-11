@@ -33,6 +33,9 @@
 #include <ctype.h>
 #include <wraster.h>
 #include <sys/stat.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
 
 #include "WindowMaker.h"
 #include "wcore.h"
@@ -226,6 +229,7 @@ void wIconDestroy(WIcon *icon)
 	WCoreWindow *core = icon->core;
 	WScreen *scr = core->screen_ptr;
 
+	wAsyncImageCancelTarget(icon);
 	WMRemoveNotificationObserver(icon);
 
 	if (icon->handlerID)
@@ -895,6 +899,7 @@ void set_icon_image_from_image(WIcon *icon, RImage *image)
 	if (!icon)
 		return;
 
+	wAsyncImageCancelTarget(icon);
 	unset_icon_image(icon);
 
 	icon->file_image = NULL;
@@ -948,6 +953,25 @@ void wIconUpdate(WIcon *icon)
 	update_icon_pixmap(icon);
 }
 
+static void repaint_icon_overlays(WIcon *icon)
+{
+	WAppIcon *aicon;
+	WScreen *scr = icon->core->screen_ptr;
+
+	if (icon->core->descriptor.parent_type != WCLASS_APPICON &&
+	    icon->core->descriptor.parent_type != WCLASS_DOCK_ICON)
+		return;
+	aicon = icon->core->descriptor.parent;
+	if (!aicon || aicon->icon != icon)
+		return;
+	if (aicon == scr->clip_icon)
+		wClipIconPaint(aicon);
+	else if (wIsADrawer(aicon))
+		wDrawerIconPaint(aicon);
+	else
+		wAppIconPaint(aicon);
+}
+
 void update_icon_pixmap(WIcon *icon)
 {
 	icon_free_pixmaps(icon);
@@ -976,11 +1000,33 @@ void update_icon_pixmap(WIcon *icon)
 
 	/* Paint it */
 	wIconPaint(icon);
+	repaint_icon_overlays(icon);
+}
+
+static void install_icon_file_image(void *target, RImage *image, int error, void *data)
+{
+	WIcon *icon = target;
+	WScreen *scr = icon->core->screen_ptr;
+	char *path = data;
+
+	if (!image) {
+		if (error)
+			wwarning(_("error loading image file \"%s\": %s"), path, RMessageForError(error));
+		return;
+	}
+	if (icon->file_image && icon->file_image != scr->def_icon_rimage) {
+		RReleaseImage(image);
+		return;
+	}
+	if (icon->file_image)
+		RReleaseImage(icon->file_image);
+	icon->file_image = image;
+	update_icon_pixmap(icon);
 }
 
 static void get_rimage_icon_from_x11(WIcon *icon)
 {
-	/* Remove the icon image */
+	wAsyncImageCancelTarget(icon);
 	unset_icon_image(icon);
 
 	/* Set the new icon image */
@@ -1265,15 +1311,440 @@ static void miniwindowMouseDown(WObjDescriptor *desc, xcb_generic_event_t *event
 void set_icon_image_from_database(WIcon *icon, const char *wm_instance, const char *wm_class, const char *command)
 {
 	char *file = NULL;
+	int icon_size;
 
 	file = get_icon_filename(wm_instance, wm_class, command, false);
 	if (file) {
-		/* removeAppIconFor() calls this on a docked icon that may
-		 * still hold the live _NET_WM_ICON image and its cache path,
-		 * release those before replacing them */
 		unset_icon_image(icon);
 		icon->file = wstrdup(file);
-		icon->file_image = get_rimage_from_file(icon->core->screen_ptr, icon->file, wIconEffectiveSize());
+		icon_size = wIconEffectiveSize();
+		wAsyncImageLoadFile(icon, icon->core->screen_ptr->rcontext, icon->file,
+				    (unsigned int)icon_size, (unsigned int)icon_size, icon_size,
+				    install_icon_file_image, wstrdup(file));
 		wfree(file);
 	}
+}
+
+#define ASYNC_WORKERS 2
+
+enum async_kind {
+	ASYNC_LOAD_FILE,
+	ASYNC_FROM_ARGB,
+	ASYNC_SCALE
+};
+
+typedef struct WAsyncEntry {
+	void *target;
+	unsigned int gen;
+	int pending;
+	struct WAsyncEntry *next;
+} WAsyncEntry;
+
+typedef struct WAsyncJob {
+	void *target;
+	unsigned int gen;
+	enum async_kind kind;
+	RContext *context;
+	char *path;
+	uint32_t *data;
+	size_t items;
+	RImage *src;
+	unsigned int width;
+	unsigned int height;
+	int max_size;
+	WAsyncImageDone done;
+	void *data_arg;
+	RImage *image;
+	int error;
+	struct WAsyncJob *next;
+} WAsyncJob;
+
+static pthread_mutex_t async_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t async_cond = PTHREAD_COND_INITIALIZER;
+static WAsyncJob *async_queue_head;
+static WAsyncJob *async_queue_tail;
+static WAsyncJob *async_done_head;
+static WAsyncEntry *async_entries;
+static pthread_t async_threads[ASYNC_WORKERS];
+static int async_started;
+static int async_shutdown;
+static int async_wake_fd[2] = { -1, -1 };
+static WMHandlerID async_input_handler;
+
+static WAsyncEntry *entry_find_locked(void *target)
+{
+	WAsyncEntry *entry;
+
+	for (entry = async_entries; entry; entry = entry->next) {
+		if (entry->target == target)
+			return entry;
+	}
+	return NULL;
+}
+
+static void entry_release_locked(WAsyncJob *job)
+{
+	WAsyncEntry **link = &async_entries;
+
+	while (*link) {
+		if ((*link)->target == job->target) {
+			if (--(*link)->pending <= 0) {
+				WAsyncEntry *dead = *link;
+
+				*link = dead->next;
+				free(dead);
+			}
+			return;
+		}
+		link = &(*link)->next;
+	}
+}
+
+static void job_free_payload(WAsyncJob *job)
+{
+	free(job->path);
+	free(job->data);
+	if (job->kind == ASYNC_LOAD_FILE && job->data_arg)
+		free(job->data_arg);
+	if (job->src)
+		RReleaseImage(job->src);
+	job->path = NULL;
+	job->data = NULL;
+	job->data_arg = NULL;
+	job->src = NULL;
+}
+
+static void job_execute(WAsyncJob *job)
+{
+	job->image = NULL;
+	job->error = RERR_NONE;
+
+	switch (job->kind) {
+	case ASYNC_LOAD_FILE:
+		job->image = RLoadImageAtSize(job->context, job->path, 0, job->width, job->height);
+		if (job->image)
+			job->image = wIconValidateIconSize(job->image, job->max_size);
+		else
+			job->error = RErrorCode;
+		break;
+
+	case ASYNC_FROM_ARGB:
+		job->image = wmspecIconImageFromData(job->data, job->items);
+		if (!job->image)
+			job->error = RErrorCode;
+		break;
+
+	case ASYNC_SCALE:
+		if (job->src)
+			job->image = RSmoothScaleImage(job->src, job->width, job->height);
+		break;
+	}
+}
+
+static void *async_worker(void *arg)
+{
+	WAsyncJob *job;
+	ssize_t ignored;
+
+	(void)arg;
+	for (;;) {
+		WAsyncEntry *entry;
+		int stale;
+
+		pthread_mutex_lock(&async_lock);
+		while (!async_queue_head && !async_shutdown)
+			pthread_cond_wait(&async_cond, &async_lock);
+		if (async_shutdown && !async_queue_head) {
+			pthread_mutex_unlock(&async_lock);
+			break;
+		}
+		job = async_queue_head;
+		async_queue_head = job->next;
+		if (!async_queue_head)
+			async_queue_tail = NULL;
+		entry = entry_find_locked(job->target);
+		stale = !entry || entry->gen != job->gen;
+		pthread_mutex_unlock(&async_lock);
+
+		if (stale) {
+			pthread_mutex_lock(&async_lock);
+			entry_release_locked(job);
+			pthread_mutex_unlock(&async_lock);
+			job_free_payload(job);
+			free(job);
+			continue;
+		}
+
+		job_execute(job);
+
+		pthread_mutex_lock(&async_lock);
+		job->next = async_done_head;
+		async_done_head = job;
+		pthread_mutex_unlock(&async_lock);
+
+		if (async_wake_fd[1] >= 0) {
+			char byte = 'x';
+
+			ignored = write(async_wake_fd[1], &byte, 1);
+			(void)ignored;
+		}
+	}
+	return NULL;
+}
+
+static void async_wake_cb(int fd, int mask, void *data)
+{
+	char buf[256];
+	WAsyncJob *job;
+	ssize_t nread;
+
+	(void)mask;
+	(void)data;
+	nread = read(fd, buf, sizeof(buf));
+	while (nread > 0)
+		nread = read(fd, buf, sizeof(buf));
+
+	pthread_mutex_lock(&async_lock);
+	job = async_done_head;
+	async_done_head = NULL;
+	pthread_mutex_unlock(&async_lock);
+
+	while (job) {
+		WAsyncJob *next = job->next;
+		WAsyncEntry *entry;
+		int valid;
+
+		pthread_mutex_lock(&async_lock);
+		entry = entry_find_locked(job->target);
+		valid = entry && entry->gen == job->gen;
+		entry_release_locked(job);
+		pthread_mutex_unlock(&async_lock);
+
+		if (valid && job->done)
+			job->done(job->target, job->image, job->error, job->data_arg);
+		else if (job->image)
+			RReleaseImage(job->image);
+		job_free_payload(job);
+		free(job);
+		job = next;
+	}
+}
+
+static int async_ensure_started(void)
+{
+	int i;
+
+	if (async_started)
+		return 0;
+	async_shutdown = 0;
+	if (pipe2(async_wake_fd, O_NONBLOCK | O_CLOEXEC) != 0)
+		return -1;
+	async_input_handler = WMAddInputHandler(async_wake_fd[0], WIReadMask, async_wake_cb, NULL);
+	for (i = 0; i < ASYNC_WORKERS; i++) {
+		if (pthread_create(&async_threads[i], NULL, async_worker, NULL) != 0) {
+			int j;
+
+			pthread_mutex_lock(&async_lock);
+			async_shutdown = 1;
+			pthread_cond_broadcast(&async_cond);
+			pthread_mutex_unlock(&async_lock);
+			for (j = 0; j < i; j++)
+				pthread_join(async_threads[j], NULL);
+			WMDeleteInputHandler(async_input_handler);
+			close(async_wake_fd[0]);
+			close(async_wake_fd[1]);
+			async_wake_fd[0] = -1;
+			async_wake_fd[1] = -1;
+			return -1;
+		}
+	}
+	async_started = 1;
+	return 0;
+}
+
+static void async_submit(WAsyncJob *job)
+{
+	WAsyncEntry *entry;
+
+	if (async_ensure_started() != 0) {
+		job_execute(job);
+		if (job->done)
+			job->done(job->target, job->image, job->error, job->data_arg);
+		else if (job->image)
+			RReleaseImage(job->image);
+		job_free_payload(job);
+		free(job);
+		return;
+	}
+
+	pthread_mutex_lock(&async_lock);
+	entry = entry_find_locked(job->target);
+	if (!entry) {
+		entry = calloc(1, sizeof(*entry));
+		if (!entry) {
+			pthread_mutex_unlock(&async_lock);
+			job_execute(job);
+			if (job->done)
+				job->done(job->target, job->image, job->error, job->data_arg);
+			else if (job->image)
+				RReleaseImage(job->image);
+			job_free_payload(job);
+			free(job);
+			return;
+		}
+		entry->target = job->target;
+		entry->next = async_entries;
+		async_entries = entry;
+	}
+	entry->gen++;
+	job->gen = entry->gen;
+	entry->pending++;
+	job->next = NULL;
+	if (async_queue_tail)
+		async_queue_tail->next = job;
+	else
+		async_queue_head = job;
+	async_queue_tail = job;
+	pthread_cond_signal(&async_cond);
+	pthread_mutex_unlock(&async_lock);
+}
+
+static char *async_strdup(const char *path)
+{
+	size_t len;
+	char *copy;
+
+	if (!path)
+		return NULL;
+	len = strlen(path) + 1;
+	copy = malloc(len);
+	if (copy)
+		memcpy(copy, path, len);
+	return copy;
+}
+
+void wAsyncImageLoadFile(void *target, RContext *context, const char *path,
+			 unsigned int width, unsigned int height, int max_size,
+			 WAsyncImageDone done, void *data)
+{
+	WAsyncJob *job = calloc(1, sizeof(*job));
+
+	if (!job)
+		return;
+	job->target = target;
+	job->kind = ASYNC_LOAD_FILE;
+	job->context = context;
+	job->path = async_strdup(path);
+	job->width = width;
+	job->height = height;
+	job->max_size = max_size;
+	job->done = done;
+	job->data_arg = data;
+	async_submit(job);
+}
+
+void wAsyncImageFromARGB(void *target, const uint32_t *pixels, size_t items,
+			 WAsyncImageDone done, void *data_arg)
+{
+	WAsyncJob *job = calloc(1, sizeof(*job));
+
+	if (!job)
+		return;
+	job->target = target;
+	job->kind = ASYNC_FROM_ARGB;
+	job->items = items;
+	if (pixels && items > 0) {
+		job->data = malloc(items * sizeof(uint32_t));
+		if (job->data)
+			memcpy(job->data, pixels, items * sizeof(uint32_t));
+		else
+			job->items = 0;
+	} else {
+		job->items = 0;
+	}
+	job->done = done;
+	job->data_arg = data_arg;
+	async_submit(job);
+}
+
+void wAsyncImageScale(void *target, RImage *src, unsigned int width,
+		      unsigned int height, WAsyncImageDone done, void *data)
+{
+	WAsyncJob *job = calloc(1, sizeof(*job));
+
+	if (!job)
+		return;
+	job->target = target;
+	job->kind = ASYNC_SCALE;
+	job->src = src ? RRetainImage(src) : NULL;
+	job->width = width;
+	job->height = height;
+	job->done = done;
+	job->data_arg = data;
+	async_submit(job);
+}
+
+void wAsyncImageCancelTarget(void *target)
+{
+	WAsyncEntry *entry;
+
+	pthread_mutex_lock(&async_lock);
+	entry = entry_find_locked(target);
+	if (entry)
+		entry->gen++;
+	pthread_mutex_unlock(&async_lock);
+}
+
+void wAsyncImageShutdown(void)
+{
+	int i;
+	WAsyncJob *job;
+
+	pthread_mutex_lock(&async_lock);
+	if (!async_started) {
+		pthread_mutex_unlock(&async_lock);
+		return;
+	}
+	async_started = 0;
+	async_shutdown = 1;
+	pthread_cond_broadcast(&async_cond);
+	pthread_mutex_unlock(&async_lock);
+
+	for (i = 0; i < ASYNC_WORKERS; i++)
+		pthread_join(async_threads[i], NULL);
+
+	WMDeleteInputHandler(async_input_handler);
+	async_input_handler = NULL;
+
+	pthread_mutex_lock(&async_lock);
+	while (async_queue_head) {
+		job = async_queue_head;
+		async_queue_head = job->next;
+		entry_release_locked(job);
+		job_free_payload(job);
+		free(job);
+	}
+	async_queue_tail = NULL;
+	while (async_done_head) {
+		job = async_done_head;
+		async_done_head = job->next;
+		entry_release_locked(job);
+		if (job->image)
+			RReleaseImage(job->image);
+		job_free_payload(job);
+		free(job);
+	}
+	while (async_entries) {
+		WAsyncEntry *entry = async_entries;
+
+		async_entries = entry->next;
+		free(entry);
+	}
+	pthread_mutex_unlock(&async_lock);
+
+	close(async_wake_fd[0]);
+	close(async_wake_fd[1]);
+	async_wake_fd[0] = -1;
+	async_wake_fd[1] = -1;
+	async_shutdown = 0;
 }

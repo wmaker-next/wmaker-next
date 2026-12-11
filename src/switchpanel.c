@@ -1116,26 +1116,36 @@ static bool strip_size_for_count(WSwitchPanel *panel, int count, WSwitchPanelSiz
 	return size->tile == icon_tile_size;
 }
 
+static bool final_panel_size(WSwitchPanel *panel, int count, int sub_count,
+			     WSwitchPanelSize *size, int *pw, int *ph)
+{
+	WSwitchPanelSize sub;
+
+	if (!strip_size_for_count(panel, count, size))
+		return false;
+
+	*pw = size->panel_width;
+	*ph = size->panel_height;
+	if (panel->drilled || panel->drillPreview) {
+		*ph += panel->subHeightExtra;
+		if (sub_count > 0 && strip_size_for_count(panel, sub_count, &sub))
+			*pw = WMAX(*pw, sub.strip_width + 2 * border_space);
+	}
+	return true;
+}
+
 static void resize_panel_to_count(WSwitchPanel *panel, int count)
 {
 	WSwitchPanelSize size;
 	int pw, ph;
+	int sub_count = 0;
 
 	if (!panel->win || count < 1)
 		return;
-	if (!strip_size_for_count(panel, count, &size))
+	if (panel->subWindows)
+		sub_count = WMGetArrayItemCount(panel->subWindows);
+	if (!final_panel_size(panel, count, sub_count, &size, &pw, &ph))
 		return;
-
-	pw = size.panel_width;
-	ph = size.panel_height;
-	if (panel->drilled || panel->drillPreview) {
-		WSwitchPanelSize sub;
-
-		ph += panel->subHeightExtra;
-		if (panel->subWindows &&
-		    strip_size_for_count(panel, WMGetArrayItemCount(panel->subWindows), &sub))
-			pw = WMAX(pw, sub.strip_width + 2 * border_space);
-	}
 	if (pw == WMWidgetWidth(panel->win) && ph == WMWidgetHeight(panel->win))
 		return;
 	if (!replace_panel_bg(panel, pw, ph))
@@ -1245,10 +1255,14 @@ static bool render_sub_strip(WSwitchPanel *panel, bool selected)
 static WWindow *populate_sub_strip(WSwitchPanel *panel, WWindow *groupRep, WWindow *exclude)
 {
 	WSwitchPanel pending = *panel;
+	PanelBackground staged;
 	WMFrame *old_box = panel->subBox;
 	WWindow *selected;
 	int i;
+	int pw, ph;
+	int have_staged = 0;
 
+	memset(&staged, 0, sizeof(staged));
 	pending.subWindows = NULL;
 	pending.subIcons = NULL;
 	pending.subImages = NULL;
@@ -1261,13 +1275,45 @@ static WWindow *populate_sub_strip(WSwitchPanel *panel, WWindow *groupRep, WWind
 		WMSetFrameRelief(pending.subBox, WRFlat);
 	}
 	selected = populate_sub_strip_new(&pending, groupRep, exclude);
-	if (!selected ||
-	    ((panel->drilled || panel->drillPreview) &&
-	     !render_sub_strip(&pending, panel->drilled))) {
+	if (!selected) {
 		free_sub_strip(&pending);
 		if (pending.subBox)
 			WMDestroyWidget(pending.subBox);
 		return NULL;
+	}
+	if (panel->drilled || panel->drillPreview) {
+		WSwitchPanelSize size;
+
+		if (panel->win && panel->bg && panel->windows &&
+		    final_panel_size(&pending, WMGetArrayItemCount(panel->windows),
+				     WMGetArrayItemCount(pending.subWindows),
+				     &size, &pw, &ph) &&
+		    (pw != panel->bg->width || ph != panel->bg->height)) {
+			if (!prepare_replacement_bg(&pending, pw, ph, &staged)) {
+				free_sub_strip(&pending);
+				if (pending.subBox)
+					WMDestroyWidget(pending.subBox);
+				return NULL;
+			}
+			if (staged.image) {
+				have_staged = 1;
+				pending.bg = staged.image;
+			}
+		}
+		if (!render_sub_strip(&pending, panel->drilled)) {
+			if (have_staged) {
+				pending.bg = panel->bg;
+				discard_panel_bg(&staged);
+			}
+			free_sub_strip(&pending);
+			if (pending.subBox)
+				WMDestroyWidget(pending.subBox);
+			return NULL;
+		}
+		if (have_staged) {
+			pending.bg = panel->bg;
+			discard_panel_bg(&staged);
+		}
 	}
 	for (i = 0; i < panel->subSlotCount; i++)
 		unbudget_icon_slot(&pending.budget, icon_tile_size,
