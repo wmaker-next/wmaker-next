@@ -34,6 +34,7 @@
 
 #define MAXDATA		(4*1024*1024)
 #define SELECTION_WAIT_MS 1000
+#define INCR_DEADLINE_MS (60 * 1000)
 
 static const char *prog_name;
 
@@ -177,9 +178,11 @@ static int fetchSelection(xcb_connection_t *c, int screen, const char *selection
 	}
 
 	if (got && prop != XCB_ATOM_NONE) {
-		data = clip_retrieve_property(c, win, prop, incratom, MAXDATA,
-					      CLIP_DEFAULT_INCR_SEND_TIMEOUT_MS,
-					      NULL, NULL, &type, &dlen);
+		data = clip_retrieve_property_deadline(c, win, prop, incratom, MAXDATA,
+						       CLIP_DEFAULT_INCR_SEND_TIMEOUT_MS,
+						       NULL, NULL,
+						       clip_monotonic_ms() + INCR_DEADLINE_MS,
+						       NULL, &type, &dlen);
 		if (!data) {
 			xcb_destroy_window(c, win);
 			return 0;

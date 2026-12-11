@@ -77,6 +77,7 @@
 #include "xcconn.h"
 
 #define CLIPBOARD_PASTE_TIMEOUT_MS 5000
+#define CLIPBOARD_PASTE_DEADLINE_MS (60 * 1000)
 
 xcb_connection_t *xc;
 int screen_num;
@@ -221,6 +222,9 @@ static int win_geometry_w, win_geometry_h;
  * so a zoom step is not a full file decode */
 static RImage *base_image;
 static link_t *base_image_link;
+static int image_rotation;
+
+static RImage *base_image_current(void);
 
 /* End clipboard globals */
 
@@ -723,6 +727,7 @@ static void cleanup_temp_dir(void)
 	is_archive = false;
 }
 
+#ifdef HAVE_LIBARCHIVE
 /* remove the newest extraction tree after a failed extraction */
 static void discard_temp_dir(void)
 {
@@ -735,6 +740,7 @@ static void discard_temp_dir(void)
 	}
 	temp_dir = NULL;
 }
+#endif
 
 static void cleanup_paste_temp_dir(void)
 {
@@ -1256,41 +1262,64 @@ static char *atom_name(xcb_atom_t atom)
 */
 static void copy_current_image_to_clipboard(void)
 {
+	RImage *copy_image = NULL;
+	bool copy_owned = false;
+
 	if (!xc || !win || !img)
 		return;
 
-	/* free previous */
 	free_clipboard_data();
 
-	if (WMIV_DEBUG)
-		fprintf(stderr, "Attempting to copy image to clipboard (size: %dx%d)\n", img->width, img->height);
+	if (current_link) {
+		copy_image = base_image_current();
+		copy_owned = copy_image != NULL;
+		if (copy_image && image_rotation != 0) {
+			RImage *rotated = RRotateImage(copy_image, image_rotation);
 
-	/* Convert image to both formats */
+			if (rotated) {
+				RReleaseImage(copy_image);
+				copy_image = rotated;
+			}
+		}
+	}
+	if (!copy_image)
+		copy_image = img;
+
+	if (WMIV_DEBUG)
+		fprintf(stderr, "Attempting to copy image to clipboard (size: %dx%d)\n", copy_image->width, copy_image->height);
+
 #ifdef USE_PNG
-	if (convert_image_to_format(img, "PNG", &clipboard_png_data, &clipboard_png_size) != 0) {
+	if (convert_image_to_format(copy_image, "PNG", &clipboard_png_data, &clipboard_png_size) != 0) {
 		fprintf(stderr, "Error: failed to convert image to PNG\n");
+		if (copy_owned)
+			RReleaseImage(copy_image);
 		return;
 	}
 #endif
 #ifdef USE_JPEG
-	if (convert_image_to_format(img, "JPEG", &clipboard_jpeg_data, &clipboard_jpeg_size) != 0) {
+	if (convert_image_to_format(copy_image, "JPEG", &clipboard_jpeg_data, &clipboard_jpeg_size) != 0) {
 		fprintf(stderr, "Error: failed to convert image to JPEG\n");
 		free_clipboard_data();
+		if (copy_owned)
+			RReleaseImage(copy_image);
 		return;
 	}
 #endif
 	if (clipboard_png_data == NULL && clipboard_jpeg_data == NULL) {
 		fprintf(stderr, "Error: no image formats available to copy to the clipboard\n");
+		if (copy_owned)
+			RReleaseImage(copy_image);
 		return;
 	}
 
-	/* claim CLIPBOARD */
 	xcb_set_selection_owner(xc, win, clipboard_atom, XCB_TIME_CURRENT_TIME);
 
 	if (selection_owner(clipboard_atom) != win) {
 		fprintf(stderr, "Error: failed to own clipboard selection\n");
 		free_clipboard_data();
 		we_own_clipboard = false;
+		if (copy_owned)
+			RReleaseImage(copy_image);
 		return;
 	}
 	we_own_clipboard = true;
@@ -1298,6 +1327,9 @@ static void copy_current_image_to_clipboard(void)
 
 	if (WMIV_DEBUG)
 		fprintf(stderr, "Copied image to clipboard (PNG: %zu bytes, JPEG: %zu bytes)\n", clipboard_png_size, clipboard_jpeg_size);
+
+	if (copy_owned)
+		RReleaseImage(copy_image);
 }
 
 /*
@@ -1635,10 +1667,12 @@ static int request_clipboard_data(xcb_atom_t target, xcb_atom_t *type_out,
 		return 0;
 	}
 
-	data = clip_retrieve_property(xc, win, property_atom, incr_atom,
-					CLIP_DEFAULT_MAX_BYTES,
-					CLIPBOARD_PASTE_TIMEOUT_MS,
-					paste_dispatch, NULL, &type, &len);
+	data = clip_retrieve_property_deadline(xc, win, property_atom, incr_atom,
+					       CLIP_DEFAULT_MAX_BYTES,
+					       CLIPBOARD_PASTE_TIMEOUT_MS,
+					       paste_dispatch, NULL,
+					       clip_monotonic_ms() + CLIPBOARD_PASTE_DEADLINE_MS,
+					       NULL, &type, &len);
 
 	if (!data)
 		return 0;
@@ -1939,28 +1973,29 @@ int rescale_image(void)
 		max_height_tmp -= extents.top + extents.bottom;
 	}
 
-	if ((max_width_tmp < final_width) || (max_height_tmp < final_height)) {
-		double val = 0;
+	if (max_width_tmp < 1)
+		max_width_tmp = 1;
+	if (max_height_tmp < 1)
+		max_height_tmp = 1;
 
-		if (final_width > final_height) {
-			val = final_height * max_width_tmp / final_width;
-			final_width = ceil(final_width * val / final_height);
-			final_height = ceil(val);
-			if (val > max_height_tmp) {
-				val = final_width * max_height_tmp / final_height;
-				final_height = ceil(final_height * val / final_width);
-				final_width = ceil(val);
-			}
-		} else {
-			val = final_width * max_height_tmp / final_height;
-			final_height = ceil(final_height * val / final_width);
-			final_width = ceil(val);
-			if (val > max_width_tmp) {
-				val = final_height * max_width_tmp / final_width;
-				final_width = ceil(final_width * val / final_height);
-				final_height = ceil(val);
-			}
-		}
+	if ((max_width_tmp < final_width) || (max_height_tmp < final_height)) {
+		double scale = 1.0;
+
+		if (final_width > max_width_tmp)
+			scale = fmin(scale, (double)max_width_tmp / (double)final_width);
+		if (final_height > max_height_tmp)
+			scale = fmin(scale, (double)max_height_tmp / (double)final_height);
+
+		final_width = (long)ceil((double)final_width * scale);
+		final_height = (long)ceil((double)final_height * scale);
+		if (final_width < 1)
+			final_width = 1;
+		if (final_height < 1)
+			final_height = 1;
+		if (final_width > max_width_tmp)
+			final_width = max_width_tmp;
+		if (final_height > max_height_tmp)
+			final_height = max_height_tmp;
 	}
 	if ((final_width != img->width) || (final_height != img->height)) {
 		RImage *old_img = img;
@@ -2097,6 +2132,9 @@ int rotate_image(float angle)
 			resize_window(win, tmp->width, tmp->height);
 	}
 
+	image_rotation = (image_rotation + (int)angle) % 360;
+	if (image_rotation < 0)
+		image_rotation += 360;
 	RReleaseImage(img);
 	img = tmp;
 	base_image_invalidate();
@@ -2210,6 +2248,7 @@ int full_screen(void)
 		base_image_invalidate();
 		RReleaseImage(img);
 		img = load_oriented_image(ctx, current_link->data, 0);
+		image_rotation = 0;
 		if (!img) {
 			img = draw_failed_image();
 			if (!img)
@@ -2283,6 +2322,7 @@ static int show_pasted_image(char *path)
 	max_index = (unsigned)list.count;
 	current_index = max_index;
 	zoom_factor = 0;
+	image_rotation = 0;
 
 	if (img)
 		RReleaseImage(img);
@@ -2448,6 +2488,7 @@ static int delete_current_image(void)
 	linked_list_del(&list, current_link);
 	current_link = succ;
 	base_image_invalidate();
+	image_rotation = 0;
 
 	if (!succ) {
 		current_link = NULL;
@@ -2567,6 +2608,7 @@ int zoom_in_out(int z)
 		return EXIT_FAILURE;
 	}
 	RReleaseImage(old_img);
+	image_rotation = 0;
 	resize_window(win, img->width, img->height);
 	return EXIT_SUCCESS;
 }
@@ -2607,6 +2649,7 @@ int zoom_reset(void)
 		RReleaseImage(img);
 		img = tmp;
 		zoom_factor = 0;
+		image_rotation = 0;
 		merge_with_background(img);
 		maximize_image();
 		return EXIT_SUCCESS;
@@ -2626,6 +2669,7 @@ int change_image(int way)
 		return EXIT_FAILURE;
 
 	base_image_invalidate();
+	image_rotation = 0;
 
 	if (img && current_link) {
 		int old_img_width = img->width;
@@ -2969,6 +3013,29 @@ static void wmiv_xdnd_decode_uri(char *uri)
 	}
 }
 
+static char *wmiv_xdnd_file_uri_path(char *uri)
+{
+	char *authority;
+	char *slash;
+	size_t authority_len;
+
+	if (strncmp(uri, "file://", 7) != 0) {
+		if (strncmp(uri, "file:/", 6) == 0 && uri[6] != '/')
+			return uri + 5;
+		return NULL;
+	}
+	authority = uri + 7;
+	slash = strchr(authority, '/');
+	if (!slash)
+		return NULL;
+	authority_len = (size_t)(slash - authority);
+	if (authority_len == 0)
+		return slash;
+	if (authority_len == 9 && strncasecmp(authority, "localhost", 9) == 0)
+		return slash;
+	return NULL;
+}
+
 /* ----- XDND drop target ---------------------------------------------- */
 
 static xcb_atom_t wmiv_xdnd_pick_type(const xcb_atom_t *types, size_t count)
@@ -3142,13 +3209,24 @@ static int wmiv_xdnd_handle_message(xcb_client_message_event_t *ev, unsigned cha
 		}
 
 		{
-			xcb_atom_t prop_type;
-			size_t prop_len;
+			xcb_atom_t prop_type = XCB_ATOM_NONE;
+			size_t prop_len = 0;
 
-			data = (char *)clip_read_property8(xc, win, sn.property,
-							   CLIP_DEFAULT_MAX_BYTES,
-							   &prop_type, &prop_len);
-			len = prop_len;
+			data = (char *)clip_retrieve_property_deadline(xc, win, sn.property,
+								       incr_atom,
+								       CLIP_DEFAULT_MAX_BYTES,
+								       CLIPBOARD_PASTE_TIMEOUT_MS,
+								       paste_dispatch, NULL,
+								       clip_monotonic_ms() + CLIPBOARD_PASTE_DEADLINE_MS,
+								       NULL, &prop_type, &prop_len);
+			if (data && prop_type != xdnd_target.want_type &&
+			    !(xdnd_target.want_type == atom_text_plain &&
+			      prop_type == XCB_ATOM_STRING)) {
+				free(data);
+				data = NULL;
+			}
+			if (data)
+				len = prop_len;
 		}
 		xcb_delete_property(xc, win, sn.property);
 
@@ -3173,8 +3251,10 @@ static int wmiv_xdnd_handle_message(xcb_client_message_event_t *ev, unsigned cha
 
 static char *wmiv_build_drag_uri(void)
 {
-	char *full_path, *uri;
+	char *full_path, *uri, *out;
+	const unsigned char *p;
 	size_t n;
+	static const char hex[] = "0123456789ABCDEF";
 
 	if (!current_link || !current_link->data)
 		return NULL;
@@ -3183,13 +3263,28 @@ static char *wmiv_build_drag_uri(void)
 	if (!full_path)
 		return NULL;
 
-	n = strlen("file://") + strlen(full_path) + 1;
+	n = strlen("file://") + strlen(full_path) * 3 + 1;
 	uri = malloc(n);
 	if (!uri) {
 		free(full_path);
 		return NULL;
 	}
-	snprintf(uri, n, "file://%s", full_path);
+
+	out = uri;
+	memcpy(out, "file://", 7);
+	out += 7;
+	for (p = (const unsigned char *)full_path; *p; p++) {
+		if ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') ||
+		    (*p >= '0' && *p <= '9') || *p == '/' || *p == '-' ||
+		    *p == '.' || *p == '_' || *p == '~') {
+			*out++ = *p;
+		} else {
+			*out++ = '%';
+			*out++ = hex[(*p >> 4) & 15];
+			*out++ = hex[*p & 15];
+		}
+	}
+	*out = '\0';
 	free(full_path);
 	return uri;
 }
@@ -3818,44 +3913,47 @@ int main(int argc, char **argv)
 			}
 #endif
 			if (wmiv_xdnd_handle_message(cm, &dropBuffer, &length)) {
-				char *handled_uri_header = "file://";
-				char *filename_separator = "\n";
-				char *ptr = strtok((char *)dropBuffer, filename_separator);
+				linked_list_t new_list;
+				link_t *keep_link;
+				char *ptr;
+				bool find_one_file = false;
+
+				memset(&new_list, 0, sizeof(new_list));
+				ptr = strtok((char *)dropBuffer, "\n");
 
 				if (WMIV_DEBUG)
 					fprintf(stderr, "Dropped data: %s\n", (char *)dropBuffer);
 
-				linked_list_free(&list);
-				linked_list_init(&list);
-
-				bool find_one_file = false;
-
 				while (ptr != NULL) {
-					if (strstr(ptr, handled_uri_header) == ptr) {
-						char *tmp_file;
+					char *tmp_file;
+					size_t ptr_len = strlen(ptr);
+					int before = new_list.count;
 
-						if (ptr[strlen(ptr) - 1] == '\r')
-							ptr[strlen(ptr) - 1] = '\0';
-						tmp_file = ptr + strlen(handled_uri_header);
-
-						/* drag-and-drop file name format as per the spec is encoded as an URI */
+					if (ptr_len > 0 && ptr[ptr_len - 1] == '\r')
+						ptr[ptr_len - 1] = '\0';
+					tmp_file = wmiv_xdnd_file_uri_path(ptr);
+					if (tmp_file) {
 						wmiv_xdnd_decode_uri(tmp_file);
-						if (connect_dir(tmp_file, &list))
+						if (connect_dir(tmp_file, &new_list) && new_list.count > before)
 							find_one_file = true;
 					}
-					ptr = strtok(NULL, filename_separator);
+					ptr = strtok(NULL, "\n");
 				}
 				free(dropBuffer);
 
 				if (find_one_file) {
-					max_index = list.count;
+					linked_list_free(&list);
+					list = new_list;
+					max_index = (unsigned int)list.count;
 					current_link = list.last;
 					change_image(NEXT);
 				} else {
+					keep_link = current_link;
+					linked_list_free(&new_list);
+					current_link = keep_link;
 					if (WMIV_DEBUG)
 						fprintf(stderr, "Error: no valid file found in dropped data\n");
 					xcb_clear_area(xc, 1, win, 0, 0, 0, 0);
-
 				}
 			}
 			if (cm->type == atom_wm_protocols && cm->format == 32 &&
@@ -3966,6 +4064,7 @@ int main(int argc, char **argv)
 					RImage *tmp2;
 
 					base_image_invalidate();
+					image_rotation = 0;
 				img = loaded;
 					if (!back_from_fullscreen) {
 						/* manually resized window */
