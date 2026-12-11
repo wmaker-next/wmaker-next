@@ -19,7 +19,7 @@ TESTS += wmctrld-service.sh
 endif
 check_PROGRAMS += check_util_tools
 TESTS += check_util_tools
-DRIVE_TESTS += wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipboard-paste.sh wmiv-delete.sh \
+DRIVE_TESTS += wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipboard-paste.sh wmiv-delete.sh wmiv-xdnd.sh \
 	wmclipd-asan.sh \
 	wmclipd-actions.sh \
 	wmclipd-backoff.sh \
@@ -65,7 +65,7 @@ check_wmctrld_LDADD = @LIBM@
 check_util_tools_SOURCES = check_util_tools.c
 check_util_tools_LDADD = $(top_builddir)/WINGs/libWUtil.la @INTLIBS@
 
-EXTRA_DIST = wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipboard-paste.sh wmiv-delete.sh \
+EXTRA_DIST = wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipboard-paste.sh wmiv-delete.sh wmiv-xdnd.sh \
 	wmclipd-asan.sh \
 	wmclipd-actions.sh \
 	wmclipd-backoff.sh \

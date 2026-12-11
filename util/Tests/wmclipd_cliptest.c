@@ -1822,6 +1822,121 @@ static int fake_tick(int keyed)
 	return 0;
 }
 
+static void send_xdnd_message(xcb_window_t target, xcb_atom_t type,
+			      uint32_t a, uint32_t b, uint32_t c,
+			      uint32_t d, uint32_t e)
+{
+	union {
+		xcb_client_message_event_t ev;
+		char bytes[32];
+	} message;
+
+	memset(&message, 0, sizeof(message));
+	message.ev.response_type = XCB_CLIENT_MESSAGE;
+	message.ev.format = 32;
+	message.ev.window = target;
+	message.ev.type = type;
+	message.ev.data.data32[0] = a;
+	message.ev.data.data32[1] = b;
+	message.ev.data.data32[2] = c;
+	message.ev.data.data32[3] = d;
+	message.ev.data.data32[4] = e;
+	WXSendEvent32(xc, &message.ev, sizeof(message.ev), 0, target, 0);
+}
+
+static int xdnd_drop(const char *window_id, const char *mode,
+		     const char *type_name, const char *path)
+{
+	xcb_window_t target;
+	xcb_atom_t atom_xdnd_enter;
+	xcb_atom_t atom_xdnd_position;
+	xcb_atom_t atom_xdnd_drop;
+	xcb_atom_t atom_xdnd_finished;
+	xcb_atom_t atom_xdnd_selection;
+	xcb_atom_t atom_xdnd_action_copy;
+	xcb_atom_t atom_uri;
+	xcb_atom_t atom_plain;
+	xcb_timestamp_t timestamp;
+	long long deadline;
+	int use_incr;
+
+	target = (xcb_window_t)strtoul(window_id, NULL, 0);
+	use_incr = strcmp(mode, "incr") == 0;
+	if (!intern_named("XdndEnter", &atom_xdnd_enter))
+		return 2;
+	if (!intern_named("XdndPosition", &atom_xdnd_position))
+		return 2;
+	if (!intern_named("XdndDrop", &atom_xdnd_drop))
+		return 2;
+	if (!intern_named("XdndFinished", &atom_xdnd_finished))
+		return 2;
+	if (!intern_named("XdndSelection", &atom_xdnd_selection))
+		return 2;
+	if (!intern_named("XdndActionCopy", &atom_xdnd_action_copy))
+		return 2;
+	if (!intern_named("text/uri-list", &atom_uri))
+		return 2;
+	if (!intern_named("text/plain", &atom_plain))
+		return 2;
+	serve_type = strcmp(type_name, "uri") == 0 ? atom_uri : atom_plain;
+	if (!load_payload_file(path))
+		return 2;
+
+	timestamp = acquire_test_timestamp();
+	xcb_set_selection_owner(xc, win, atom_xdnd_selection, timestamp);
+	xcb_flush(xc);
+	if (selection_owner(atom_xdnd_selection) != win) {
+		fprintf(stderr, "failed to own XdndSelection\n");
+		return 3;
+	}
+
+	if (serve_type == atom_uri)
+		send_xdnd_message(target, atom_xdnd_enter, win, 5u << 24,
+				  atom_uri, atom_plain, 0);
+	else
+		send_xdnd_message(target, atom_xdnd_enter, win, 5u << 24,
+				  atom_plain, 0, 0);
+	send_xdnd_message(target, atom_xdnd_position, win, 0, 0,
+			  timestamp, atom_xdnd_action_copy);
+	send_xdnd_message(target, atom_xdnd_drop, win, 0, timestamp, 0, 0);
+	xcb_flush(xc);
+
+	deadline = clip_monotonic_ms() + 10000;
+	for (;;) {
+		xcb_generic_event_t *ev;
+		int wait_ms = (int)(deadline - clip_monotonic_ms());
+		uint8_t rt;
+
+		if (wait_ms <= 0)
+			return 4;
+		if (!clip_wait_event(xc, &ev, wait_ms))
+			return 4;
+		rt = ev->response_type & 0x7f;
+		if (rt == XCB_SELECTION_REQUEST) {
+			serve_request((xcb_selection_request_event_t *)ev,
+				      use_incr);
+		} else if (rt == XCB_PROPERTY_NOTIFY) {
+			clip_incr_send_property_notify(xc, &transfer,
+				(xcb_property_notify_event_t *)ev);
+		} else if (rt == XCB_DESTROY_NOTIFY) {
+			clip_incr_send_destroy_notify(xc, &transfer,
+				(xcb_destroy_notify_event_t *)ev);
+		} else if (rt == XCB_CLIENT_MESSAGE) {
+			xcb_client_message_event_t *cm =
+				(xcb_client_message_event_t *)ev;
+
+			if (cm->type == atom_xdnd_finished && cm->window == win) {
+				printf("finished accepted=%u\n",
+				       (unsigned int)(cm->data.data32[1] & 1));
+				fflush(stdout);
+				free(ev);
+				return 0;
+			}
+		}
+		free(ev);
+	}
+}
+
 static int init_x11(void)
 {
 	xcb_intern_atom_cookie_t cookies[5];
@@ -1986,10 +2101,12 @@ int main(int argc, char **argv)
 				       atom_clipboard);
 	if (argc >= 5 && strcmp(argv[1], "stub-ipc") == 0)
 		return stub_ipc(argv[2], argv[3], atoi(argv[4]));
+	if (argc >= 6 && strcmp(argv[1], "xdnd-drop") == 0)
+		return xdnd_drop(argv[2], argv[3], argv[4], argv[5]);
 	if (argc >= 2 && strcmp(argv[1], "fake-tick") == 0)
 		return fake_tick(argc < 3 || strcmp(argv[2], "unkeyed") != 0);
 
-	fprintf(stderr, "usage: %s serve-primary-direct|serve-primary-incr|serve-clipboard-file|serve-clipboard-file-incr|serve-clipboard-typed|serve-string|send-ctrl-v|forge-key <window> <b|s|Delete|Return> <shift|none>|read-clipboard|heads|window-geom <window>|map-window|warp|pointer|receive-paste|stale-clear|fake-tick [unkeyed]|stub-ipc <sock> <log> <count>|monotonic\n",
+	fprintf(stderr, "usage: %s serve-primary-direct|serve-primary-incr|serve-clipboard-file|serve-clipboard-file-incr|serve-clipboard-typed|serve-string|send-ctrl-v|forge-key <window> <b|s|Delete|Return> <shift|none>|read-clipboard|heads|window-geom <window>|map-window|warp|pointer|receive-paste|stale-clear|fake-tick [unkeyed]|stub-ipc <sock> <log> <count>|xdnd-drop <window> <direct|incr> <uri|plain> <file>|monotonic\n",
 		argv[0]);
 	return 2;
 }
