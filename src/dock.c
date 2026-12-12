@@ -3024,6 +3024,7 @@ bool wDockMoveIconBetweenDocks(WDock *src, WDock *dest, WAppIcon *icon, int x, i
 	WWindow *wwin;
 	char *command = NULL;
 	int index;
+	int ox, oy;
 	bool update_icon = false;
 
 	if (src == dest)
@@ -3106,6 +3107,8 @@ bool wDockMoveIconBetweenDocks(WDock *src, WDock *dest, WAppIcon *icon, int x, i
 	if (src->auto_collapse || src->auto_raise_lower)
 		clipLeave(src);
 
+	ox = icon->xindex;
+	oy = icon->yindex;
 	icon->yindex = y;
 	icon->xindex = x;
 
@@ -3113,6 +3116,11 @@ bool wDockMoveIconBetweenDocks(WDock *src, WDock *dest, WAppIcon *icon, int x, i
 	icon->y_pos = dest->y_pos + y * ICON_SIZE;
 
 	dest->icon_count++;
+
+	if (src->type == WM_CLIP && src->auto_compact)
+		clipCompactRay(src, ox, oy, NULL);
+	if (dest->type == WM_CLIP && dest->auto_compact)
+		clipCompactRay(dest, x, y, NULL);
 
 	MoveInStackListUnder(dest->icon_array[index - 1]->icon->core, icon->icon->core);
 
