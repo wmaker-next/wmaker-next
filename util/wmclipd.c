@@ -4875,7 +4875,7 @@ static void snapshot_popup_anchor(xcb_window_t focus_win)
 	int nheads, hi_focus = -1, hi_pointer = -1, hi = -1;
 	int fx = 0, fy = 0, fw = 0, fh = 0;
 	int px = 0, py = 0, ax, ay, aw, ah;
-	bool have_focus, have_pointer, pointer_on_focus_head;
+	bool have_focus, have_pointer;
 
 	get_work_area(&ax, &ay, &aw, &ah);
 	nheads = clipQueryHeads(xc, root_window, heads, CLIP_MAX_HEADS);
@@ -4892,17 +4892,15 @@ static void snapshot_popup_anchor(xcb_window_t focus_win)
 		py = ay + ah / 2;
 	}
 	hi_pointer = clipHeadForRect(heads, nheads, px, py, 1, 1);
-	pointer_on_focus_head = have_focus && have_pointer &&
-				hi_focus >= 0 && hi_focus == hi_pointer;
 
 	debug_log("popup anchor: focus %s 0x%x rect %d,%d %dx%d head %d, "
 		  "pointer %d,%d head %d, heads %d",
 		  have_focus ? "yes" : "no", (unsigned int)focus_win,
 		  fx, fy, fw, fh, hi_focus, px, py, hi_pointer, nheads);
 
-	wpickpopupanchor(have_focus, fx, fy, fw, fh, pointer_on_focus_head,
-			 px, py, &popup_anchor_x, &popup_anchor_y);
-	popup_anchor_on_focus = have_focus && !pointer_on_focus_head;
+	popup_anchor_on_focus = wpickpopupanchor(have_focus, fx, fy, fw, fh,
+						 px, py, &popup_anchor_x,
+						 &popup_anchor_y);
 	popup_focus_x = fx;
 	popup_focus_y = fy;
 	popup_focus_w = fw;

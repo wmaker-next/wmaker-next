@@ -514,7 +514,7 @@ static void snapshotAnchor(W_AccentPicker *ap)
 	WMPoint point;
 	xcb_window_t child;
 	unsigned int mask;
-	bool have_focus = false, have_pointer, pointer_on_focus_head;
+	bool have_focus = false, have_pointer;
 	int dummy, head_focus = -1, head_pointer;
 
 	rect.pos.x = rect.pos.y = 0;
@@ -538,12 +538,11 @@ static void snapshotAnchor(W_AccentPicker *ap)
 		point.y = ap->scr->scr_height / 2;
 	}
 	head_pointer = wGetHeadForPoint(ap->scr, point);
-	pointer_on_focus_head = have_pointer && head_pointer == head_focus;
 
-	wpickpopupanchor(have_focus, rect.pos.x, rect.pos.y,
-			 rect.size.width, rect.size.height, pointer_on_focus_head,
-			 point.x, point.y, &ap->anchor_x, &ap->anchor_y);
-	ap->anchor_on_focus = have_focus && !pointer_on_focus_head;
+	ap->anchor_on_focus = wpickpopupanchor(have_focus, rect.pos.x, rect.pos.y,
+					       rect.size.width, rect.size.height,
+					       point.x, point.y, &ap->anchor_x,
+					       &ap->anchor_y);
 	ap->anchor_head = ap->anchor_on_focus ? head_focus : head_pointer;
 	ap->focus_x = rect.pos.x;
 	ap->focus_y = rect.pos.y;

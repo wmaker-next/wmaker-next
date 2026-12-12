@@ -333,11 +333,13 @@ char *wshellquote(const char *s);
 WMRange wmkrange(int start, int count);
 
 /* Choose the root-coordinate anchor point for a popup shown while the
- * user is typing. The pointer is the anchor when the focused window is
- * on the same head or there is no focused window, the center of the
- * focused window's rect otherwise. */
-void wpickpopupanchor(bool have_focus, int focus_x, int focus_y,
-		      int focus_w, int focus_h, bool pointer_on_focus_head,
+ * user is typing. The pointer is the anchor when it lies inside the
+ * focused window's rect (where it may sit near the caret) or there is
+ * no focused window, the center of the focused window's rect otherwise
+ * (pointer parked elsewhere, on this head or another). Returns true
+ * when the anchor is on the focused window. */
+bool wpickpopupanchor(bool have_focus, int focus_x, int focus_y,
+		      int focus_w, int focus_h,
 		      int pointer_x, int pointer_y, int *anchor_x, int *anchor_y);
 
 /* Place a popup of size pw x ph by the focused window's rect (the

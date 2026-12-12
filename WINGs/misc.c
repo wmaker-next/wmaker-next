@@ -34,17 +34,22 @@ WMRange wmkrange(int start, int count)
 	return range;
 }
 
-void wpickpopupanchor(bool have_focus, int focus_x, int focus_y,
-		      int focus_w, int focus_h, bool pointer_on_focus_head,
+bool wpickpopupanchor(bool have_focus, int focus_x, int focus_y,
+		      int focus_w, int focus_h,
 		      int pointer_x, int pointer_y, int *anchor_x, int *anchor_y)
 {
-	if (have_focus && !pointer_on_focus_head) {
+	bool pointer_in_focus = have_focus && focus_w > 0 && focus_h > 0 &&
+		pointer_x >= focus_x && pointer_x < focus_x + focus_w &&
+		pointer_y >= focus_y && pointer_y < focus_y + focus_h;
+
+	if (have_focus && !pointer_in_focus) {
 		*anchor_x = focus_x + focus_w / 2;
 		*anchor_y = focus_y + focus_h / 2;
-	} else {
-		*anchor_x = pointer_x;
-		*anchor_y = pointer_y;
+		return true;
 	}
+	*anchor_x = pointer_x;
+	*anchor_y = pointer_y;
+	return false;
 }
 
 void wplacepopupnearrect(int fx, int fy, int fw, int fh,

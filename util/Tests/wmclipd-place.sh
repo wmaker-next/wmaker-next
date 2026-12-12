@@ -1,7 +1,8 @@
 #!/bin/sh
 # Regression test for wmclipd popup placement: the typing-triggered
-# popup must anchor to the focused window, not the mouse pointer, so on
-# a multi-head setup it shows on the monitor the user is typing in.
+# popup must anchor to the focused window, not a pointer parked outside
+# it, so it shows where the user is typing. A pointer inside the
+# focused window may sit near the caret and keeps the anchor.
 #
 # Xephyr +xinerama provides the two heads (the Xinerama fallback path of
 # clip_geom.c), hosted by a private Xvfb since Xephyr needs a display to
@@ -221,7 +222,7 @@ stop_pid "$WARP_PID"
 stop_pid "$TICK_PID"
 printf 'PASS: cross-head popup anchored to the focused window (%s)\n' "$line"
 
-# Case 2: pointer on the same head as the focus window keeps the
+# Case 2: pointer inside the focus window keeps the
 # pointer-following placement.
 start_wmclipd
 populate_history
@@ -272,18 +273,45 @@ stop_pid "$WARP_PID"
 stop_pid "$TICK_PID"
 printf 'PASS: small-window popup flipped below the focused window (%s)\n' "$line"
 
-# Case 4: with Xft.dpi 192 WINGs realizes the popup at 2x device pixels.
-# Pointer on the focus head near the head edge: the realized window must
-# stay inside the left head even though its device footprint is larger
-# than the logical allowance the placement reserved.
+# Case 4: pointer on the focus head but outside the focus window
+# (20,20 200x200) anchors on the focus window, not at the pointer.
+start_wmclipd
+populate_history
+start_focus_window 20 20 200 200
+start_warp 300 500
+send_tick
+
+line=$(placed_line)
+printf '%s\n' "$line" | grep -qF "anchor=focus" ||
+	fail "same-head outside popup did not anchor to the focus window: $line"
+placed_fields "$line"
+center_x=$((PLACE_X + PLACE_W / 2))
+center_y=$((PLACE_Y + PLACE_H / 2))
+[ "$PLACE_X" -ge 0 ] && [ "$((PLACE_X + PLACE_W))" -le 400 ] ||
+	fail "same-head outside popup left the focus head: $line"
+[ "$center_x" -ge 20 ] && [ "$center_x" -le 220 ] ||
+	fail "same-head outside popup is not over the focused window: $line"
+[ "$center_y" -ge 20 ] && [ "$center_y" -le 220 ] ||
+	fail "same-head outside popup is not over the focused window: $line"
+
+stop_pid "$WMCLIPD_PID"
+stop_pid "$FOCUS_PID"
+stop_pid "$WARP_PID"
+stop_pid "$TICK_PID"
+printf 'PASS: same-head outside popup anchored to the focused window (%s)\n' "$line"
+
+# Case 5: with Xft.dpi 192 WINGs realizes the popup at 2x device pixels.
+# Pointer inside the focus window near the head edge: the realized
+# window must stay inside the left head even though its device
+# footprint is larger than the logical allowance the placement reserved.
 if command -v xrdb >/dev/null 2>&1; then
 	printf 'Xft.dpi: 192\n' | DISPLAY=$DPY xrdb -merge ||
 		fail "cannot set Xft.dpi on the test display"
 
 	start_wmclipd
 	populate_history
-	start_focus_window 150 150 60 40
-	start_warp 250 100
+	start_focus_window 100 50 280 200
+	start_warp 350 100
 	send_tick
 
 	line=$(placed_line)
@@ -306,7 +334,7 @@ if command -v xrdb >/dev/null 2>&1; then
 	stop_pid "$TICK_PID"
 	printf 'PASS: scaled pointer popup stays inside the focus head (%s)\n' "$line"
 
-	# Case 5: focus anchor with the pointer on the other head; the
+	# Case 6: focus anchor with the pointer on the other head; the
 	# 2x-realized window must still fit the focus (left) head.
 	start_wmclipd
 	populate_history

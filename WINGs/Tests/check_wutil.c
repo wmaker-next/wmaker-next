@@ -74,23 +74,39 @@ static void test_wstrndup(void)
 static void test_popup_anchor(void)
 {
 	int ax, ay;
+	bool on_focus;
 
 	/* no focused window: always the pointer */
-	wpickpopupanchor(false, 10, 20, 30, 40, false, 100, 200, &ax, &ay);
-	CHECK(ax == 100 && ay == 200);
-	wpickpopupanchor(false, 10, 20, 30, 40, true, 100, 200, &ax, &ay);
-	CHECK(ax == 100 && ay == 200);
+	on_focus = wpickpopupanchor(false, 10, 20, 30, 40, 25, 40, &ax, &ay);
+	CHECK(!on_focus && ax == 25 && ay == 40);
+	on_focus = wpickpopupanchor(false, 10, 20, 30, 40, 100, 200, &ax, &ay);
+	CHECK(!on_focus && ax == 100 && ay == 200);
 
-	/* pointer on the focused window's head: the pointer */
-	wpickpopupanchor(true, 10, 20, 30, 40, true, 100, 200, &ax, &ay);
-	CHECK(ax == 100 && ay == 200);
+	/* pointer inside the focused window's rect: the pointer, edges
+	 * included on the left and top, excluded on the right and bottom */
+	on_focus = wpickpopupanchor(true, 10, 20, 30, 40, 25, 40, &ax, &ay);
+	CHECK(!on_focus && ax == 25 && ay == 40);
+	on_focus = wpickpopupanchor(true, 10, 20, 30, 40, 10, 20, &ax, &ay);
+	CHECK(!on_focus && ax == 10 && ay == 20);
+	on_focus = wpickpopupanchor(true, 10, 20, 30, 40, 39, 59, &ax, &ay);
+	CHECK(!on_focus && ax == 39 && ay == 59);
 
-	/* pointer on another head: the focus rect center */
-	wpickpopupanchor(true, 10, 20, 30, 40, false, 100, 200, &ax, &ay);
-	CHECK(ax == 10 + 30 / 2 && ay == 20 + 40 / 2);
+	/* pointer outside the rect, same head or not: the focus center */
+	on_focus = wpickpopupanchor(true, 10, 20, 30, 40, 40, 40, &ax, &ay);
+	CHECK(on_focus && ax == 10 + 30 / 2 && ay == 20 + 40 / 2);
+	on_focus = wpickpopupanchor(true, 10, 20, 30, 40, 25, 60, &ax, &ay);
+	CHECK(on_focus && ax == 10 + 30 / 2 && ay == 20 + 40 / 2);
+	on_focus = wpickpopupanchor(true, 10, 20, 30, 40, 9, 40, &ax, &ay);
+	CHECK(on_focus && ax == 10 + 30 / 2 && ay == 20 + 40 / 2);
+	on_focus = wpickpopupanchor(true, 10, 20, 30, 40, 100, 200, &ax, &ay);
+	CHECK(on_focus && ax == 10 + 30 / 2 && ay == 20 + 40 / 2);
 
-	wpickpopupanchor(true, -5, -7, 11, 13, false, 0, 0, &ax, &ay);
-	CHECK(ax == -5 + 11 / 2 && ay == -7 + 13 / 2);
+	/* a degenerate focus rect cannot contain the pointer */
+	on_focus = wpickpopupanchor(true, 10, 20, 0, 40, 10, 20, &ax, &ay);
+	CHECK(on_focus && ax == 10 && ay == 20 + 40 / 2);
+
+	on_focus = wpickpopupanchor(true, -5, -7, 11, 13, 100, 100, &ax, &ay);
+	CHECK(on_focus && ax == -5 + 11 / 2 && ay == -7 + 13 / 2);
 }
 
 static void test_popup_nearrect(void)
