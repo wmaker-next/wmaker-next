@@ -29,6 +29,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <dirent.h>
+#include <time.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 
@@ -355,13 +356,163 @@ static bool scanPixmapDir(const char *base, void *ctx)
 	return true;
 }
 
+#define XDG_MAX_THEME_ICON_CACHE 512
+#define XDG_THEME_ICON_CACHE_TTL 30
+
+struct themeIconCacheEntry {
+	char *name;
+	char *context;
+	char *path;
+	int want;
+	long long cached_at;
+	struct timespec mtime;
+	off_t size;
+};
+
+static struct themeIconCacheEntry theme_icon_cache[XDG_MAX_THEME_ICON_CACHE];
+static int theme_icon_cache_count;
+static int theme_icon_cache_next;
+static char *theme_icon_cache_env;
+
+static char *themeIconCacheEnvKey(void)
+{
+	const char *home;
+	const char *data_home;
+	const char *data_dirs;
+	char *key;
+
+	home = getenv("HOME");
+	data_home = getenv("XDG_DATA_HOME");
+	data_dirs = getenv("XDG_DATA_DIRS");
+	key = wstrdup(home ? home : "");
+	key = wstrappend(key, "\n");
+	key = wstrappend(key, data_home ? data_home : "");
+	key = wstrappend(key, "\n");
+	key = wstrappend(key, data_dirs ? data_dirs : "");
+	return key;
+}
+
+static void themeIconCacheClear(void)
+{
+	int i;
+
+	for (i = 0; i < theme_icon_cache_count; i++) {
+		wfree(theme_icon_cache[i].name);
+		wfree(theme_icon_cache[i].context);
+		wfree(theme_icon_cache[i].path);
+		memset(&theme_icon_cache[i], 0, sizeof(theme_icon_cache[i]));
+	}
+	theme_icon_cache_count = 0;
+	theme_icon_cache_next = 0;
+}
+
+static void themeIconCacheRemove(struct themeIconCacheEntry *e)
+{
+	int idx;
+
+	idx = (int)(e - theme_icon_cache);
+	wfree(e->name);
+	wfree(e->context);
+	wfree(e->path);
+	theme_icon_cache_count--;
+	if (theme_icon_cache_count > 0 && idx != theme_icon_cache_count)
+		theme_icon_cache[idx] = theme_icon_cache[theme_icon_cache_count];
+	memset(&theme_icon_cache[theme_icon_cache_count], 0,
+	       sizeof(theme_icon_cache[0]));
+}
+
+static struct themeIconCacheEntry *themeIconCacheFind(const char *name,
+						const char *context, int want)
+{
+	struct themeIconCacheEntry *e;
+	int i;
+
+	for (i = 0; i < theme_icon_cache_count; i++) {
+		e = &theme_icon_cache[i];
+		if (e->want == want && strcmp(e->name, name) == 0 &&
+		    strcmp(e->context, context) == 0)
+			return e;
+	}
+	return NULL;
+}
+
+static long long themeIconCacheNow(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+		return (long long)ts.tv_sec;
+	return (long long)time(NULL);
+}
+
+static void themeIconCacheStore(const char *name, const char *context,
+				int want, char *path)
+{
+	struct themeIconCacheEntry *e;
+	struct stat st;
+	int slot;
+
+	if (theme_icon_cache_count < XDG_MAX_THEME_ICON_CACHE) {
+		slot = theme_icon_cache_count++;
+	} else {
+		slot = theme_icon_cache_next;
+		theme_icon_cache_next =
+			(theme_icon_cache_next + 1) %
+			XDG_MAX_THEME_ICON_CACHE;
+	}
+	e = &theme_icon_cache[slot];
+	wfree(e->name);
+	wfree(e->context);
+	wfree(e->path);
+	memset(e, 0, sizeof(*e));
+	e->name = wstrdup(name);
+	e->context = wstrdup(context);
+	e->path = path;
+	e->want = want;
+	e->cached_at = themeIconCacheNow();
+	if (path && stat(path, &st) == 0) {
+		e->mtime = st.st_mtim;
+		e->size = st.st_size;
+	}
+}
+
 char *wXDGFindThemeIcon(const char *name, const char *context,
 			int want_size)
 {
 	struct iconScanState st;
+	struct themeIconCacheEntry *e;
+	struct stat stat_buf;
+	char *env_key;
 
 	if (!name || !context || strchr(name, '/') || strchr(context, '/'))
 		return NULL;
+
+	env_key = themeIconCacheEnvKey();
+	if (!theme_icon_cache_env ||
+	    strcmp(env_key, theme_icon_cache_env) != 0) {
+		themeIconCacheClear();
+		wfree(theme_icon_cache_env);
+		theme_icon_cache_env = env_key;
+	} else {
+		wfree(env_key);
+	}
+
+	e = themeIconCacheFind(name, context, want_size);
+	if (e) {
+		if (themeIconCacheNow() - e->cached_at <
+		    XDG_THEME_ICON_CACHE_TTL) {
+			if (e->path) {
+				if (stat(e->path, &stat_buf) == 0 &&
+				    stat_buf.st_mtim.tv_sec == e->mtime.tv_sec &&
+				    stat_buf.st_mtim.tv_nsec == e->mtime.tv_nsec &&
+				    stat_buf.st_size == e->size)
+					return wstrdup(e->path);
+			} else {
+				return NULL;
+			}
+		}
+		themeIconCacheRemove(e);
+	}
 
 	st.name = name;
 	st.context = context;
@@ -372,6 +523,8 @@ char *wXDGFindThemeIcon(const char *name, const char *context,
 	wXDGForEachDataDir("icons", scanHicolorDir, &st);
 	wXDGForEachDataDir("pixmaps", scanPixmapDir, &st);
 
+	themeIconCacheStore(name, context, want_size,
+			    st.best ? wstrdup(st.best) : NULL);
 	return st.best;
 }
 

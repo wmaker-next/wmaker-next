@@ -463,8 +463,11 @@ static void mkicon(const char *dir, const char *name)
 static void test_xdg_find_theme_icon(void)
 {
 	char tmpl[] = "/tmp/wmaker-hicolor-XXXXXX";
-	char root[PATH_MAX], dir48[PATH_MAX + 32], dir256[PATH_MAX + 32];
+	char tmpl2[] = "/tmp/wmaker-hicolor2-XXXXXX";
+	char root[PATH_MAX], root2[PATH_MAX], dir2[PATH_MAX + 32];
+	char dir48[PATH_MAX + 32], dir256[PATH_MAX + 32];
 	char dirscal[PATH_MAX + 32], dir64[PATH_MAX + 32];
+	char iconpath[PATH_MAX + 64];
 	char *got;
 	const char *prev;
 
@@ -534,6 +537,47 @@ static void test_xdg_find_theme_icon(void)
 	got = wXDGFindThemeIcon("onlysvg", "apps", 128);
 	CHECK(got == NULL);
 #endif
+
+	/* warm cache hit returns the same path */
+	got = wXDGFindThemeIcon("myapp", "apps", 48);
+	CHECK(got != NULL);
+	CHECK(strstr(got, "48x48") != NULL);
+	wfree(got);
+
+	/* a miss is cached briefly, a file created right after the
+	 * miss is not seen until the entry is validated again */
+	got = wXDGFindThemeIcon("later", "apps", 48);
+	CHECK(got == NULL);
+	mkicon(dir48, "later.png");
+	got = wXDGFindThemeIcon("later", "apps", 48);
+	CHECK(got == NULL);
+
+	/* stat validation drops a hit whose file was removed, so
+	 * the rescan picks the next best size */
+	snprintf(iconpath, sizeof(iconpath), "%s/myapp.png", dir48);
+	CHECK(unlink(iconpath) == 0);
+	got = wXDGFindThemeIcon("myapp", "apps", 48);
+	CHECK(got != NULL);
+	CHECK(strstr(got, "256x256") != NULL);
+	wfree(got);
+
+	/* changing XDG_DATA_HOME invalidates cached entries */
+	root2[0] = '\0';
+	if (mkdtemp(tmpl2)) {
+		snprintf(root2, sizeof(root2), "%s", tmpl2);
+		snprintf(dir2, sizeof(dir2), "%s/icons/hicolor/48x48/apps", root2);
+		(void)wspawnvp_wait((char *[]){"mkdir", "-p", dir2, NULL});
+		mkicon(dir2, "myapp.png");
+		setenv("XDG_DATA_HOME", root2, 1);
+		got = wXDGFindThemeIcon("myapp", "apps", 48);
+		CHECK(got != NULL);
+		CHECK(strstr(got, root2) != NULL);
+		wfree(got);
+		setenv("XDG_DATA_HOME", root, 1);
+		(void)wspawnvp_wait((char *[]){"rm", "-rf", root2, NULL});
+	} else {
+		CHECK(0);
+	}
 
 	/* restore the harness-wide XDG_DATA_HOME for the MIME tests */
 	if (prev)
