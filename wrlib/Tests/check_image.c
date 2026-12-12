@@ -163,6 +163,27 @@ static void test_scale(void)
 	CHECK(pixel(out, 3, 3)[3] == 200);
 	RReleaseImage(out);
 
+	src = RCreateImage(4, 4, 0);
+	pixel(src, 0, 0)[0] = 0;    pixel(src, 1, 0)[0] = 40;
+	pixel(src, 2, 0)[0] = 80;   pixel(src, 3, 0)[0] = 80;
+	pixel(src, 0, 1)[0] = 0;    pixel(src, 1, 1)[0] = 40;
+	pixel(src, 2, 1)[0] = 80;   pixel(src, 3, 1)[0] = 80;
+	pixel(src, 0, 2)[0] = 160;  pixel(src, 1, 2)[0] = 160;
+	pixel(src, 2, 2)[0] = 240;  pixel(src, 3, 2)[0] = 240;
+	pixel(src, 0, 3)[0] = 160;  pixel(src, 1, 3)[0] = 160;
+	pixel(src, 2, 3)[0] = 240;  pixel(src, 3, 3)[0] = 240;
+	out = RScaleImage(src, 2, 2);
+	CHECK(out && out->width == 2 && out->height == 2);
+	CHECK(pixel(out, 0, 0)[0] == 20 && pixel(out, 1, 0)[0] == 80);
+	CHECK(pixel(out, 0, 1)[0] == 160 && pixel(out, 1, 1)[0] == 240);
+	RReleaseImage(out);
+	RReleaseImage(src);
+	src = RCreateImage(2, 2, 1);
+	pixel(src, 0, 0)[0] = 50;  pixel(src, 0, 0)[3] = 200;
+	pixel(src, 1, 0)[0] = 60;  pixel(src, 1, 0)[3] = 200;
+	pixel(src, 0, 1)[0] = 70;  pixel(src, 0, 1)[3] = 200;
+	pixel(src, 1, 1)[0] = 80;  pixel(src, 1, 1)[3] = 200;
+
 	/* RSmoothScaleImage preserves the source format and the alpha
 	 * channel, which the previous Graphics Gems implementation
 	 * dropped. */

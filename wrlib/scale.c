@@ -32,6 +32,36 @@
 /* declarations only, the implementation is compiled once in load_stb.c */
 #include "stb_image_resize2.h"
 
+static stbir_filter scale_filter = STBIR_FILTER_CATMULLROM;
+
+/* STBIR_RGBA premultiplies before filtering and unpremultiplies
+ * after so colour does not bleed across transparent edges.
+ * STBIR_EDGE_REFLECT matches the previous implementation's
+ * boundary handling. */
+static RImage *scaleFiltered(RImage *src, unsigned int new_width, unsigned int new_height,
+			     stbir_filter filter)
+{
+	RImage *dst;
+	stbir_pixel_layout layout;
+	int alpha;
+
+	alpha = (src->format == RRGBAFormat);
+	dst = RCreateImage(new_width, new_height, alpha);
+	if (!dst)
+		return NULL;
+
+	layout = alpha ? STBIR_RGBA : STBIR_RGB;
+	if (!stbir_resize(src->data, src->width, src->height, 0,
+			  dst->data, new_width, new_height, 0,
+			  layout, STBIR_TYPE_UINT8,
+			  STBIR_EDGE_REFLECT, filter)) {
+		RReleaseImage(dst);
+		RErrorCode = RERR_NOMEMORY;
+		return NULL;
+	}
+	return dst;
+}
+
 
 /*
  *----------------------------------------------------------------------
@@ -58,6 +88,9 @@ RImage *RScaleImage(RImage * image, unsigned new_width, unsigned new_height)
 
 	if (new_width == image->width && new_height == image->height)
 		return RCloneImage(image);
+
+	if (new_width < image->width || new_height < image->height)
+		return scaleFiltered(image, new_width, new_height, STBIR_FILTER_BOX);
 
 	img = RCreateImage(new_width, new_height, image->format == RRGBAFormat);
 
@@ -137,8 +170,6 @@ RImage *RScaleImage(RImage * image, unsigned new_width, unsigned new_height)
  * is the wrlib default.
  */
 
-static stbir_filter scale_filter = STBIR_FILTER_CATMULLROM;
-
 void wraster_change_filter(RScalingFilter type)
 {
 	switch (type) {
@@ -165,27 +196,5 @@ void wraster_change_filter(RScalingFilter type)
 
 RImage *RSmoothScaleImage(RImage *src, unsigned new_width, unsigned new_height)
 {
-	RImage *dst;
-	stbir_pixel_layout layout;
-	int alpha;
-
-	alpha = (src->format == RRGBAFormat);
-	dst = RCreateImage(new_width, new_height, alpha);
-	if (!dst)
-		return NULL;
-
-	/* STBIR_RGBA premultiplies before filtering and unpremultiplies
-	 * after so colour does not bleed across transparent edges.
-	 * STBIR_EDGE_REFLECT matches the previous implementation's
-	 * boundary handling. */
-	layout = alpha ? STBIR_RGBA : STBIR_RGB;
-	if (!stbir_resize(src->data, src->width, src->height, 0,
-			  dst->data, new_width, new_height, 0,
-			  layout, STBIR_TYPE_UINT8,
-			  STBIR_EDGE_REFLECT, scale_filter)) {
-		RReleaseImage(dst);
-		RErrorCode = RERR_NOMEMORY;
-		return NULL;
-	}
-	return dst;
+	return scaleFiltered(src, new_width, new_height, scale_filter);
 }
