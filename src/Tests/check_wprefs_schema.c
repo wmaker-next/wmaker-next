@@ -170,6 +170,10 @@ static const char *const wprefs_no_ui[] = {
 	"KeychainDisplayPosition",
 	/* switch panel placement, wdwrite only */
 	"SwitchPanelPlacement",
+	/* system control OSD position, wdwrite only */
+	"SystemControlOSDPosition",
+	/* system control OSD bar orientation, wdwrite only */
+	"SystemControlOSDBarOrientation",
 	/* run-dialog text matching, dialog-side knob */
 	"RunDialogMatching",
 };

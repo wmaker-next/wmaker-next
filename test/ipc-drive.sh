@@ -525,6 +525,28 @@ check "no-op transition emits no event" \
 check "DisplayOffCommand not run for source=ipc" [ ! -e "$DPOFF_WITNESS" ]
 check "DisplayOnCommand not run for source=ipc" [ ! -e "$DPON_WITNESS" ]
 
+note "osd-* malformed arguments"
+msg -q osd-display 101 - - - >/dev/null 2>&1
+check "osd-display out-of-range percent exits 2" [ $? -eq 2 ]
+msg -q osd-display 5x - - - >/dev/null 2>&1
+check "osd-display trailing-junk percent exits 2" [ $? -eq 2 ]
+msg -q osd-display 70 >/dev/null 2>&1
+check "osd-display missing arguments exits 2" [ $? -eq 2 ]
+msg -q osd-display 70 - - - extra >/dev/null 2>&1
+check "osd-display extra element exits 2" [ $? -eq 2 ]
+msg -q osd-display 70 - 123456789012345678901234567890123 - >/dev/null 2>&1
+check "osd-display over-length output exits 2" [ $? -eq 2 ]
+msg -q osd-audio 42 maybe - >/dev/null 2>&1
+check "osd-audio bad mute token exits 2" [ $? -eq 2 ]
+msg -q osd-media bogus - - - - >/dev/null 2>&1
+check "osd-media unknown state exits 2" [ $? -eq 2 ]
+msg -q osd-hide bogus >/dev/null 2>&1
+check "osd-hide unknown kind exits 2" [ $? -eq 2 ]
+msg -q osd-display 70 - - Brightness >/dev/null 2>&1
+check "osd-display valid frame exits 0" [ $? -eq 0 ]
+msg -q osd-hide all >/dev/null 2>&1
+check "osd-hide all exits 0" [ $? -eq 0 ]
+
 # native detection: Xvfb exposes MIT-SCREEN-SAVER, so xset s
 # activate / reset should round-trip through the notify handler.
 # the IPC connect drives a poll cycle so by the time `info` returns

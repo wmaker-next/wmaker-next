@@ -122,9 +122,9 @@ int main(int argc, char **argv)
 	const char *socket_path = NULL;
 	uint32_t req_type = WIPC_COMMAND;
 	uint32_t rtype, rlen;
-	WMPropList *outer, *inner, *s, *pl;
+	WMPropList *s, *pl;
 	char *path, *body, *rbody, *js;
-	int quiet = 0, monitor = 0, json = 0;
+	int quiet = 0, monitor = 0, json = 0, command_array = 0;
 	int opt, fd, i, rc;
 
 	prog = argv[0];
@@ -246,20 +246,16 @@ int main(int argc, char **argv)
 		body = WMGetPropListDescription(s, false);
 		WMReleasePropList(s);
 	} else {
-		inner = WMCreatePLArray(NULL);
-		for (i = 0; i < argc; i++) {
-			s = WMCreatePLString(argv[i]);
-			WMAddToPLArray(inner, s);
-			WMReleasePropList(s);
-		}
-		outer = WMCreatePLArray(inner, NULL);
-		WMReleasePropList(inner);
-		body = WMGetPropListDescription(outer, false);
-		WMReleasePropList(outer);
+		command_array = 1;
+		body = NULL;
 	}
 
-	rc = wIPCSend(fd, req_type, body, strlen(body));
-	wfree(body);
+	if (command_array)
+		rc = wIPCSendCommandArray(fd, (const char *const *)argv, argc);
+	else
+		rc = wIPCSend(fd, req_type, body, strlen(body));
+	if (body)
+		wfree(body);
 	if (rc < 0) {
 		fprintf(stderr, "%s: send: %s\n", prog, strerror(errno));
 		close(fd);

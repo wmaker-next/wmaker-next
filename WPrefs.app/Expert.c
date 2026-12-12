@@ -111,6 +111,12 @@ static struct expert_option {
 	{ N_("Show workspace title on Clip."),
 	  OPTION_WMAKER, "ShowClipTitle" },
 
+	{ N_("Show the system control OSD for volume, brightness and media keys."),
+	  OPTION_WMAKER, "SystemControlOSD" },
+
+	{ N_("Hide delay for the system control OSD in milliseconds."),
+	  OPTION_WMAKER_INT, "SystemControlOSDTimeout" },
+
 	{ N_("Skip empty workspaces when switching with Next/Prev/Left/Right/Up/Down keys."),
 	  OPTION_WMAKER, "SkipEmptyWorkspaces" },
 

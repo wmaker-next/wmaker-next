@@ -355,6 +355,8 @@ static void wCompositorSyncScreen(WScreen *scr)
 	WRebuildOSDView(scr->gview);
 	WRebuildOSDView(scr->keychain_osd);
 	WRebuildOSDView(scr->workspace_name_osd);
+	if (scr->control_osd)
+		WRebuildOSDView(scr->control_osd);
 	wWireframeReprobeCompositor(scr);
 }
 

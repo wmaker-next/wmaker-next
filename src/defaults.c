@@ -942,7 +942,7 @@ static WTexture *parse_texture(WScreen *scr, WMPropList *pl)
 }
 
 static bool parseOneKey(const char *key, const char *token,
-			unsigned int *out_mod, xcb_keycode_t *out_code)
+			unsigned int *out_mod, xcb_keycode_t *out_code, bool quiet)
 {
 	char tmp[MAX_SHORTCUT_LENGTH];
 	char *b, *k;
@@ -972,7 +972,8 @@ static bool parseOneKey(const char *key, const char *token,
 
 	*out_code = wXkbKeysymToKeycode(ksym);
 	if (*out_code == 0) {
-		wwarning(_("%s: invalid key in shortcut \"%s\""), key, token);
+		if (!quiet)
+			wwarning(_("%s: invalid key in shortcut \"%s\""), key, token);
 		return false;
 	}
 
@@ -980,7 +981,7 @@ static bool parseOneKey(const char *key, const char *token,
 }
 
 static bool parse_shortcut_spec(const char *key, const char *spec,
-				WShortKey *shortcut)
+				WShortKey *shortcut, bool quiet)
 {
 	char buf[MAX_SHORTCUT_LENGTH];
 	char *token, *saveptr;
@@ -1004,7 +1005,7 @@ static bool parse_shortcut_spec(const char *key, const char *spec,
 		unsigned int mod;
 		xcb_keycode_t kcode;
 
-		if (!parseOneKey(key, token, &mod, &kcode)) {
+		if (!parseOneKey(key, token, &mod, &kcode, quiet)) {
 			wShortKeyFree(shortcut);
 			return false;
 		}
@@ -2498,6 +2499,7 @@ unsigned int wConfigApplyKeyBinding(WScreen *scr, const char *key,
 {
 	WShortKey shortcut;
 	bool changed;
+	bool quiet;
 
 	(void)scr;
 
@@ -2506,10 +2508,16 @@ unsigned int wConfigApplyKeyBinding(WScreen *scr, const char *key,
 	if (binding_index < 0 || binding_index >= WKBD_LAST)
 		return 0;
 
-	if (!parse_shortcut_spec(key, spec, &shortcut)) {
-		wwarning(_("using default \"%s\" instead"), default_spec);
-		if (!parse_shortcut_spec(key, default_spec, &shortcut))
-			return 0;
+	quiet = default_spec && spec && strcmp(spec, default_spec) == 0;
+	if (!parse_shortcut_spec(key, spec, &shortcut, quiet)) {
+		if (quiet) {
+			memset(&shortcut, 0, sizeof(shortcut));
+			shortcut.chain_length = 1;
+		} else {
+			wwarning(_("using default \"%s\" instead"), default_spec);
+			if (!parse_shortcut_spec(key, default_spec, &shortcut, false))
+				return 0;
+		}
 	}
 
 	changed = !shortcut_values_equal(&wKeyBindings[binding_index], &shortcut);

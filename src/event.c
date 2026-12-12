@@ -48,6 +48,7 @@
 #include "event.h"
 #include "wxkb.h"
 #include "accent_picker.h"
+#include "osdcontrol.h"
 #include "ipc.h"
 #include <WINGs/WINGsP.h>
 
@@ -348,6 +349,8 @@ void wDisplaySetOff(bool off, WDisplayPowerSource source)
 			wAppBounceWhileUrgent(wapp);
 			wapp = wapp->next;
 		}
+		if (off)
+			wOSDControlHide(scr);
 		if (!off) {
 			wIconResumeBlink(scr);
 			wwin = scr->focused_window;

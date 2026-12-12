@@ -95,6 +95,10 @@ wmaker_SOURCES = 	\
 	geomview.h \
 	osdview.c \
 	osdview.h \
+	osdcontrol.c \
+	osdcontrol.h \
+	osdparse.c \
+	osdparse.h \
 	hotcorner.c \
 	hotcorner.h \
 	osdep.h \

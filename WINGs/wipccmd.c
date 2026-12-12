@@ -50,10 +50,45 @@ int wIPCSendStringArray(int fd, uint32_t type, const char *const *items, int cou
 	return rc;
 }
 
+static char *buildCommandBody(const char *const *items, int count)
+{
+	WMPropList *inner, *outer, *s;
+	char *body;
+	int i;
+
+	inner = WMCreatePLArray(NULL);
+	for (i = 0; i < count; i++) {
+		s = WMCreatePLString(items[i]);
+		WMAddToPLArray(inner, s);
+		WMReleasePropList(s);
+	}
+	outer = WMCreatePLArray(inner, NULL);
+	WMReleasePropList(inner);
+	body = WMGetPropListDescription(outer, false);
+	WMReleasePropList(outer);
+	return body;
+}
+
+int wIPCSendCommandArray(int fd, const char *const *items, int count)
+{
+	char *body;
+	int rc;
+
+	body = buildCommandBody(items, count);
+	rc = wIPCSend(fd, WIPC_COMMAND, body, strlen(body));
+	wfree(body);
+	return rc;
+}
+
 WMPropList *wIPCCommand(const char *display, const char *cmd)
 {
-	WMPropList *verb, *inner, *outer, *reply;
-	char *path, *body, *rbuf;
+	return wIPCCommandArgs(display, &cmd, 1);
+}
+
+WMPropList *wIPCCommandArgs(const char *display, const char *const *items, int count)
+{
+	WMPropList *reply;
+	char *path, *rbuf;
 	uint32_t rtype, rlen;
 	int fd, ok;
 
@@ -64,16 +99,7 @@ WMPropList *wIPCCommand(const char *display, const char *cmd)
 	if (fd < 0)
 		return NULL;
 
-	verb = WMCreatePLString(cmd);
-	inner = WMCreatePLArray(verb, NULL);
-	WMReleasePropList(verb);
-	outer = WMCreatePLArray(inner, NULL);
-	WMReleasePropList(inner);
-	body = WMGetPropListDescription(outer, false);
-	WMReleasePropList(outer);
-
-	ok = (wIPCSend(fd, WIPC_COMMAND, body, strlen(body)) == 0);
-	wfree(body);
+	ok = (wIPCSendCommandArray(fd, items, count) == 0);
 
 	if (ok && wIPCRecv(fd, &rtype, &rbuf, &rlen) == 0) {
 		if (rtype == WIPC_COMMAND && rlen > 0)

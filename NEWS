@@ -3,6 +3,58 @@ NEWS for veteran Window Maker users
 
 -- next
 
+System control OSD for brightness, volume and media
+---------------------------------------------------
+
+Screen brightness and contrast, audio volume and mute, and media
+playback now share one transient on-screen display per screen. The
+frame shows an icon or local album art at the left, a bold title and
+status lines, and a bar for the adjusted value. Display frames can
+show a second bar for contrast, while the media frame shows track,
+artist and album instead of a bar. The frame keeps a fixed size for
+its shape while a key repeats, hides after
+SystemControlOSDTimeout milliseconds, and scales with Xft.dpi like
+the rest of the interface. Album art is loaded only from a local
+regular file of at most 4 MiB, and remote art URLs are never fetched.
+
+New key bindings cover the standard media and brightness keys.
+BrightnessUpKey and BrightnessDownKey default to the
+XF86MonBrightness keys, VolumeUpKey, VolumeDownKey and VolumeMuteKey
+to their XF86Audio counterparts, and MediaPlayPauseKey, MediaStopKey,
+MediaNextKey and MediaPrevKey to XF86AudioPlay, XF86AudioStop,
+XF86AudioNext and XF86AudioPrev. ContrastUpKey and ContrastDownKey
+default to None because most panels cannot change contrast without
+DDC/CI. Step keys repeat while held. Mute, play-pause and stop act
+once per press so a held key cannot toggle rapidly. The window
+manager spawns the configured SystemControlCommand with a fixed
+group and verb pair such as "brightness up" or "volume toggle" and
+never puts these keys through a shell. Setting SystemControlCommand
+to an empty string disables the actions and their key grabs.
+
+The optional wmctrld(1) helper performs the adjustments and reports
+the resulting state back over IPC. Internal panels use sysfs
+backlight, volume uses the external wpctl program against the
+default audio sink with an optional ALSA fallback, and media uses
+MPRIS2 over the session bus when built with dbus-1. External
+monitors without a sysfs backlight use libddcutil or the external
+ddcutil program for brightness and contrast. The frame appears on
+the active head, following the focused window. A missing backend
+shows a frame naming the unavailable feature instead of doing
+nothing. Running "wmctrld" without arguments
+reports track and playback changes as they happen and keeps display
+discovery initialized for faster adjustments. A commented autostart
+snippet for it sits next to the wmsoundd one. Configure
+with --disable-wmctrld, --enable-wmctrld-dbus=no or
+--enable-wmctrld-alsa=no to leave parts out. Nothing from the helper
+links into the window manager.
+
+Scripts can drive the same display with the osd-display, osd-audio,
+osd-media and osd-hide IPC verbs through wmakermsg. The frame
+position follows SystemControlOSDPosition, which defaults to center
+and is set with wdwrite. SystemControlOSD turns rendering off and
+SystemControlMediaArt allows album art. The toggle and the timeout
+are also offered in the WPrefs expert options.
+
 Clipboard manager honors SAVE_TARGETS
 -------------------------------------
 

@@ -250,6 +250,92 @@ so with Keep on Top the slice is drawn over maximised windows,
 while
 .B _NET_WORKAREA
 is unaffected because it never included the dock.
+.SH "SYSTEM CONTROL OSD"
+A transient on-screen display reports screen brightness and contrast,
+audio volume and mute, and media playback. One frame is shown per
+screen and the latest update replaces it in place. The frame text and
+bars scale with the screen UI scale derived from
+.BR Xft.dpi ,
+so the physical size stays constant on high-DPI displays. Updates
+arrive over the control socket with the
+.BR osd-display ,
+.BR osd-audio ,
+.BR osd-media
+and
+.BR osd-hide
+verbs documented in
+.BR wmakermsg (1)
+and in doc/wmaker-ipc.txt in the source distribution. The optional
+helper program
+.BR wmctrld (1)
+sends these updates for the media and brightness keys.
+.PP
+The bindings
+.BR BrightnessUpKey ,
+.BR BrightnessDownKey ,
+.BR ContrastUpKey ,
+.BR ContrastDownKey ,
+.BR VolumeUpKey ,
+.BR VolumeDownKey ,
+.BR VolumeMuteKey ,
+.BR MediaPlayPauseKey ,
+.BR MediaStopKey ,
+.BR MediaNextKey
+and
+.B MediaPrevKey
+invoke the helper with a fixed group and verb pair such as
+.IR "brightness up" ,
+.IR "volume toggle"
+or
+.IR "media play-pause" .
+Brightness defaults to the XF86MonBrightness keys and volume and media
+to the XF86Audio keys. Contrast defaults to
+.BR None
+because most panels cannot change it without DDC/CI. Step keys repeat
+while held, while mute, play-pause and stop act once per press.
+.PP
+.B SystemControlOSD
+enables rendering of the control frames. It defaults to
+.BR YES .
+Setting it to NO accepts the verbs without mapping a window and unmaps
+a visible frame on the next reconfigure.
+.PP
+.B SystemControlOSDPosition
+selects the anchor for the frame, using the same values as
+.BR WorkspaceNameDisplayPosition .
+It defaults to
+.BR center .
+The value
+.B none
+accepts the verbs without mapping a window. This key is set with
+.BR wdwrite (1)
+and has no WPrefs widget.
+.PP
+.B SystemControlOSDTimeout
+sets the hide delay in milliseconds, from 200 to 30000. It defaults to
+.BR 1000 .
+.PP
+.B SystemControlOSDBarOrientation
+selects the direction of the brightness, contrast and volume bars.
+.B horizontal
+fills from left to right beside the icon and is the default.
+.B vertical
+fills from bottom to top above the icon.
+Frames carrying a value omit the title text in both orientations and
+show the icon with the bar only.
+This key is set with
+.BR wdwrite (1)
+and has no WPrefs widget.
+.PP
+.B SystemControlMediaArt
+allows local album art in the media frame. It defaults to
+.BR YES .
+.PP
+.B SystemControlCommand
+names the helper program invoked by the media and brightness key
+bindings with a fixed group and verb argument pair. It defaults to
+.BR wmctrld .
+An empty value disables those actions and their key grabs.
 .SH "OPTIONS"
 .TP
 .BI \-\-clientid " id"

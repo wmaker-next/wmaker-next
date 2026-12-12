@@ -36,6 +36,12 @@ controlled through WPrefs.
   hooks, and the XDG data/cache directory split.
 - **Drag a file onto the dock** to create a launcher.
 - **Sound events** through an optional daemon.
+- **System control OSD** — the media and brightness keys show one
+  transient frame per screen for brightness and contrast, volume and
+  mute, and media playback with local album art. The optional
+  `wmctrld` helper drives sysfs backlight, `wpctl` volume, MPRIS
+  media, DDC/CI monitors and an ALSA fallback, and reports back over
+  IPC so the window manager itself gains no hardware dependencies.
 
 ## 🧰 New utilities
 
@@ -43,6 +49,7 @@ controlled through WPrefs.
 |---|---|
 | `wmclipd` | clipboard daemon |
 | `wmcompd` | compositing daemon (opacity, shadows) |
+| `wmctrld` | system control helper (backlight, volume, media) |
 | `wmglyph` | Unicode glyph selector |
 | `wmlock` | screen locker |
 | `wmsoundd` | sound event daemon (PipeWire) |

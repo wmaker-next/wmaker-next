@@ -127,6 +127,10 @@
 #define WA_MOVE_NEXTWINDOW      9
 #define WA_VIRTUAL_DESKTOP_PAN  10
 
+/* system control OSD bar orientation */
+#define OSD_BAR_HORIZONTAL	0
+#define OSD_BAR_VERTICAL	1
+
 /* screen display position */
 #define WD_NONE		0
 #define WD_CENTER	1

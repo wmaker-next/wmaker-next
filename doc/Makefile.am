@@ -15,6 +15,7 @@ dist_man_MANS = \
 	wmcompd.1 \
 	wmagnify.1 \
 	wmclipd.1 \
+	wmctrld.1 \
 	wmakermsg.1 \
 	wmsoundd.1 \
 	wmtouchd.1 \
@@ -60,7 +61,7 @@ am__v_CHKOPTS_0 = @echo "  CHK      $@" ;
 am__v_CHKOPTS_1 =
 
 check-local: wmaker-args WPrefs-args wmagnify-args convertfonts-args geticonset-args getstyle-args seticons-args setstyle-args \
-	wdread-args wdwrite-args wmcompd-args wmclipd-args wmakermsg-args wmsoundd-args wmtouchd-args wmgenmenu-args wmglyph-args wmiv-args wmlock-args wmmenugen-args wmsetbg-args \
+	wdread-args wdwrite-args wmcompd-args wmclipd-args wmctrld-args wmakermsg-args wmsoundd-args wmtouchd-args wmgenmenu-args wmglyph-args wmiv-args wmlock-args wmmenugen-args wmsetbg-args \
 	wxcopy-args wxpaste-args
 
 wmaker-args:
@@ -114,6 +115,14 @@ endif
 wmclipd-args:
 	$(AM_V_CHKOPTS)$(top_srcdir)/script/check-cmdline-options-doc.sh \
 		--program "$(top_builddir)/util/wmclipd" --man-page "$(top_srcdir)/doc/wmclipd.1"
+
+wmctrld-args:
+if BUILD_WMCTRLD
+	$(AM_V_CHKOPTS)$(top_srcdir)/script/check-cmdline-options-doc.sh \
+		--program "$(top_builddir)/util/wmctrld" --man-page "$(top_srcdir)/doc/wmctrld.1"
+else
+	@echo "  SKIP     wmctrld-args (built without wmctrld)"
+endif
 
 wmakermsg-args:
 	$(AM_V_CHKOPTS)$(top_srcdir)/script/check-cmdline-options-doc.sh \
@@ -172,7 +181,7 @@ wxpaste-args:
 		--program "$(top_builddir)/util/wxpaste" --man-page "$(top_srcdir)/doc/wxpaste.1"
 
 .PHONY: wmaker-args WPrefs-args wmagnify-args convertfonts-args geticonset-args getstyle-args seticons-args setstyle-args \
-	wdread-args wdwrite-args wmcompd-args wmclipd-args wmakermsg-args wmsoundd-args wmtouchd-args wmgenmenu-args wmglyph-args wmiv-args wmlock-args wmmenugen-args wmsetbg-args \
+	wdread-args wdwrite-args wmcompd-args wmclipd-args wmctrld-args wmakermsg-args wmsoundd-args wmtouchd-args wmgenmenu-args wmglyph-args wmiv-args wmlock-args wmmenugen-args wmsetbg-args \
 	wxcopy-args wxpaste-args
 
 

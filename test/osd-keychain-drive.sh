@@ -288,7 +288,7 @@ EOF
 start_wmaker || fatal "wmaker did not come up"
 sleep 0.5
 
-# R+G+B at root (x,y). The full 0x336699 background sums to 306.
+# R+G+B at root (x,y).
 # Grab only a 4x4 patch around the point so the pipeline is fast
 # enough to sample inside the 400ms solid hold on a loaded runner.
 lum_at() {

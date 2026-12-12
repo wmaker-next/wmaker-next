@@ -78,6 +78,16 @@ wmcompd_LDADD = \
 endif
 EXTRA_DIST += wmtouch_core.c wmtouch_core.h
 
+if BUILD_WMCTRLD
+bin_PROGRAMS += wmctrld
+wmctrld_SOURCES = wmctrld.c wmctrld_core.c wmctrld_core.h
+wmctrld_CFLAGS = @WMCTRLD_DBUS_CFLAGS@ @WMCTRLD_ALSA_CFLAGS@ @WMCTRLD_DDC_CFLAGS@
+wmctrld_LDADD = \
+	$(top_builddir)/WINGs/libWUtil.la \
+	@WMCTRLD_DBUS_LIBS@ @WMCTRLD_ALSA_LIBS@ @WMCTRLD_DDC_LIBS@ $(liblist)
+endif
+EXTRA_DIST += wmctrld_core.c wmctrld_core.h
+
 wxcopy_CFLAGS = @XCB_CORE_CFLAGS@
 wxcopy_SOURCES = wxcopy.c xcconn.c xcconn.h
 wxcopy_LDADD = @XCB_CORE_LIBS@

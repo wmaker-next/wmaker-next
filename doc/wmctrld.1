@@ -1,0 +1,156 @@
+.TH WMCTRLD 1 "2026" "Window Maker"
+.SH NAME
+wmctrld \- system control helper for the Window Maker control OSD
+.SH SYNOPSIS
+.B wmctrld
+[\fB\-s\fR \fISOCKET\fR] [\fIGROUP VERB\fR [\fIoptions\fR]]
+.br
+.B wmctrld
+\fB\-h\fR|\fB\-\-help\fR
+.SH DESCRIPTION
+.B wmctrld
+without a group stays in the foreground, watches media changes, and
+handles display requests. Start it with an autostart entry such as
+.BR "wmctrld &" .
+With a group and verb it applies one system control adjustment and reports
+the resulting state to Window Maker over its IPC socket.
+It is normally invoked by the window manager from the media and
+brightness key bindings with a fixed group and verb pair. It can also
+be run by hand or from scripts.
+.PP
+Brightness uses the first usable backlight device under
+.BR /sys/class/backlight .
+Volume uses the external
+.BR wpctl (1)
+program against the default audio sink and re-reads the state after
+every change, with an optional ALSA fallback. External monitors use
+the external
+.BR ddcutil (1)
+program for brightness and contrast when no sysfs backlight device
+answers. The frame appears on the active head, following the focused
+window. When built with libddcutil the library is used
+directly instead of the external program. The persistent service initializes
+the library once and redetects displays when the connector topology changes
+or a display operation fails. Media verbs talk MPRIS2 to the player on the
+session bus when the D-Bus backend is built. When a backend is unavailable the
+helper sends an OSD frame with only a label such as
+.I "Volume unavailable"
+and exits non-zero.
+.PP
+Display commands use the service for the same Window Maker IPC socket when
+it is available. If it is not running, they operate directly. The display
+backend environment variables must match those of the service, otherwise
+the command operates directly to honor its own environment.
+.PP
+Concurrent invocations for the same backend class are serialized with
+a lock file under
+.IR $XDG_RUNTIME_DIR/wmaker .
+A press that cannot take the lock within 200 ms is skipped and exits 0.
+.SH COMMANDS
+.TP
+.B brightness up|down [\-\-step N]
+Raise or lower backlight brightness by N percent (default 5).
+.TP
+.B brightness set N
+Set brightness to N percent.
+.TP
+.B contrast up|down [\-\-step N]
+Raise or lower contrast by N percent. Needs an external monitor
+backend.
+.TP
+.B contrast set N
+Set contrast to N percent.
+.TP
+.B volume up|down [\-\-step N]
+Raise or lower the default sink volume by N percent (default 5).
+.TP
+.B volume mute|unmute|toggle
+Set or toggle sink mute.
+.TP
+.B volume set N
+Set volume to N percent.
+.TP
+.B media play-pause|play|pause|stop|next|prev|status
+Control or report the media player selected from the session bus.
+.SH OPTIONS
+.TP
+.B \-\-help
+Print a short usage summary and exit.
+.TP
+.BI \-s " SOCKET"
+Connect to
+.I SOCKET
+instead of the resolved IPC socket path.
+.TP
+.BI \-\-step " N"
+Step size in percent for step verbs, from 1 to 100. Overrides the
+default step of 5 for one invocation.
+.SH ENVIRONMENT
+.TP
+.B DISPLAY
+Used to resolve the Window Maker IPC socket when
+.B \-s
+is not given.
+.TP
+.B WMAKER_IPC_SOCKET
+Overrides the Window Maker IPC socket path.
+.TP
+.B WMCTRLD_SYSFS_ROOT
+Backlight sysfs root directory. Defaults to
+.BR /sys/class/backlight .
+.TP
+.B WMCTRLD_BACKLIGHT_DEVICE
+Backlight device below the sysfs root to use.
+.TP
+.B WMCTRLD_WPCTL
+Volume control program to run instead of
+.BR wpctl .
+.TP
+.B WMCTRLD_DDCUTIL
+DDC/CI program to run instead of
+.BR ddcutil .
+.TP
+.B WMCTRLD_DRM_ROOT
+DRM sysfs root directory. Defaults to
+.BR /sys/class/drm .
+.TP
+.B WMCTRLD_DDC_DISPLAY
+DDC display to adjust instead of the auto-detected one, either as a
+display number or as a connector name such as
+.IR DP-2 .
+When unset, wmaker passes the output name of the active head for
+brightness and contrast keys.
+.TP
+.B XDG_RUNTIME_DIR
+Base for the per-backend lock directory.
+.SH "EXIT STATUS"
+.TP
+.B 0
+Success, or a skipped update because another invocation held the
+backend lock.
+.TP
+.B 1
+Usage error, backend unavailable, or the OSD report failed.
+.SH FILES
+.TP
+.I $XDG_RUNTIME_DIR/wmaker/wmctrld-display.lock
+Display backend lock. Falls back to
+.I /tmp/wmaker-<uid>
+when XDG_RUNTIME_DIR is unset.
+.TP
+.I $XDG_RUNTIME_DIR/wmaker/wmctrld-audio.lock
+Audio backend lock.
+.TP
+.I $XDG_RUNTIME_DIR/wmaker/wmctrld-media.lock
+Media backend lock.
+.TP
+.I $XDG_RUNTIME_DIR/wmaker/wmctrld-ddc-cache
+Last confirmed DDC brightness and contrast values, used to skip one
+read on step operations.
+.TP
+.I <Window Maker IPC socket>.ctrld
+Private socket for display requests to the persistent service.
+.SH "SEE ALSO"
+.BR wmaker (1),
+.BR wmakermsg (1),
+.BR wpctl (1)

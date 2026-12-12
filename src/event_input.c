@@ -21,10 +21,12 @@
 
 #include "wconfig.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 #include <xcb/xcb.h>
 #include <xcb/xproto.h>
@@ -221,6 +223,49 @@ static void showChainOSD(WScreen *scr)
 void wRefreshKeyChainOSD(WScreen *scr)
 {
 	showChainOSD(scr);
+}
+
+/* Toggle and transport actions act once per physical press. Server
+ * autorepeat arrives as release+press pairs, so a press that follows
+ * that key's release within 50 ms while the down expiry is still
+ * valid is a repeat. A press after a longer gap is a fresh press.
+ * Step actions and media next/prev are not suppressed. */
+static uint64_t sysctl_down_until[256];
+static uint64_t sysctl_last_release[256];
+
+static uint64_t monotonicMs(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static int sysctlActionSuppressed(int command)
+{
+	return command == WKBD_VOLUME_MUTE || command == WKBD_MEDIA_PLAY_PAUSE ||
+	       command == WKBD_MEDIA_STOP;
+}
+
+/* Returns 1 when this press is an autorepeat of a suppressed action. */
+static int sysctlRepeatPress(int command, unsigned int keycode)
+{
+	uint64_t now;
+	uint64_t released;
+
+	if (!sysctlActionSuppressed(command) || keycode > 255)
+		return 0;
+	now = monotonicMs();
+	released = sysctl_last_release[keycode];
+	if (sysctl_down_until[keycode] > now &&
+	    (released == 0 || now - released <= 50)) {
+		sysctl_down_until[keycode] = now + 1000;
+		sysctl_last_release[keycode] = 0;
+		return 1;
+	}
+	sysctl_down_until[keycode] = now + 1000;
+	sysctl_last_release[keycode] = 0;
+	return 0;
 }
 
 static void handleKeyPress(xcb_generic_event_t *ev)
@@ -479,6 +524,9 @@ static void handleKeyPress(xcb_generic_event_t *ev)
 				WMenuEntry *entry = (WMenuEntry *) act->u.menu.entry;
 
 				(*entry->callback)(menu, entry);
+			} else if (act->type == WKN_WKBD &&
+				   sysctlRepeatPress(act->u.wkbd_idx, e->detail)) {
+				continue;
 			} else {
 				wKeybindDispatch(act->u.wkbd_idx, scr, wwin, ev);
 			}
@@ -990,25 +1038,25 @@ static void handleFocusIn(xcb_generic_event_t *ev)
 		free(newest);
 }
 
-#ifdef KEEP_XKB_LOCK_STATUS
 static void handleKeyRelease(xcb_generic_event_t *ev)
 {
 	const xcb_key_release_event_t *e =
 		(const xcb_key_release_event_t *)ev;
+
+	sysctl_last_release[e->detail] = monotonicMs();
+#ifdef KEEP_XKB_LOCK_STATUS
 	WScreen *scr = wScreenForRootWindow(e->root);
 
 	if (scr)
 		wAccentPickerHandleKeyRelease(scr,
 			(xcb_key_release_event_t *)ev);
-}
 #endif
+}
 
 void wEventInputRegister(void)
 {
 	wEventRegisterHandler(XCB_KEY_PRESS, handleKeyPress);
-#ifdef KEEP_XKB_LOCK_STATUS
 	wEventRegisterHandler(XCB_KEY_RELEASE, handleKeyRelease);
-#endif
 	wEventRegisterHandler(XCB_BUTTON_PRESS, handleButtonPress);
 	wEventRegisterHandler(XCB_MOTION_NOTIFY, handleMotionNotify);
 	wEventRegisterHandler(XCB_ENTER_NOTIFY, handleEnterNotify);

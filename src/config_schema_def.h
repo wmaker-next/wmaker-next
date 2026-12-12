@@ -168,6 +168,22 @@
 	  "", NULL, INT_MIN, INT_MAX, WCFG_RUNTIME_RELOAD, 0) \
 	_(DISPLAY_ON_COMMAND, "DisplayOnCommand", STRING, display_on_command, \
 	  "", NULL, INT_MIN, INT_MAX, WCFG_RUNTIME_RELOAD, 0) \
+	_(SYSTEM_CONTROL_COMMAND, "SystemControlCommand", STRING, \
+	  system_control_command, "wmctrld", NULL, INT_MIN, INT_MAX, \
+	  WCFG_RUNTIME_RELOAD, 0) \
+	_(SYSTEM_CONTROL_OSD, "SystemControlOSD", BOOL, system_control_osd, \
+	  "YES", NULL, 0, 1, WCFG_RUNTIME_RELOAD, 0) \
+	_(SYSTEM_CONTROL_OSD_POSITION, "SystemControlOSDPosition", ENUM, \
+	  system_control_osd_position, "center", display_positions, \
+	  INT_MIN, INT_MAX, WCFG_RUNTIME_RELOAD, 0) \
+	_(SYSTEM_CONTROL_OSD_TIMEOUT, "SystemControlOSDTimeout", INT, \
+	  system_control_osd_timeout, "1000", NULL, 200, 30000, \
+	  WCFG_RUNTIME_RELOAD, 0) \
+	_(SYSTEM_CONTROL_OSD_BAR_ORIENTATION, "SystemControlOSDBarOrientation", \
+	  ENUM, system_control_osd_bar_orientation, "horizontal", \
+	  osd_bar_orientations, INT_MIN, INT_MAX, WCFG_RUNTIME_RELOAD, 0) \
+	_(SYSTEM_CONTROL_MEDIA_ART, "SystemControlMediaArt", BOOL, \
+	  system_control_media_art, "YES", NULL, 0, 1, WCFG_RUNTIME_RELOAD, 0) \
 	_(MENU_STYLE, "MenuStyle", ENUM, menu_style, "normal", \
 	  menu_styles, INT_MIN, INT_MAX, WCFG_RUNTIME_RELOAD, \
 	  WCFG_REFRESH_MENU_TEXTURE) \
@@ -850,6 +866,17 @@
 	_(MARK_BRING_KEY, "MarkBringKey", "None", WKBD_MARK_BRING) \
 	_(MARK_JUMP_KEY, "MarkJumpKey", "None", WKBD_MARK_JUMP) \
 	_(MARK_SWAP_KEY, "MarkSwapKey", "None", WKBD_MARK_SWAP) \
+	_(BRIGHTNESS_UP_KEY, "BrightnessUpKey", "XF86MonBrightnessUp", WKBD_BRIGHTNESS_UP) \
+	_(BRIGHTNESS_DOWN_KEY, "BrightnessDownKey", "XF86MonBrightnessDown", WKBD_BRIGHTNESS_DOWN) \
+	_(CONTRAST_UP_KEY, "ContrastUpKey", "None", WKBD_CONTRAST_UP) \
+	_(CONTRAST_DOWN_KEY, "ContrastDownKey", "None", WKBD_CONTRAST_DOWN) \
+	_(VOLUME_UP_KEY, "VolumeUpKey", "XF86AudioRaiseVolume", WKBD_VOLUME_UP) \
+	_(VOLUME_DOWN_KEY, "VolumeDownKey", "XF86AudioLowerVolume", WKBD_VOLUME_DOWN) \
+	_(VOLUME_MUTE_KEY, "VolumeMuteKey", "XF86AudioMute", WKBD_VOLUME_MUTE) \
+	_(MEDIA_PLAY_PAUSE_KEY, "MediaPlayPauseKey", "XF86AudioPlay", WKBD_MEDIA_PLAY_PAUSE) \
+	_(MEDIA_STOP_KEY, "MediaStopKey", "XF86AudioStop", WKBD_MEDIA_STOP) \
+	_(MEDIA_NEXT_KEY, "MediaNextKey", "XF86AudioNext", WKBD_MEDIA_NEXT) \
+	_(MEDIA_PREV_KEY, "MediaPrevKey", "XF86AudioPrev", WKBD_MEDIA_PREV) \
 	WCFG_IF_XKB_LOCK( \
 	_(TOGGLE_KBD_MODE_KEY, "ToggleKbdModeKey", "None", WKBD_TOGGLE) \
 	_(ACCENT_PICKER_KEY, "AccentPickerKey", "None", WKBD_ACCENTPICKER) \

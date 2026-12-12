@@ -71,6 +71,7 @@ util/wmagnify
 util/wmaker.inst
 util/wmakermsg
 util/wmcompd
+util/wmctrld
 util/wmclipd
 util/Tests/wmclipd_cliptest
 util/Tests/check_wmgenmenu
@@ -80,6 +81,7 @@ util/Tests/check_util_tools
 util/Tests/check_clip_geom
 util/Tests/check_wmclipd_history
 util/Tests/check_wmcompd_shadow
+util/Tests/check_wmctrld
 util/wmgenmenu
 util/wmglyph
 util/wmiv
@@ -155,6 +157,7 @@ src/Tests/check_wsplan
 src/Tests/check_appmenu
 src/Tests/check_xkb_label
 src/Tests/check_appiconcommands
+src/Tests/check_osd_control
 wrlib/Tests/bench_image
 wrlib/Tests/check_image
 wrlib/Tests/check_palette

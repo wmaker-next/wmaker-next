@@ -48,6 +48,8 @@ POTFILES  = \
 	$(top_srcdir)/src/geometry.c \
 	$(top_srcdir)/src/headresolve.c \
 	$(top_srcdir)/src/geomview.c \
+	$(top_srcdir)/src/osdcontrol.c \
+	$(top_srcdir)/src/osdparse.c \
 	$(top_srcdir)/src/osdview.c \
 	$(top_srcdir)/src/hotcorner.c \
 	$(top_srcdir)/src/icon.c \

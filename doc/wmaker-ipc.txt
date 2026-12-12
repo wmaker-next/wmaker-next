@@ -195,6 +195,34 @@ cycle ends.
             startup, shutdown, workspace, screenshot, lock.
             Requires the wmsoundd daemon to be subscribed to
             produce audio; the verb itself only emits the event
+    osd-display BRIGHTNESS|- CONTRAST|- OUTPUT|- LABEL|-
+            show the display frame of the system control OSD with a
+            brightness bar and optionally a contrast bar. Percentages
+            are integers from 0 to 100 and a lone `-` means absent.
+            OUTPUT names a RandR output so the frame lands on that
+            head, and `-` selects the pointer head. At least one value
+            or a label must be present. With both values absent the
+            label is shown with an empty bar, which is how an
+            unavailable backend is reported
+    osd-audio VOLUME|- MUTE|- LABEL|-
+            show the audio frame. MUTE is YES or NO (case-insensitive)
+            and independent of VOLUME. At least one value or a label
+            must be present, with the same empty-bar meaning as above
+    osd-media STATE TITLE|- ARTIST|- ALBUM|- ART|-
+            show the media frame. STATE is playing, paused or stopped
+            (case-insensitive). TITLE, ARTIST and ALBUM accept `-` for
+            absent metadata. ART is a plain local file path, never a
+            URL, and only a regular file of at most 4 MiB is decoded
+    osd-hide display|audio|media|all
+            hide the control OSD at once. A kind hides only when that
+            kind is currently shown, and `all` always hides
+            The osd-* verbs show one shared frame per screen with the
+            latest command winning and the hide timer restarting on
+            each command. They reply success without mapping while
+            SystemControlOSD is NO, while SystemControlOSDPosition is
+            none, and while the display is off. Text fields are
+            truncated at UTF-8 boundaries and control characters are
+            replaced with spaces. No markup is interpreted
     info
             reply carries the usual version fields plus an `actions'
             array listing every action name that `action' accepts

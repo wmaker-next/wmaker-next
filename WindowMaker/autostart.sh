@@ -28,6 +28,12 @@
 # The pgrep guard stops a second copy starting when Window Maker restarts.
 #pgrep -u "$(id -u)" -x wmsoundd >/dev/null 2>&1 || wmsoundd &
 
+# Uncomment to run the control service. It reports MPRIS track and
+# playback changes and keeps DDC/CI display detection initialized.
+# Media updates need a session bus and a wmctrld built with D-Bus support.
+# The pgrep guard stops a second copy starting when Window Maker restarts.
+#pgrep -u "$(id -u)" -x wmctrld >/dev/null 2>&1 || wmctrld &
+
 # Uncomment to run the touchpad gesture daemon, which turns two- to
 # five-finger swipes and pinches into Window Maker actions from the WMTouch
 # defaults domain. See wmtouchd(1). Needs read access to the touchpad device: a

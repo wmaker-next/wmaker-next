@@ -226,6 +226,18 @@
 	_("LockScreenKey",   N_("Session & Misc"), N_("Lock screen")) \
 	_("ClipboardKey",    N_("Session & Misc"), N_("Open clipboard history")) \
 	\
+	_("BrightnessUpKey",   N_("System"), N_("Raise screen brightness")) \
+	_("BrightnessDownKey", N_("System"), N_("Lower screen brightness")) \
+	_("ContrastUpKey",     N_("System"), N_("Raise screen contrast")) \
+	_("ContrastDownKey",   N_("System"), N_("Lower screen contrast")) \
+	_("VolumeUpKey",       N_("System"), N_("Raise volume")) \
+	_("VolumeDownKey",     N_("System"), N_("Lower volume")) \
+	_("VolumeMuteKey",     N_("System"), N_("Toggle mute")) \
+	_("MediaPlayPauseKey", N_("System"), N_("Play or pause media")) \
+	_("MediaStopKey",      N_("System"), N_("Stop media playback")) \
+	_("MediaNextKey",      N_("System"), N_("Next media track")) \
+	_("MediaPrevKey",      N_("System"), N_("Previous media track")) \
+	\
 	WCFG_KEYBIND_VDESK(_) \
 	WCFG_KEYBIND_LOCK(_)
 

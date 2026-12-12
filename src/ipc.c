@@ -56,6 +56,7 @@
 #include "dock.h"
 #include "event.h"
 #include "keybind.h"
+#include "osdcontrol.h"
 #include "main.h"
 #include "shutdown.h"
 #include "workspace.h"
@@ -477,11 +478,19 @@ typedef verb_rc (*verb_fn)(WScreen *, WMPropList *args,
 static verb_rc verb_reconfigure(WScreen *scr, WMPropList *args,
 				char **err, WMPropList **reply)
 {
+	int j;
+
 	(void)scr;
 	(void)args;
 	(void)err;
 	(void)reply;
 	wDefaultsReconfigure();
+	for (j = 0; j < wdisp->screen_count; j++) {
+		WScreen *s = wScreenWithNumber(j);
+
+		if (s)
+			wOSDControlValidateVisibility(s);
+	}
 	return VERB_OK;
 }
 
@@ -713,6 +722,23 @@ static verb_rc verb_display_power(WScreen *scr, WMPropList *args,
 		*err = wstrdup("display-power: argument must be on|off");
 		return VERB_FAIL;
 	}
+	return VERB_OK;
+}
+
+static verb_rc verb_osd_common(WScreen *scr, WMPropList *args, char **err, WMPropList **reply)
+{
+	WOSDParsedCommand parsed;
+
+	(void)reply;
+	if (!wOSDParseCommand(args, &parsed, err))
+		return VERB_FAIL;
+	if (wOSDControlApply(scr, &parsed) != 0) {
+		wOSDParsedFree(&parsed);
+		if (err)
+			*err = wstrdup("osd: control OSD unavailable");
+		return VERB_FAIL;
+	}
+	wOSDParsedFree(&parsed);
 	return VERB_OK;
 }
 
@@ -1112,6 +1138,10 @@ static const struct {
 #endif
 	{ "dock-launch",      verb_dock_launch },
 	{ "display-power",    verb_display_power },
+	{ "osd-display",      verb_osd_common },
+	{ "osd-audio",        verb_osd_common },
+	{ "osd-media",        verb_osd_common },
+	{ "osd-hide",         verb_osd_common },
 	{ "play-sound",       verb_play_sound },
 	{ "info",             verb_info },
 	{ "get-keybinds",     verb_get_keybinds },

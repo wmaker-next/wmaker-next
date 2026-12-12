@@ -207,6 +207,12 @@ static const WConfigEnum workspace_borders[] = {
 	{NULL, 0, 0}
 };
 
+static const WConfigEnum osd_bar_orientations[] = {
+	{"horizontal", OSD_BAR_HORIZONTAL, 0},
+	{"vertical", OSD_BAR_VERTICAL, 0},
+	{NULL, 0, 0}
+};
+
 static const WConfigEnum display_positions[] = {
 	{"none", WD_NONE, 0},
 	{"center", WD_CENTER, 0},

@@ -949,6 +949,12 @@ static void test_defaults(void)
 	CHECK(config->dock_edge == WDOCK_EDGE_RIGHT);
 	CHECK(config->dock_auto_hide_speed == 200);
 	CHECK(config->dock_auto_hide_speed == 200);
+	CHECK_STR(config->system_control_command, "wmctrld");
+	CHECK(config->system_control_osd == 1);
+	CHECK(config->system_control_osd_position == WD_CENTER);
+	CHECK(config->system_control_osd_timeout == 1000);
+	CHECK(config->system_control_osd_bar_orientation == OSD_BAR_HORIZONTAL);
+	CHECK(config->system_control_media_art == 1);
 	CHECK(strcmp(config->screenshot_filename_template,
 		     "screenshot_%Y-%m-%d_at_%H:%M:%S") == 0);
 	CHECK_STR(config->clipboard_filename_template, "clipboard_%Y-%m-%d_at_%H:%M:%S");
@@ -1126,6 +1132,17 @@ static void test_defaults(void)
 #ifdef KEEP_XKB_LOCK_STATUS
 	CHECK(strcmp(config->key_bindings[WKBD_ACCENTPICKER].spec, "None") == 0);
 #endif
+	CHECK(strcmp(config->key_bindings[WKBD_BRIGHTNESS_UP].spec, "XF86MonBrightnessUp") == 0);
+	CHECK(strcmp(config->key_bindings[WKBD_BRIGHTNESS_DOWN].spec, "XF86MonBrightnessDown") == 0);
+	CHECK(strcmp(config->key_bindings[WKBD_CONTRAST_UP].spec, "None") == 0);
+	CHECK(strcmp(config->key_bindings[WKBD_CONTRAST_DOWN].spec, "None") == 0);
+	CHECK(strcmp(config->key_bindings[WKBD_VOLUME_UP].spec, "XF86AudioRaiseVolume") == 0);
+	CHECK(strcmp(config->key_bindings[WKBD_VOLUME_DOWN].spec, "XF86AudioLowerVolume") == 0);
+	CHECK(strcmp(config->key_bindings[WKBD_VOLUME_MUTE].spec, "XF86AudioMute") == 0);
+	CHECK(strcmp(config->key_bindings[WKBD_MEDIA_PLAY_PAUSE].spec, "XF86AudioPlay") == 0);
+	CHECK(strcmp(config->key_bindings[WKBD_MEDIA_STOP].spec, "XF86AudioStop") == 0);
+	CHECK(strcmp(config->key_bindings[WKBD_MEDIA_NEXT].spec, "XF86AudioNext") == 0);
+	CHECK(strcmp(config->key_bindings[WKBD_MEDIA_PREV].spec, "XF86AudioPrev") == 0);
 	CHECK(strcmp(config->lock_screen_command, "wmlock") == 0);
 	CHECK(strcmp(config->clipboard_command, "wmakermsg send_tick wmclipd-popup") == 0);
 	wConfigDestroy(config);
@@ -3686,6 +3703,141 @@ out:
 	reset_preferences();
 }
 
+static void test_system_control(void)
+{
+	static const char *const accepted[] = {
+		"{ SystemControlOSDTimeout = 200; }",
+		"{ SystemControlOSDTimeout = 30000; }",
+	};
+	static const char *const rejected[] = {
+		"{ SystemControlOSDTimeout = 199; }",
+		"{ SystemControlOSDTimeout = 30001; }",
+		"{ SystemControlOSDTimeout = \"bad\"; }",
+		"{ SystemControlOSDTimeout = (); }",
+	};
+	size_t i;
+
+	{
+		WMPropList *dict;
+		WConfig *config;
+
+		dict = dict_from_desc("{ SystemControlCommand = \"\"; "
+				      "SystemControlOSD = NO; "
+				      "SystemControlOSDPosition = bottomright; "
+				      "SystemControlOSDTimeout = 2500; "
+				      "SystemControlMediaArt = NO; }");
+		CHECK(dict != NULL);
+		config = dict ? wConfigReadWindowMaker(dict) : NULL;
+		CHECK(config != NULL);
+		if (config) {
+			CHECK_STR(config->system_control_command, "");
+			CHECK(config->system_control_osd == 0);
+			CHECK(config->system_control_osd_position == WD_BOTTOMRIGHT);
+			CHECK(config->system_control_osd_timeout == 2500);
+			CHECK(config->system_control_media_art == 0);
+			wConfigDestroy(config);
+		}
+		if (dict)
+			WMReleasePropList(dict);
+	}
+	{
+		WMPropList *dict;
+		WConfig *config;
+
+		dict = dict_from_desc("{ SystemControlOSDPosition = none; }");
+		CHECK(dict != NULL);
+		config = dict ? wConfigReadWindowMaker(dict) : NULL;
+		CHECK(config != NULL);
+		if (config) {
+			CHECK(config->system_control_osd_position == WD_NONE);
+			wConfigDestroy(config);
+		}
+		if (dict)
+			WMReleasePropList(dict);
+	}
+	{
+		WMPropList *dict;
+		WConfig *config;
+
+		dict = dict_from_desc("{ SystemControlOSDBarOrientation = vertical; }");
+		CHECK(dict != NULL);
+		config = dict ? wConfigReadWindowMaker(dict) : NULL;
+		CHECK(config != NULL);
+		if (config) {
+			CHECK(config->system_control_osd_bar_orientation == OSD_BAR_VERTICAL);
+			wConfigDestroy(config);
+		}
+		if (dict)
+			WMReleasePropList(dict);
+	}
+	{
+		WMPropList *dict;
+		WConfig *config;
+
+		dict = dict_from_desc("{ SystemControlOSDBarOrientation = diagonal; }");
+		CHECK(dict != NULL);
+		config = dict ? wConfigReadWindowMaker(dict) : NULL;
+		CHECK(config != NULL);
+		if (config) {
+			CHECK(config->system_control_osd_bar_orientation == OSD_BAR_HORIZONTAL);
+			wConfigDestroy(config);
+		}
+		if (dict)
+			WMReleasePropList(dict);
+	}
+
+	for (i = 0; i < sizeof(accepted) / sizeof(accepted[0]); i++) {
+		WMPropList *dict;
+		WConfig *config;
+		int want = i == 0 ? 200 : 30000;
+
+		dict = dict_from_desc(accepted[i]);
+		if (!dict)
+			continue;
+		config = wConfigReadWindowMaker(dict);
+		CHECK(config != NULL);
+		if (config) {
+			CHECK(config->system_control_osd_timeout == want);
+			wConfigDestroy(config);
+		}
+		WMReleasePropList(dict);
+	}
+	for (i = 0; i < sizeof(rejected) / sizeof(rejected[0]); i++) {
+		WMPropList *dict;
+		WConfig *config;
+
+		dict = dict_from_desc(rejected[i]);
+		if (!dict)
+			continue;
+		config = wConfigReadWindowMaker(dict);
+		CHECK(config != NULL);
+		if (config) {
+			CHECK(config->system_control_osd_timeout == 1000);
+			wConfigDestroy(config);
+		}
+		WMReleasePropList(dict);
+	}
+
+	{
+		WMPropList *old_dict;
+		WMPropList *new_dict;
+
+		reset_preferences();
+		old_dict = dict_from_desc("{ SystemControlOSDTimeout = 1500; }");
+		new_dict = dict_from_desc("{ SystemControlOSDTimeout = 3000; "
+					  "SystemControlOSD = NO; }");
+		if (old_dict && new_dict)
+			apply_runtime_defaults_for_test(NULL, new_dict, old_dict);
+		CHECK(w_global.config->system_control_osd_timeout == 3000);
+		CHECK(w_global.config->system_control_osd == 0);
+		if (old_dict)
+			WMReleasePropList(old_dict);
+		if (new_dict)
+			WMReleasePropList(new_dict);
+		wConfigClearWindowMaker();
+	}
+}
+
 int main(void)
 {
 	WMPLSetCaseSensitive(false);
@@ -3734,6 +3886,7 @@ int main(void)
 	test_titlebar_layout_build();
 	test_dock_auto_hide_speed();
 	test_dock_auto_hide_visible_percent();
+	test_system_control();
 
 	reset_preferences();
 	return check_report("check_config");

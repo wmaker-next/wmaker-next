@@ -558,6 +558,25 @@ Control the optional @command{wmcompd} compositing daemon; @file{auto}
 builds it when xcb-composite, xcb-damage and xcb-render are available,
 @file{yes} requires them, and @file{no} disables it.
 
+@item --enable-wmctrld=auto|yes|no
+Control the optional @command{wmctrld} system control helper. The base
+helper needs no library, so @file{auto} and @file{yes} build it and
+@file{no} disables it.
+
+@item --enable-wmctrld-dbus=auto|yes|no
+Control MPRIS media support in @command{wmctrld}; @file{auto} detects
+dbus-1 when available, @file{yes} requires it, and @file{no} disables it.
+
+@item --enable-wmctrld-ddc=auto|yes|no
+Control direct DDC/CI support in @command{wmctrld}; @file{auto} detects
+libddcutil when available, @file{yes} requires it, and @file{no} disables
+it. Without it @command{wmctrld} uses the external @command{ddcutil}
+program instead.
+
+@item --enable-wmctrld-alsa=auto|yes|no
+Control the ALSA volume fallback in @command{wmctrld}; @file{auto} detects
+alsa-lib when available, @file{yes} requires it, and @file{no} disables it.
+
 @end table
 
 The following options can be used to tell @command{configure} about extra paths that needs to be

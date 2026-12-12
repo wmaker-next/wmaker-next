@@ -22,8 +22,26 @@
 #define OSDVIEW_H
 
 struct _WScreen;
+struct RImage;
 
 typedef struct W_OSDView WOSDView;
+
+typedef enum {
+	WOSD_CONTROL_NONE = 0,
+	WOSD_CONTROL_DISPLAY,
+	WOSD_CONTROL_AUDIO,
+	WOSD_CONTROL_MEDIA
+} WOSDControlKind;
+
+typedef struct {
+	WOSDControlKind kind;
+	const char *title;
+	const char *subtitle;
+	const char *status;
+	int value;
+	int value2;
+	int vertical_bar;
+} WOSDControl;
 
 /* Default gap in pixels between an OSD popup and its anchored edge,
  * shared by the key-chain chord display and the layout flash display */
@@ -67,5 +85,22 @@ void WRebuildOSDView(WOSDView *view);
  * anchored edge(s). WD_NONE is treated as WD_CENTER, callers gate
  * visibility on WD_NONE themselves. */
 void wPlaceOSDOnHead(struct _WScreen *scr, WOSDView *view, int wd_pos, int pad);
+
+/* Same with an explicit head index. A negative head selects the
+ * pointer head. */
+void wPlaceOSDOnHeadAt(struct _WScreen *scr, WOSDView *view, int head, int wd_pos, int pad);
+
+/* Replace the displayed content with control content. The strings
+ * are copied and any text content is cleared. */
+void WSetOSDViewControl(WOSDView *view, const WOSDControl *content);
+
+/* Retain image and show it in the icon square. The caller keeps its
+ * own reference. Passing NULL drops the current image. */
+void WSetOSDViewControlArt(WOSDView *view, struct RImage *image);
+
+/* Clear control content and art. */
+void WClearOSDViewControl(WOSDView *view);
+
+WOSDControlKind WGetOSDViewControlKind(WOSDView *view);
 
 #endif  /* OSDVIEW_H */

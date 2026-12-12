@@ -4442,6 +4442,12 @@ void wWindowSetKeyGrabs(WWindow * wwin)
 		if (i == WKBD_KEYCHAIN_CANCEL)
 			continue;
 
+		/* An empty helper command disables these actions and their grabs */
+		if (i >= WKBD_BRIGHTNESS_UP && i <= WKBD_MEDIA_PREV &&
+		    (!w_global.config->system_control_command ||
+		     !w_global.config->system_control_command[0]))
+			continue;
+
 		if (key->modifier != XCB_MOD_MASK_ANY) {
 			wXGrabKey(wdisp->conn, key->keycode, key->modifier | XCB_MOD_MASK_LOCK,
 				 wwin->frame->core->window, true, XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC);

@@ -365,6 +365,13 @@ typedef struct _WScreen {
     struct W_OSDView *gview;           /* size/position view */
     struct W_OSDView *keychain_osd;    /* key-chain prefix popup */
     struct W_OSDView *workspace_name_osd;  /* workspace-switch name popup */
+	struct W_OSDView *control_osd;     /* system control popup */
+	WMHandlerID control_osd_timer;
+	char *control_art_path;
+	time_t control_art_mtime;
+	long control_art_mtime_nsec;
+	off_t control_art_size;
+	struct RImage *control_art_image;
 
     struct WWireframe *wireframe;      /* move/resize outline window */
 	struct WFindMouse *findmouse;

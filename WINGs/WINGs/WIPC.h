@@ -132,6 +132,14 @@ int wIPCRecv(int fd, uint32_t *type, char **payload, uint32_t *len);
  * transport failure. */
 struct W_PropList *wIPCCommand(const char *display, const char *cmd);
 
+/* Send items as one COMMAND frame holding a nested array with the
+ * items as the inner command array. Returns the wIPCSend result. */
+int wIPCSendCommandArray(int fd, const char *const *items, int count);
+
+/* Like wIPCCommand but the COMMAND frame carries items as the inner
+ * command array with the verb first. */
+struct W_PropList *wIPCCommandArgs(const char *display, const char *const *items, int count);
+
 #ifdef __cplusplus
 }
 #endif

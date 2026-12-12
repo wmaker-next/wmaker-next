@@ -153,6 +153,7 @@ cat >"$WMHOME/Defaults/WindowMaker" <<EOF
   EnableWorkspacePager = YES;
   LockScreenCommand = "touch $RUNTIME/lock-sentinel";
   ClipboardCommand = "touch $RUNTIME/clip-sentinel";
+  SystemControlCommand = "$RUNTIME/fake-helper";
   Workspace1Key = "Control+Shift+q";
   Workspace2Key = "Control+Shift+w";
   Workspace3Key = "Control+Shift+e";
@@ -204,6 +205,18 @@ XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \
     || fatal "Xvfb failed to start"
+
+cat >"$RUNTIME/fake-helper" <<EOF
+#!/bin/sh
+if ! mkdir "$RUNTIME/fake.lock" 2>/dev/null; then
+  echo "CONCURRENT \$*" >> "$RUNTIME/sysctl.log"
+else
+  echo "\$*" >> "$RUNTIME/sysctl.log"
+  rmdir "$RUNTIME/fake.lock"
+fi
+EOF
+chmod +x "$RUNTIME/fake-helper"
+: > "$RUNTIME/sysctl.log"
 
 note "start wmaker"
 LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
@@ -496,6 +509,46 @@ popup_key ctrl+shift+i ShowKeybinds
 popup_key ctrl+shift+g WorkspaceMap
 popup_key ctrl+shift+r Run
 popup_key ctrl+shift+j WindowList
+
+note "system control keys"
+sysctl_count() { grep -c "^$1\$" "$RUNTIME/sysctl.log" 2>/dev/null || true; }
+volume_up_at_least() { [ "$(sysctl_count 'volume up')" -ge "$1" ]; }
+
+xdo key XF86AudioRaiseVolume >>"$LOG" 2>&1
+wait_for 30 volume_up_at_least 1 \
+    || fail "XF86AudioRaiseVolume tap did not run volume up"
+check "XF86AudioRaiseVolume tap runs volume up once" \
+    [ "$(sysctl_count 'volume up')" -eq 1 ]
+
+xdo keydown XF86AudioRaiseVolume >>"$LOG" 2>&1
+sleep 1.2
+xdo keyup XF86AudioRaiseVolume >>"$LOG" 2>&1
+sleep 0.3
+check "held volume up repeats" volume_up_at_least 2
+check "volume up never ran concurrently" \
+    sh -c "! grep -q '^CONCURRENT' '$RUNTIME/sysctl.log'"
+
+xdo keydown XF86AudioMute >>"$LOG" 2>&1
+sleep 1.2
+xdo keyup XF86AudioMute >>"$LOG" 2>&1
+sleep 0.3
+check "held mute toggles exactly once" \
+    [ "$(sysctl_count 'volume toggle')" -eq 1 ]
+
+brightness_down_seen() { [ "$(sysctl_count 'brightness down')" -ge 1 ]; }
+media_playpause_seen() { [ "$(sysctl_count 'media play-pause')" -ge 1 ]; }
+
+xdo key XF86MonBrightnessDown >>"$LOG" 2>&1
+wait_for 30 brightness_down_seen \
+    || fail "XF86MonBrightnessDown tap did not run brightness down"
+check "XF86MonBrightnessDown tap runs brightness down" \
+    [ "$(sysctl_count 'brightness down')" -eq 1 ]
+
+xdo key XF86AudioPlay >>"$LOG" 2>&1
+wait_for 30 media_playpause_seen \
+    || fail "XF86AudioPlay tap did not run media play-pause"
+check "XF86AudioPlay tap runs media play-pause" \
+    [ "$(sysctl_count 'media play-pause')" -eq 1 ]
 
 check "wmaker alive at the end" ipc_ready
 

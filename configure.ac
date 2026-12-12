@@ -358,6 +358,7 @@ supported_gfx=""
 supported_sound=""
 supported_input=""
 supported_compositor=""
+supported_controls=""
 
 
 dnl Platform-specific Makefile setup
@@ -1258,18 +1259,62 @@ WM_OPTIONAL_DEP([WMCOMP], [xcb-composite xcb-damage xcb-render], [have_wmcomp],
     [enable], [wmcompd],
     [--enable-wmcompd@<:@=auto|yes|no@:>@],
     [build the wmcompd compositing daemon @<:@default=auto@:>@],
-    [supported_compositor=" wmcompd"
+    [supported_compositor=" base"
      PKG_CHECK_MODULES([XCB_PRESENT], [xcb-present],
         [AC_DEFINE([HAVE_XCB_PRESENT], [1],
                   [defined when xcb-present is available so wmcompd can present its back buffer instead of copying to root])
-         supported_compositor="$supported_compositor,Present"],
+         supported_compositor="$supported_compositor Present"],
         [XCB_PRESENT_CFLAGS=
-         XCB_PRESENT_LIBS=
-         supported_compositor="$supported_compositor,refresh-limited fallback only"])],
+         XCB_PRESENT_LIBS=])],
     [wmcompd],
     [BUILD_WMCOMPD])
 AC_SUBST(XCB_PRESENT_CFLAGS)
 AC_SUBST(XCB_PRESENT_LIBS)
+
+
+dnl ==============================================
+dnl         System control helper (wmctrld)
+dnl ==============================================
+dnl wmctrld drives backlight sysfs, the external wpctl program and
+dnl optionally MPRIS over D-Bus or an ALSA fallback. The base binary
+dnl needs no library. Nothing links into wmaker, libWINGs, libWUtil
+dnl or libWMaker.
+AC_ARG_ENABLE([wmctrld],
+    [AS_HELP_STRING([--enable-wmctrld@<:@=auto|yes|no@:>@],
+        [build the wmctrld system control helper @<:@default=auto@:>@])],
+    [AS_CASE([$enableval],
+        [yes|no|auto], [enable_wmctrld=$enableval],
+        [AC_MSG_ERROR([bad value '$enableval' for --enable-wmctrld, expected yes, no or auto])])],
+    [enable_wmctrld=auto])
+AM_CONDITIONAL([BUILD_WMCTRLD], [test "x$enable_wmctrld" != "xno"])
+AS_IF([test "x$enable_wmctrld" != "xno"],
+    [supported_controls="$supported_controls base"])
+WM_OPTIONAL_DEP([WMCTRLD_DBUS], [dbus-1], [have_wmctrld_dbus],
+    [enable], [wmctrld-dbus],
+    [--enable-wmctrld-dbus@<:@=auto|yes|no@:>@],
+    [enable MPRIS media support in wmctrld @<:@default=auto@:>@],
+    [AC_DEFINE([HAVE_WMCTRLD_DBUS], [1], [Define if dbus-1 is available for wmctrld media])
+     supported_controls="$supported_controls mpris"],
+    [wmctrld-dbus],
+    [BUILD_WMCTRLD_DBUS])
+WM_OPTIONAL_DEP([WMCTRLD_DDC], [ddcutil], [have_wmctrld_ddc],
+    [enable], [wmctrld-ddc],
+    [--enable-wmctrld-ddc@<:@=auto|yes|no@:>@],
+    [use libddcutil directly for DDC/CI in wmctrld @<:@default=auto@:>@],
+    [AC_DEFINE([HAVE_WMCTRLD_LIBDDCUTIL], [1], [Define if libddcutil is available for wmctrld DDC])
+     supported_controls="$supported_controls ddc"],
+    [wmctrld-ddc],
+    [BUILD_WMCTRLD_LIBDDCUTIL])
+WM_OPTIONAL_DEP([WMCTRLD_ALSA], [alsa], [have_wmctrld_alsa],
+    [enable], [wmctrld-alsa],
+    [--enable-wmctrld-alsa@<:@=auto|yes|no@:>@],
+    [enable the ALSA volume fallback in wmctrld @<:@default=auto@:>@],
+    [AC_DEFINE([HAVE_WMCTRLD_ALSA], [1], [Define if alsa-lib is available for the wmctrld audio fallback])
+     supported_controls="$supported_controls alsa"],
+    [wmctrld-alsa],
+    [BUILD_WMCTRLD_ALSA])
+AS_IF([test "x$enable_wmctrld" = "xno"],
+    [supported_controls=""])
 
 
 dnl
@@ -1446,6 +1491,9 @@ dnl ===============================
 echo
 echo "Window Maker was configured as follows:"
 echo
+AS_IF([test "x$unsupported" = "x"], [unsupported=" none"])
+AS_IF([test "x$supported_controls" = "x"], [supported_controls=" none"])
+AS_IF([test "x$supported_compositor" = "x"], [supported_compositor=" none"])
 echo "Installation path prefix            : $prefix"
 echo "Installation path for binaries      : $_bindir"
 echo "Installation path for libraries     : $_libdir"
@@ -1456,6 +1504,7 @@ echo "Supported graphic format libraries  :$supported_gfx"
 echo "Supported sound daemon              :$supported_sound"
 echo "Supported input daemon              :$supported_input"
 echo "Compositing daemon (wmcompd)        :$supported_compositor"
+echo "System control helper (wmctrld)     :$supported_controls"
 echo "Unsupported features                :$unsupported"
 echo "Cairo / PangoCairo rendering        : `$PKG_CONFIG --modversion cairo` / `$PKG_CONFIG --modversion pangocairo`"
 echo "Integration-test tools found        :$drive_tools"

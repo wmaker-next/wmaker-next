@@ -12,6 +12,11 @@ check_PROGRAMS += check_wtouch
 TESTS += check_wtouch
 check_PROGRAMS += check_wmcompd_shadow
 TESTS += check_wmcompd_shadow
+check_PROGRAMS += check_wmctrld
+TESTS += check_wmctrld
+if BUILD_WMCTRLD
+TESTS += wmctrld-service.sh
+endif
 check_PROGRAMS += check_util_tools
 TESTS += check_util_tools
 DRIVE_TESTS += wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipboard-paste.sh wmiv-delete.sh \
@@ -20,7 +25,8 @@ DRIVE_TESTS += wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipb
 	wmclipd-backoff.sh \
 	wmclipd-place.sh \
 	wmclipd-save-targets.sh \
-	wxcopy-wxpaste.sh
+	wxcopy-wxpaste.sh \
+	wmctrld-drive.sh
 
 AM_CPPFLAGS = $(DFLAGS) -I$(top_srcdir)/WINGs -I$(top_srcdir)/util -I$(top_srcdir)/test @HEADER_SEARCH_PATH@
 
@@ -53,6 +59,9 @@ check_wmcompd_shadow_LDADD = @CAIRO_LIBS@ -lm
 check_wtouch_SOURCES = check_wtouch.c ../wmtouch_core.c ../wmtouch_core.h
 check_wtouch_LDADD = $(top_builddir)/WINGs/libWUtil.la @INTLIBS@
 
+check_wmctrld_SOURCES = check_wmctrld.c ../wmctrld_core.c ../wmctrld_core.h
+check_wmctrld_LDADD = @LIBM@
+
 check_util_tools_SOURCES = check_util_tools.c
 check_util_tools_LDADD = $(top_builddir)/WINGs/libWUtil.la @INTLIBS@
 
@@ -62,7 +71,8 @@ EXTRA_DIST = wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipboa
 	wmclipd-backoff.sh \
 	wmclipd-place.sh \
 	wmclipd-save-targets.sh \
-	wxcopy-wxpaste.sh
+	wxcopy-wxpaste.sh \
+	wmctrld-drive.sh wmctrld-service.sh wmctrld-service.py fake_wmctrld_ddc.c
 
 TESTS_ENVIRONMENT = \
 	top_builddir='$(top_builddir)'; export top_builddir; \

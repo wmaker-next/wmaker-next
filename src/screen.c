@@ -923,6 +923,10 @@ abort_no_context:
 		WSetOSDViewFont(scr->workspace_name_osd, scr->workspace_name_font);
 	WMRealizeWidget(scr->workspace_name_osd);
 
+	scr->control_osd = WCreateOSDView(scr->wmscreen);
+	if (scr->control_osd)
+		WMRealizeWidget(scr->control_osd);
+
 	/* watch for compositor appearance/loss on this root so OSDs and
 	 * the wireframe adapt without a WM restart */
 	wCompositorScreenInit(scr);

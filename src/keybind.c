@@ -21,6 +21,7 @@
 
 #include "wconfig.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -186,6 +187,131 @@ bool wClipboardTakeKeyHint(void)
 
 	clipboard_key_time = (time_t)0;
 	return recent;
+}
+
+/* One in-flight helper child per backend class so a held step key
+ * cannot pile up processes against a slow backend. The death handler
+ * clears the slot and logs a failed exit once per action. */
+#define SYSCTL_DISPLAY 0
+#define SYSCTL_AUDIO 1
+#define SYSCTL_MEDIA 2
+#define SYSCTL_CLASS_COUNT 3
+
+static pid_t sysctl_inflight[SYSCTL_CLASS_COUNT];
+static unsigned char sysctl_logged[WKBD_LAST];
+
+static void sysctlDeathHandler(pid_t pid, unsigned int status, void *cdata)
+{
+	intptr_t code = (intptr_t)cdata;
+	int cls = (int)(code >> 16);
+	int command = (int)(code & 0xffff);
+
+	(void)pid;
+	if (cls >= 0 && cls < SYSCTL_CLASS_COUNT)
+		sysctl_inflight[cls] = 0;
+	if (status != 0 && command >= 0 && command < WKBD_LAST && !sysctl_logged[command]) {
+		sysctl_logged[command] = 1;
+		wwarning("system control command %d failed with status %u", command, status);
+	}
+}
+
+static void dispatchSystemControl(WScreen *scr, int command)
+{
+	const char *cmd = w_global.config->system_control_command;
+	const char *group = NULL;
+	const char *verb = NULL;
+	const char *name;
+	const char *cur;
+	int cls = SYSCTL_DISPLAY;
+	int injected = 0;
+	pid_t pid;
+
+	if (!cmd || !cmd[0])
+		return;
+	switch (command) {
+	case WKBD_BRIGHTNESS_UP:
+		group = "brightness";
+		verb = "up";
+		cls = SYSCTL_DISPLAY;
+		break;
+	case WKBD_BRIGHTNESS_DOWN:
+		group = "brightness";
+		verb = "down";
+		cls = SYSCTL_DISPLAY;
+		break;
+	case WKBD_CONTRAST_UP:
+		group = "contrast";
+		verb = "up";
+		cls = SYSCTL_DISPLAY;
+		break;
+	case WKBD_CONTRAST_DOWN:
+		group = "contrast";
+		verb = "down";
+		cls = SYSCTL_DISPLAY;
+		break;
+	case WKBD_VOLUME_UP:
+		group = "volume";
+		verb = "up";
+		cls = SYSCTL_AUDIO;
+		break;
+	case WKBD_VOLUME_DOWN:
+		group = "volume";
+		verb = "down";
+		cls = SYSCTL_AUDIO;
+		break;
+	case WKBD_VOLUME_MUTE:
+		group = "volume";
+		verb = "toggle";
+		cls = SYSCTL_AUDIO;
+		break;
+	case WKBD_MEDIA_PLAY_PAUSE:
+		group = "media";
+		verb = "play-pause";
+		cls = SYSCTL_MEDIA;
+		break;
+	case WKBD_MEDIA_STOP:
+		group = "media";
+		verb = "stop";
+		cls = SYSCTL_MEDIA;
+		break;
+	case WKBD_MEDIA_NEXT:
+		group = "media";
+		verb = "next";
+		cls = SYSCTL_MEDIA;
+		break;
+	case WKBD_MEDIA_PREV:
+		group = "media";
+		verb = "prev";
+		cls = SYSCTL_MEDIA;
+		break;
+	default:
+		return;
+	}
+	if (sysctl_inflight[cls] != 0)
+		return;
+	if (cls == SYSCTL_DISPLAY && scr) {
+		cur = getenv("WMCTRLD_DDC_DISPLAY");
+		if (!cur || !cur[0]) {
+			name = wOutputNameForHead(scr, wGetActiveHead(scr));
+			if (name && name[0] && setenv("WMCTRLD_DDC_DISPLAY", name, 1) == 0)
+				injected = 1;
+		}
+	}
+	pid = wspawnvp_setup((char *[]){ (char *)cmd, (char *)group, (char *)verb, NULL },
+			     NULL, NULL);
+	if (injected)
+		unsetenv("WMCTRLD_DDC_DISPLAY");
+	if (pid < 0) {
+		if (!sysctl_logged[command]) {
+			sysctl_logged[command] = 1;
+			wwarning("system control command %s %s %s could not be started",
+				 cmd, group, verb);
+		}
+		return;
+	}
+	sysctl_inflight[cls] = pid;
+	wAddDeathHandler(pid, sysctlDeathHandler,
+			 (void *)(intptr_t)((cls << 16) | command), "sysctl", cls);
 }
 
 void wKeybindDispatch(int command, WScreen *scr, WWindow *wwin, xcb_generic_event_t *event)
@@ -1015,6 +1141,19 @@ void wKeybindDispatch(int command, WScreen *scr, WWindow *wwin, xcb_generic_even
 		break;
 	case WKBD_OPACITY_RESET:
 		wCompositorOpacity(wwin, 0);
+		break;
+	case WKBD_BRIGHTNESS_UP:
+	case WKBD_BRIGHTNESS_DOWN:
+	case WKBD_CONTRAST_UP:
+	case WKBD_CONTRAST_DOWN:
+	case WKBD_VOLUME_UP:
+	case WKBD_VOLUME_DOWN:
+	case WKBD_VOLUME_MUTE:
+	case WKBD_MEDIA_PLAY_PAUSE:
+	case WKBD_MEDIA_STOP:
+	case WKBD_MEDIA_NEXT:
+	case WKBD_MEDIA_PREV:
+		dispatchSystemControl(scr, command);
 		break;
 	default:
 		wwarning("keybind: unhandled command %d", command);
