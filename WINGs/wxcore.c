@@ -431,14 +431,63 @@ bool wXQueryPointerSameScreen(xcb_connection_t *dpy, xcb_window_t w,
 	return same_screen;
 }
 
+#define WXGRAB_TABLE_SIZE 8
+
+static struct {
+	xcb_connection_t *conn;
+	int depth;
+} grab_table[WXGRAB_TABLE_SIZE];
+
+static int grab_slot(xcb_connection_t *dpy, bool create)
+{
+	int i;
+
+	for (i = 0; i < WXGRAB_TABLE_SIZE; i++) {
+		if (grab_table[i].conn == dpy)
+			return i;
+	}
+	if (!create)
+		return -1;
+	for (i = 0; i < WXGRAB_TABLE_SIZE; i++) {
+		if (!grab_table[i].conn) {
+			grab_table[i].conn = dpy;
+			grab_table[i].depth = 0;
+			return i;
+		}
+	}
+	return -1;
+}
+
 bool wXGrabServer(xcb_connection_t *dpy)
 {
-	return WXCheckVoid(dpy, xcb_grab_server_checked(dpy));
+	int slot = grab_slot(dpy, true);
+	bool ok;
+
+	if (slot >= 0 && grab_table[slot].depth > 0) {
+		grab_table[slot].depth++;
+		return true;
+	}
+	ok = WXCheckVoid(dpy, xcb_grab_server_checked(dpy));
+	if (ok && slot >= 0)
+		grab_table[slot].depth = 1;
+	else if (slot >= 0)
+		grab_table[slot].conn = NULL;
+	return ok;
 }
 
 void wXUngrabServer(xcb_connection_t *dpy)
 {
+	int slot = grab_slot(dpy, false);
+
+	if (slot >= 0 && grab_table[slot].depth > 1) {
+		grab_table[slot].depth--;
+		return;
+	}
 	xcb_ungrab_server(dpy);
+	if (slot >= 0) {
+		grab_table[slot].conn = NULL;
+		grab_table[slot].depth = 0;
+	}
 }
 
 bool WXCheckVoid(xcb_connection_t *dpy, xcb_void_cookie_t ck)
