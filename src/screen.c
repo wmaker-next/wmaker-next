@@ -41,6 +41,7 @@
 #include <wraster.h>
 #include "WindowMaker.h"
 #include "screen.h"
+#include "geometry.h"
 #include "accent_picker.h"
 #include "config_schema.h"
 #include "texture.h"
@@ -1444,11 +1445,38 @@ static void hideMiniScreenshot(void *data)
 		scr->mini_screenshot_timer = WMAddTimerHandler(WORKSPACE_NAME_FADE_DELAY, hideMiniScreenshot, scr);
 	} else {
 		WXWindowAttributes attr;
+		int to_x;
+		int to_y;
 
 		WMDeleteTimerHandler(scr->mini_screenshot_timer);
 		scr->mini_screenshot_timer = NULL;
-		if (wXGetWindowAttributes(wdisp->conn, scr->mini_screenshot, &attr, NULL))
-			slide_window(scr->mini_screenshot, attr.x, attr.y, attr.x + attr.width, attr.y);
+		if (wXGetWindowAttributes(wdisp->conn, scr->mini_screenshot, &attr, NULL)) {
+			to_x = attr.x;
+			to_y = attr.y;
+			/* slide out through the anchored edge, center stays put */
+			switch (scr->mini_screenshot_position) {
+			case WD_TOP:
+				to_y = attr.y - (int)attr.height;
+				break;
+			case WD_BOTTOM:
+				to_y = attr.y + (int)attr.height;
+				break;
+			case WD_LEFT:
+			case WD_TOPLEFT:
+			case WD_BOTTOMLEFT:
+				to_x = attr.x - (int)attr.width;
+				break;
+			case WD_RIGHT:
+			case WD_TOPRIGHT:
+			case WD_BOTTOMRIGHT:
+				to_x = attr.x + (int)attr.width;
+				break;
+			default:
+				break;
+			}
+			if (to_x != attr.x || to_y != attr.y)
+				slide_window(scr->mini_screenshot, attr.x, attr.y, to_x, to_y);
+		}
 		xcb_unmap_window(wdisp->conn, scr->mini_screenshot);
 		xcb_destroy_window(wdisp->conn, scr->mini_screenshot);
 		scr->mini_screenshot_timeout = 0;
@@ -1480,14 +1508,19 @@ static void showMiniScreenshot(WScreen *scr, RImage *img, int head)
 {
 	xcb_pixmap_t pix;
 	WMRect headRect = wGetRectForHead(scr, head);
-	int x = headRect.pos.x + headRect.size.width - img->width - 20;
-	int y = headRect.pos.y + headRect.size.height - img->height - 20;
+	WMPoint p;
+	int pos = w_global.config->screenshot_thumbnail_position;
+	int x;
+	int y;
 
+	if (pos == WD_NONE)
+		return;
+	scr->mini_screenshot_position = pos;
+	p = wGetPointToPlaceRect(headRect, pos, img->width, img->height, 20);
 	/* keep the thumbnail inside the capturing head */
-	if (x < headRect.pos.x)
-		x = headRect.pos.x;
-	if (y < headRect.pos.y)
-		y = headRect.pos.y;
+	p = wClampPointToArea(headRect, p.x, p.y, img->width, img->height);
+	x = p.x;
+	y = p.y;
 
 	if (!scr->mini_screenshot_timeout) {
 		xcb_window_t win;
@@ -1642,11 +1675,13 @@ void ScreenCapture(WScreen *scr, int mode)
 		if (RSaveTitledImage(img, filepath, (char *)(filetype + 1), "Screenshot from Window Maker")) {
 			wIPCEmitScreenshot(scr, filepath, mode);
 			wSoundPlay(scr, WSOUND_SCREENSHOT);
-			if (head < 0)
-				head = wGetHeadForPointerLocation(scr);
-			scale_img = miniScreenshotImage(scr, img, head);
-			showMiniScreenshot(scr, scale_img, head);
-			RReleaseImage(scale_img);
+			if (w_global.config->screenshot_thumbnail_position != WD_NONE) {
+				if (head < 0)
+					head = wGetHeadForPointerLocation(scr);
+				scale_img = miniScreenshotImage(scr, img, head);
+				showMiniScreenshot(scr, scale_img, head);
+				RReleaseImage(scale_img);
+			}
 #ifdef DEBUG
 			wmessage("screenshot filepath: %s", filepath);
 #endif

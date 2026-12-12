@@ -157,6 +157,9 @@
 	_(SCREENSHOT_FILENAME_TEMPLATE, "ScreenshotFilenameTemplate", STRING, \
 	  screenshot_filename_template, DEF_SCREENSHOT_FILENAME_TEMPLATE, \
 	  NULL, INT_MIN, INT_MAX, WCFG_RUNTIME_RELOAD, 0) \
+	_(SCREENSHOT_THUMBNAIL_POSITION, "ScreenshotThumbnailPosition", ENUM, \
+	  screenshot_thumbnail_position, "bottomright", display_positions, \
+	  INT_MIN, INT_MAX, WCFG_RUNTIME_RELOAD, 0) \
 	_(CLIPBOARD_FILENAME_TEMPLATE, "ClipboardFilenameTemplate", STRING, \
 	  clipboard_filename_template, DEF_CLIPBOARD_FILENAME_TEMPLATE, \
 	  NULL, INT_MIN, INT_MAX, WCFG_RUNTIME_RELOAD, 0) \

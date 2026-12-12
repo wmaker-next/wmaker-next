@@ -3,9 +3,12 @@
 # PartialCaptureKey bindings. The screenshots are written with the real
 # wrlib save path, so this covers the RCreateImageFromDrawable ->
 # RSaveTitledImage -> showMiniScreenshot sequence that the other drivers
-# never reach. The last section splits the Xephyr display into two
+# never reach. A later section splits the Xephyr display into two
 # asymmetric RANDR monitors and asserts that the mini screenshot window
-# stays fully inside a small capturing head.
+# stays fully inside a small capturing head. The final sections drive
+# ScreenshotThumbnailPosition through wdwrite + reconfigure and assert
+# topleft placement, disappearance after the hide timeout, and that
+# none saves without showing a thumbnail.
 #
 # Runs against an isolated WMAKER_USER_ROOT and XDG_RUNTIME_DIR, tracks
 # every PID it spawns, the live desktop is untouched. Xephyr is used
@@ -22,6 +25,7 @@ PIDFILE="$RUNTIME/pids"
 LOG=/tmp/capture-drive.log
 WMLIBS="$ROOT/WINGs/.libs:$ROOT/wrlib/.libs"
 WMAKERMSG="$ROOT/util/.libs/wmakermsg"
+WDWRITE="$ROOT/util/.libs/wdwrite"
 SHOTDIR="$WMHOME/Library/WindowMaker/Screenshots"
 SHOT_EXT=
 SOCKET=
@@ -62,6 +66,11 @@ msg() {
         "$WMAKERMSG" -s "$SOCKET" "$@"
 }
 ipc_ready() { msg -q get_version >/dev/null 2>&1; }
+
+wdwrite() {
+    LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        DISPLAY=$DPY "$WDWRITE" "$@"
+}
 
 xdo() { DISPLAY=$DPY xdotool "$@"; }
 
@@ -119,6 +128,7 @@ for tool in Xvfb Xephyr xrandr xdpyinfo xdotool xprop xterm xwininfo python3; do
     command -v "$tool" >/dev/null 2>&1 || skip_all "$tool not installed"
 done
 [ -x "$WMAKERMSG" ] || skip_all "util/.libs/wmakermsg not built"
+[ -x "$WDWRITE" ] || skip_all "util/.libs/wdwrite not built"
 if grep -q '^#define USE_PNG 1' "$ROOT/config.h" 2>/dev/null; then
     SHOT_EXT=png
 elif grep -q '^#define USE_JPEG 1' "$ROOT/config.h" 2>/dev/null; then
@@ -301,6 +311,48 @@ if [ -n "$THUMB_GEOM" ]; then
         sh -c "[ $TX -ge 924 ] && [ $((TX + TW)) -le 1024 ] && [ $TY -ge 0 ] && [ $((TY + TH)) -le 80 ]"
 fi
 check "wmaker alive after asymmetric capture" ipc_ready
+
+# --- 6. ScreenshotThumbnailPosition=topleft -----------------------------------
+note "ScreenshotThumbnailPosition=topleft places the thumbnail at the head corner"
+wdwrite WindowMaker ScreenshotThumbnailPosition topleft >>"$LOG" 2>&1 \
+    || fail "could not write ScreenshotThumbnailPosition=topleft"
+msg -q reconfigure >>"$LOG" 2>&1 || fail "reconfigure rejected"
+sleep 0.5
+check "wmaker alive after thumbnail position reconfigure" ipc_ready
+xdo mousemove 100 100 >>"$LOG" 2>&1
+BEFORE=$(shot_count)
+xdo key ctrl+shift+s >>"$LOG" 2>&1
+wait_for 50 shot_at_least $((BEFORE + 1)) || fail "topleft capture wrote no $SHOT_EXT file"
+THUMB_GEOM=
+i=0
+while [ "$i" -lt 20 ]; do
+    THUMB=$(DISPLAY=$DPY xwininfo -root -tree 2>/dev/null \
+        | grep -E '\(\)  102x76\+20\+20' | head -n1)
+    [ -n "$THUMB" ] && { THUMB_GEOM=$(printf '%s' "$THUMB" | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -n1); break; }
+    sleep 0.1
+    i=$((i + 1))
+done
+check "thumbnail is 102x76 at topleft of the big head (20,20)" [ "$THUMB_GEOM" = "102x76+20+20" ]
+thumb_destroyed() {
+    ! DISPLAY=$DPY xwininfo -root -tree 2>/dev/null | grep -qE '\(\)  102x76\+'
+}
+wait_for 80 thumb_destroyed || fail "topleft thumbnail did not disappear"
+check "topleft thumbnail gone after the hide timeout" thumb_destroyed
+check "wmaker alive after topleft capture" ipc_ready
+
+# --- 7. ScreenshotThumbnailPosition=none ---------------------------------------
+note "ScreenshotThumbnailPosition=none saves without showing a thumbnail"
+wdwrite WindowMaker ScreenshotThumbnailPosition none >>"$LOG" 2>&1 \
+    || fail "could not write ScreenshotThumbnailPosition=none"
+msg -q reconfigure >>"$LOG" 2>&1 || fail "reconfigure rejected"
+sleep 0.5
+xdo mousemove 100 100 >>"$LOG" 2>&1
+BEFORE=$(shot_count)
+xdo key ctrl+shift+s >>"$LOG" 2>&1
+wait_for 50 shot_at_least $((BEFORE + 1)) || fail "none capture wrote no $SHOT_EXT file"
+sleep 0.5
+check "no thumbnail window after none capture" thumb_destroyed
+check "wmaker alive after none capture" ipc_ready
 
 # --- teardown --------------------------------------------------------------
 note "capture drive summary"

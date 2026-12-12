@@ -3,6 +3,17 @@ NEWS for veteran Window Maker users
 
 -- next
 
+Screenshot thumbnail position
+-----------------------------
+
+The mini screenshot preview shown after a capture now follows the new
+ScreenshotThumbnailPosition setting. It uses the same values as
+SystemControlOSDPosition and defaults to bottomright. The thumbnail
+slides out through the anchored edge when it hides, except at center
+where no edge is anchored. Setting it to none saves the screenshot
+without showing a thumbnail. Set it with wdwrite, for example
+"wdwrite WindowMaker ScreenshotThumbnailPosition topleft".
+
 System control OSD for brightness, volume and media
 ---------------------------------------------------
 

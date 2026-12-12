@@ -957,6 +957,7 @@ static void test_defaults(void)
 	CHECK(config->system_control_media_art == 1);
 	CHECK(strcmp(config->screenshot_filename_template,
 		     "screenshot_%Y-%m-%d_at_%H:%M:%S") == 0);
+	CHECK(config->screenshot_thumbnail_position == WD_BOTTOMRIGHT);
 	CHECK_STR(config->clipboard_filename_template, "clipboard_%Y-%m-%d_at_%H:%M:%S");
 	CHECK(config->menu_style == MS_NORMAL);
 	CHECK(config->title_justification == WTJ_CENTER);
@@ -1257,6 +1258,7 @@ static void test_valid_parse(void)
 			      "DockPerResolution = YES; "
 			      "DockAutoHideSpeed = 150; "
 			      "ScreenshotFilenameTemplate = \"shot_%H\"; "
+			      "ScreenshotThumbnailPosition = topleft; "
 			      "ClipboardFilenameTemplate = \"clip_%H\"; "
 			      "MenuStyle = flat; TitleJustify = Right; "
 			      "WindowTitleExtendSpace = 1; "
@@ -1390,6 +1392,7 @@ static void test_valid_parse(void)
 	CHECK(config->dock_per_resolution == 1);
 	CHECK(config->dock_auto_hide_speed == 150);
 	CHECK(strcmp(config->screenshot_filename_template, "shot_%H") == 0);
+	CHECK(config->screenshot_thumbnail_position == WD_TOPLEFT);
 	CHECK_STR(config->clipboard_filename_template, "clip_%H");
 	CHECK(config->menu_style == MS_FLAT);
 	CHECK(config->title_justification == WTJ_RIGHT);

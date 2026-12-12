@@ -401,6 +401,7 @@ typedef struct _WScreen {
     xcb_window_t mini_screenshot;
     time_t mini_screenshot_timeout;
     WMHandlerID mini_screenshot_timer;
+	int mini_screenshot_position;
 
     /* for raise-delay */
     WMHandlerID autoRaiseTimer;

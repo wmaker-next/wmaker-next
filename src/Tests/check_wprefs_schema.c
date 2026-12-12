@@ -172,6 +172,8 @@ static const char *const wprefs_no_ui[] = {
 	"SwitchPanelPlacement",
 	/* system control OSD position, wdwrite only */
 	"SystemControlOSDPosition",
+	/* screenshot thumbnail position, wdwrite only */
+	"ScreenshotThumbnailPosition",
 	/* system control OSD bar orientation, wdwrite only */
 	"SystemControlOSDBarOrientation",
 	/* run-dialog text matching, dialog-side knob */

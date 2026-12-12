@@ -44,6 +44,21 @@ with local time, and is reloaded for each save. The user value takes precedence
 over the global value. Empty, invalid, overlong, or unsafe expansions are
 rejected. The extension and collision suffix are added by wmclipd.
 Exported files may contain sensitive clipboard contents.
+.PP
+.B ScreenshotThumbnailPosition
+selects where the mini screenshot preview appears on the capturing head,
+using the same values as
+.BR WorkspaceNameDisplayPosition .
+It defaults to
+.BR bottomright ,
+20 pixels from the anchored edges. The thumbnail slides out through the
+anchored edge when it hides, except at
+.B center
+where it stays in place. The value
+.B none
+saves the screenshot without showing a thumbnail. This key is set with
+.BR wdwrite (1)
+and has no WPrefs widget.
 .SH "ACCENT PICKER"
 When Window Maker is configured with
 .BR \-\-enable\-xkb\-multilingual ,
