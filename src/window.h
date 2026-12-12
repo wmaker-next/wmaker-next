@@ -674,8 +674,10 @@ typedef struct {
     WXCookie motif;         /* _MOTIF_WM_HINTS */
     WXCookie cmap_windows;  /* WM_COLORMAP_WINDOWS */
     WXCookie command;       /* WM_COMMAND */
-	WXCookie role;          /* WM_WINDOW_ROLE */
+    WXCookie role;          /* WM_WINDOW_ROLE */
     WXCookie pid;           /* _NET_WM_PID, fallback for wGetWindowPid */
+    WXCookie shape_extents; /* XSHAPE QueryExtents */
+    WXCookie xres_pid;      /* XRES QueryClientIds */
     WXCookie appmenu;       /* _WINDOWMAKER_MENU (existence) */
     WXCookie gtk;           /* _GTK_APPLICATION_OBJECT_PATH (existence) */
     WXCookie saved_state;   /* _WINDOWMAKER_STATE */

@@ -89,6 +89,11 @@ static WWindowState *windowState = NULL;
 static FocusMode getFocusMode(WWindow *wwin);
 static int getSavedStateCk(xcb_window_t window, WXCookie state_ck, WXCookie mark_ck,
 			   WXCookie tab_ck, WSavedState **state);
+static WXCookie reqWindowPidXRes(xcb_window_t win);
+static pid_t rcvWindowPidXRes(WXCookie ck);
+#ifdef USE_XSHAPE
+static bool rcvShapeExtents(WXCookie ck);
+#endif
 static void setupGNUstepHints(WWindow *wwin, GNUstepWMAttributes *gs_hints);
 
 /* frame window (during window grabs) */
@@ -394,6 +399,14 @@ void wManagePrefetch(xcb_window_t window, WManageCookies *ck)
 	ck->mark_key  = WXReqString8(wdisp->conn, window, wdisp->atom.wmaker.mark_key, XCB_ATOM_STRING);
 	ck->tab_group = WXReqFormat32(wdisp->conn, window, wdisp->atom.wmaker.tab_group,
 				      wdisp->atom.wmaker.tab_group, 3);
+	ck->shape_extents.seq = 0;
+#ifdef USE_XSHAPE
+	if (wdisp->xext.shape.supported) {
+		xcb_shape_select_input(wdisp->conn, window, 1);
+		ck->shape_extents.seq = xcb_shape_query_extents(wdisp->conn, window).sequence;
+	}
+#endif
+	ck->xres_pid = reqWindowPidXRes(window);
 	wNETWMReqClientHints(window, &ck->netwm);
 	wNETWMReqInitialStateCookies(window, &ck->netwm_initial);
 }
@@ -663,41 +676,80 @@ bool wWindowObscuresWindow(WWindow *wwin, WWindow *obscured)
 	return true;
 }
 
-/* Get the owning client PID for an X window, preferring the server-side
- * X-Resource extension over the client-supplied _NET_WM_PID property */
-static pid_t getWindowPidXRes(xcb_window_t win)
+static WXCookie reqWindowPidXRes(xcb_window_t win)
 {
 #ifdef USE_XRES
-	xcb_connection_t *conn = wdisp->conn;
 	xcb_res_client_id_spec_t spec;
-	xcb_res_query_client_ids_reply_t *reply;
-	xcb_res_client_id_value_iterator_t it;
-	pid_t pid = -1;
+#endif
+	WXCookie ck = { 0 };
 
-	if (conn) {
-		spec.client = (uint32_t)win;
-		spec.mask   = XCB_RES_CLIENT_ID_MASK_LOCAL_CLIENT_PID;
+#ifdef USE_XRES
+	const xcb_query_extension_reply_t *xer =
+		xcb_get_extension_data(wdisp->conn, &xcb_res_id);
 
-		reply = xcb_res_query_client_ids_reply(conn,
-		            xcb_res_query_client_ids(conn, 1, &spec), NULL);
-		if (reply) {
-			for (it = xcb_res_query_client_ids_ids_iterator(reply);
-			     it.rem; xcb_res_client_id_value_next(&it)) {
-				if (it.data->spec.mask == XCB_RES_CLIENT_ID_MASK_LOCAL_CLIENT_PID &&
-				    xcb_res_client_id_value_value_length(it.data) > 0) {
-					pid = (pid_t)xcb_res_client_id_value_value(it.data)[0];
-					break;
-				}
-			}
-			free(reply);
-		}
-	}
-	return pid;
+	if (!xer || !xer->present)
+		return ck;
+	spec.client = (uint32_t)win;
+	spec.mask = XCB_RES_CLIENT_ID_MASK_LOCAL_CLIENT_PID;
+	ck.seq = xcb_res_query_client_ids(wdisp->conn, 1, &spec).sequence;
 #else
 	(void)win;
-	return -1;
 #endif
+	return ck;
 }
+
+static pid_t rcvWindowPidXRes(WXCookie ck)
+{
+#ifdef USE_XRES
+	xcb_res_query_client_ids_reply_t *reply;
+	xcb_res_client_id_value_iterator_t it;
+#endif
+	pid_t pid = -1;
+
+#ifdef USE_XRES
+	if (!ck.seq)
+		return -1;
+	reply = xcb_res_query_client_ids_reply(wdisp->conn,
+			(xcb_res_query_client_ids_cookie_t){ ck.seq }, NULL);
+	if (reply) {
+		for (it = xcb_res_query_client_ids_ids_iterator(reply);
+		     it.rem; xcb_res_client_id_value_next(&it)) {
+			if (it.data->spec.mask == XCB_RES_CLIENT_ID_MASK_LOCAL_CLIENT_PID &&
+			    xcb_res_client_id_value_value_length(it.data) > 0) {
+				pid = (pid_t)xcb_res_client_id_value_value(it.data)[0];
+				break;
+			}
+		}
+		free(reply);
+	}
+#else
+	(void)ck;
+#endif
+	return pid;
+}
+
+static pid_t getWindowPidXRes(xcb_window_t win)
+{
+	return rcvWindowPidXRes(reqWindowPidXRes(win));
+}
+
+#ifdef USE_XSHAPE
+static bool rcvShapeExtents(WXCookie ck)
+{
+	xcb_shape_query_extents_reply_t *sr;
+	bool shaped = false;
+
+	if (!ck.seq)
+		return false;
+	sr = xcb_shape_query_extents_reply(wdisp->conn,
+			(xcb_shape_query_extents_cookie_t){ ck.seq }, NULL);
+	if (sr) {
+		shaped = sr->bounding_shaped;
+		free(sr);
+	}
+	return shaped;
+}
+#endif
 
 pid_t wGetWindowPid(xcb_window_t win)
 {
@@ -1069,13 +1121,9 @@ WWindow *wManageWindow(WScreen *scr, xcb_window_t window,
 
 #ifdef USE_XSHAPE
 	if (wdisp->xext.shape.supported) {
-		xcb_shape_query_extents_reply_t *sr;
-
 		xcb_shape_select_input(wdisp->conn, window, 1);
-		sr = xcb_shape_query_extents_reply(wdisp->conn,
-				xcb_shape_query_extents(wdisp->conn, window), NULL);
-		wwin->flags.shaped = sr ? sr->bounding_shaped : 0;
-		free(sr);
+		wwin->flags.shaped = rcvShapeExtents(ck.shape_extents);
+		ck.shape_extents.seq = 0;
 	}
 #endif
 
@@ -1103,13 +1151,8 @@ WWindow *wManageWindow(WScreen *scr, xcb_window_t window,
 	wwin->screen_ptr = scr;
 	wwin->old_border_width = wattribs.border_width;
 	wwin->colormap = wattribs.colormap;
-	/* one XRes round-trip per managed window, read everywhere else
-	 * via wwin->client_pid, the wManagePrefetch batch is in flight
-	 * so this stacks behind it rather than serialising. The
-	 * _NET_WM_PID fallback is the batched cookie so a build without
-	 * XRes (or a remote client XRes cannot resolve) costs no extra
-	 * round-trip. */
-	wwin->client_pid = getWindowPidXRes(window);
+	wwin->client_pid = rcvWindowPidXRes(ck.xres_pid);
+	ck.xres_pid.seq = 0;
 	wwin->client_pid_trusted = wwin->client_pid > 0;
 	if (wwin->client_pid <= 0) {
 		if (WXRcvCardinal(wdisp->conn, ck.pid, &net_pid))
