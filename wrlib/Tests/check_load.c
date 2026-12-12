@@ -1292,7 +1292,7 @@ static void test_heif(void)
 /* JPEG XR fixture: 2x1 solid gray-128 in the HD Photo container */
 static void test_jxr(void)
 {
-	RImage *img;
+	RImage *img = NULL;
 	const char *p;
 	static const unsigned char truncated[] = { 'I', 'I', 0xbc, 0x01, 0, 0, 0, 0 };
 

@@ -1073,8 +1073,8 @@ void wScreenUpdateUsableAreaEx(WScreen *scr, bool apply_layout)
 			scr->totalUsableArea[i].y2 = rect.pos.y + rect.size.height;
 		}
 
-		tmp_area = (scr->totalUsableArea[i].x2 - scr->totalUsableArea[i].x1) *
-		    (scr->totalUsableArea[i].y2 - scr->totalUsableArea[i].y1);
+		tmp_area = (unsigned long)(scr->totalUsableArea[i].x2 - scr->totalUsableArea[i].x1) *
+		    (unsigned long)(scr->totalUsableArea[i].y2 - scr->totalUsableArea[i].y1);
 
 		if (tmp_area > best_area) {
 			best_area = tmp_area;

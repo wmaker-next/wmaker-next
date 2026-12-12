@@ -93,10 +93,6 @@ oppositeInnerCondition:src/vdesk.c:538
 # separateCommand's tmp is both the walk cursor and next_token's
 # out-param; the do-while re-checks it after every call
 nullPointerRedundantCheck:src/rootmenu.c:647
-# wstrconcat returns early for every null combination; both arguments
-# are non-null past the case split
-nullPointerRedundantCheck:WINGs/string.c:263
-nullPointerRedundantCheck:WINGs/string.c:266
 # the value flow of the item loop is lost to the unexpanded
 # WM_ITERATE_ARRAY macro, which makes i and itemHeight look dead
 knownArgument:WINGs/wmultiselectpopup.c:470
@@ -111,10 +107,10 @@ uselessAssignmentPtrArg:WINGs/memory.c:197
 selfAssignment:WINGs/wlabel.c:218
 # the if and its equivalent assignment read clearer than a bare
 # assignment; value flow proves them identical
-duplicateConditionalAssign:WINGs/wtext.c:3822
+duplicateConditionalAssign:WINGs/wtext.c:3844
 # the else-if restates the opposite of the 127 arm on purpose for the
 # reader; the arms do not merge cleanly
-multiCondition:src/main.c:349
+multiCondition:src/main.c:351
 # the zero initializer is defensive; every path that reads textRight
 # assigns it first
 unreadVariable:src/dialog.c:849
@@ -126,8 +122,5 @@ redundantInitialization:src/stacklist.c:61
 unsignedLessThanZero:src/Tests/fuzz_appmenu.c:64
 # done is set before break to document the exit reason; the loop
 # condition is its only reader
-unreadVariable:util/wmclipd.c:4469
-unreadVariable:util/wmclipd.c:4483
-# the head-area product of two ints fits in 32 bits for any X11
-# geometry; the widening is only the accumulator type
-truncLongCastAssignment:src/screen.c:1008
+unreadVariable:util/wmclipd.c:5572
+unreadVariable:util/wmclipd.c:5586

@@ -467,6 +467,10 @@ static unsigned char *pattern_data(size_t len)
 	size_t i;
 
 	data = malloc(len ? len : 1);
+	if (!data) {
+		perror("malloc");
+		return NULL;
+	}
 	for (i = 0; i < len; i++)
 		data[i] = (unsigned char)(i & 0xff);
 	return data;
@@ -478,6 +482,10 @@ static unsigned char *text_data(const char *text)
 	size_t len = strlen(text);
 
 	data = malloc(len ? len : 1);
+	if (!data) {
+		perror("malloc");
+		return NULL;
+	}
 	memcpy(data, text, len);
 	return data;
 }
@@ -545,6 +553,10 @@ static void saver_configure(const char *mode)
 		vals32[2] = 3;
 		vals32[3] = 4;
 		fmt32_data = malloc(16);
+		if (!fmt32_data) {
+			perror("malloc");
+			return;
+		}
 		memcpy(fmt32_data, vals32, 16);
 		saver_add("application/x-format32", "ATOM", fmt32_data, 16, 0, 0,
 			  0, 1, 0);
@@ -2071,6 +2083,10 @@ int main(int argc, char **argv)
 	if (argc >= 3 && strcmp(argv[1], "claim-clipboard-text") == 0) {
 		payload_len = strlen(argv[2]);
 		payload = malloc(payload_len ? payload_len : 1);
+		if (!payload) {
+			perror("malloc");
+			return 1;
+		}
 		memcpy(payload, argv[2], payload_len);
 		serve_type = XCB_ATOM_STRING;
 		return serve_selection(atom_clipboard, 0,
