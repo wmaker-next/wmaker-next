@@ -35,7 +35,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
+#include <utime.h>
 
 #include <WINGs/WUtil.h>
 
@@ -240,6 +242,76 @@ static void test_hidden_override(void)
 			found = 1;
 	}
 	CHECK(!found);
+
+	if (save_data)
+		setenv("XDG_DATA_HOME", save_data, 1);
+	else
+		unsetenv("XDG_DATA_HOME");
+	if (save_dirs)
+		setenv("XDG_DATA_DIRS", save_dirs, 1);
+	else
+		unsetenv("XDG_DATA_DIRS");
+	if (save_home)
+		setenv("HOME", save_home, 1);
+	else
+		unsetenv("HOME");
+	wfree(save_data);
+	wfree(save_dirs);
+	wfree(save_home);
+	wXDGAppListInvalidate();
+
+	(void)wspawnvp_wait((char *[]){"rm", "-rf", root, NULL});
+}
+
+static void test_cache_inplace_edit(void)
+{
+	char tmpl[] = "/tmp/wmaker-xdgapps-edit-XXXXXX";
+	char user[PATH_MAX + 32];
+	char user_app[PATH_MAX + 48];
+	char path[PATH_MAX + 64];
+	const char *prev_data = getenv("XDG_DATA_HOME");
+	const char *prev_dirs = getenv("XDG_DATA_DIRS");
+	const char *prev_home = getenv("HOME");
+	char *save_data = prev_data ? wstrdup(prev_data) : NULL;
+	char *save_dirs = prev_dirs ? wstrdup(prev_dirs) : NULL;
+	char *save_home = prev_home ? wstrdup(prev_home) : NULL;
+	char *root;
+	WXDGApp *a;
+	struct utimbuf times;
+
+	root = mkdtemp(tmpl);
+	if (!root) {
+		perror("mkdtemp");
+		check_failures++;
+		return;
+	}
+	snprintf(user, sizeof(user), "%s/user", root);
+	snprintf(user_app, sizeof(user_app), "%s/applications", user);
+	mkdir(user, 0700);
+	mkdir(user_app, 0700);
+
+	write_probe(user_app, "probe.desktop",
+		    "[Desktop Entry]\nType=Application\nName=Before\n"
+		    "Exec=true\n", path, sizeof(path));
+
+	setenv("XDG_DATA_HOME", user, 1);
+	setenv("XDG_DATA_DIRS", "/nonexistent", 1);
+	setenv("HOME", "/nonexistent", 1);
+	wXDGAppListInvalidate();
+	wXDGAppList();
+	a = wXDGAppById("probe.desktop");
+	CHECK(a != NULL && strcmp(a->name, "Before") == 0);
+
+	write_probe(user_app, "probe.desktop",
+		    "[Desktop Entry]\nType=Application\nName=AfterX\n"
+		    "Exec=true\n", path, sizeof(path));
+	times.actime = time(NULL);
+	times.modtime = time(NULL) + 2;
+	CHECK(utime(path, &times) == 0);
+
+	wXDGAppList();
+	a = wXDGAppById("probe.desktop");
+	CHECK(a != NULL && strcmp(a->name, "AfterX") == 0);
 
 	if (save_data)
 		setenv("XDG_DATA_HOME", save_data, 1);
@@ -503,6 +575,7 @@ int main(void)
 	test_default_app();
 	test_open_command();
 	test_hidden_override();
+	test_cache_inplace_edit();
 	test_doc_list();
 	test_fuzzy_score();
 	test_frecency_score();

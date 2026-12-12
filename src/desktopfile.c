@@ -388,6 +388,16 @@ static WMArray *apps_for_mime_empty;
 static char *app_dir_path[XDG_MAX_APP_DIRS];
 static time_t app_dir_mtime[XDG_MAX_APP_DIRS];
 static int app_dir_count;
+#define XDG_MAX_APP_FILES 8192
+#define XDG_MAX_APP_SUBDIRS 512
+static char *app_file_path[XDG_MAX_APP_FILES];
+static struct timespec app_file_mtime[XDG_MAX_APP_FILES];
+static off_t app_file_size[XDG_MAX_APP_FILES];
+static int app_file_count;
+static bool app_file_overflow;
+static char *app_subdir_path[XDG_MAX_APP_SUBDIRS];
+static time_t app_subdir_mtime[XDG_MAX_APP_SUBDIRS];
+static int app_subdir_count;
 
 static void freeXDGApp(void *item)
 {
@@ -498,6 +508,40 @@ static void appCacheAdd(const char *path, const char *id)
 	wfree(de.mimetypes);
 }
 
+static void recordAppFile(const char *path)
+{
+	struct stat st;
+
+	if (stat(path, &st) != 0)
+		return;
+	if (app_file_count >= XDG_MAX_APP_FILES) {
+		app_file_overflow = true;
+		return;
+	}
+	app_file_path[app_file_count] = wstrdup(path);
+	app_file_mtime[app_file_count] = st.st_mtim;
+	app_file_size[app_file_count] = st.st_size;
+	app_file_count++;
+}
+
+static void recordAppSubdir(const char *path, time_t mtime)
+{
+	if (app_subdir_count >= XDG_MAX_APP_SUBDIRS) {
+		app_file_overflow = true;
+		return;
+	}
+	app_subdir_path[app_subdir_count] = wstrdup(path);
+	app_subdir_mtime[app_subdir_count] = mtime;
+	app_subdir_count++;
+}
+
+static bool pathUnderDir(const char *path, const char *dir)
+{
+	size_t len = strlen(dir);
+
+	return strncmp(path, dir, len) == 0 && path[len] == '/';
+}
+
 static void scanAppDir(const char *dir, const char *idprefix)
 {
 	DIR *dp;
@@ -518,9 +562,11 @@ static void scanAppDir(const char *dir, const char *idprefix)
 		nlen = strlen(ent->d_name);
 		if (nlen > 8 && strcmp(ent->d_name + nlen - 8, ".desktop") == 0) {
 			snprintf(id, sizeof(id), "%s%s", idprefix, ent->d_name);
+			recordAppFile(path);
 			appCacheAdd(path, id);
 		} else if (!idprefix[0] && stat(path, &st) == 0 &&
 			   S_ISDIR(st.st_mode)) {
+			recordAppSubdir(path, st.st_mtime);
 			/* one level of recursion for kde4/, wine/, flatpak
 			 * exports, the spec encodes the subdirectory in the
 			 * desktop-file-id with '/' folded to '-' */
@@ -557,6 +603,7 @@ static bool checkAppRoot(const char *dir, void *ctx)
 {
 	struct mtimeCheck *mc = ctx;
 	struct stat st;
+	int i;
 
 	if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode))
 		return true;
@@ -565,9 +612,31 @@ static bool checkAppRoot(const char *dir, void *ctx)
 	 * mtime, otherwise the cache is stale */
 	if (mc->idx >= app_dir_count ||
 	    strcmp(dir, app_dir_path[mc->idx]) != 0 ||
-	    st.st_mtime != app_dir_mtime[mc->idx]) {
+	    st.st_mtime != app_dir_mtime[mc->idx] ||
+	    app_file_overflow) {
 		mc->stale = true;
 		return false;
+	}
+	for (i = 0; i < app_file_count; i++) {
+		if (!pathUnderDir(app_file_path[i], dir))
+			continue;
+		if (stat(app_file_path[i], &st) != 0 ||
+		    st.st_mtim.tv_sec != app_file_mtime[i].tv_sec ||
+		    st.st_mtim.tv_nsec != app_file_mtime[i].tv_nsec ||
+		    st.st_size != app_file_size[i]) {
+			mc->stale = true;
+			return false;
+		}
+	}
+	for (i = 0; i < app_subdir_count; i++) {
+		if (!pathUnderDir(app_subdir_path[i], dir))
+			continue;
+		if (stat(app_subdir_path[i], &st) != 0 ||
+		    !S_ISDIR(st.st_mode) ||
+		    st.st_mtime != app_subdir_mtime[i]) {
+			mc->stale = true;
+			return false;
+		}
 	}
 	mc->idx++;
 	return true;
@@ -601,6 +670,9 @@ WMArray *wXDGAppList(void)
 	app_seen_ids = WMCreateHashTable(WMStringHashCallbacks);
 	apps_for_mime = WMCreateHashTable(WMStringHashCallbacks);
 	app_dir_count = 0;
+	app_file_count = 0;
+	app_file_overflow = false;
+	app_subdir_count = 0;
 	wXDGForEachDataDir("applications", scanAppRoot, NULL);
 	WMSortArray(app_cache, compareXDGApp);
 	return app_cache;
@@ -660,6 +732,17 @@ void wXDGAppListInvalidate(void)
 		app_dir_path[i] = NULL;
 	}
 	app_dir_count = 0;
+	for (i = 0; i < app_file_count; i++) {
+		wfree(app_file_path[i]);
+		app_file_path[i] = NULL;
+	}
+	app_file_count = 0;
+	app_file_overflow = false;
+	for (i = 0; i < app_subdir_count; i++) {
+		wfree(app_subdir_path[i]);
+		app_subdir_path[i] = NULL;
+	}
+	app_subdir_count = 0;
 }
 
 
