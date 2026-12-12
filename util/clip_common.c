@@ -215,6 +215,7 @@ static unsigned char *receive_incr(xcb_connection_t *xc, xcb_window_t win,
 			return NULL;
 		}
 		if ((ev->response_type & 0x7f) != XCB_PROPERTY_NOTIFY ||
+		    (ev->response_type & 0x80) ||
 		    ((xcb_property_notify_event_t *)ev)->window != win ||
 		    ((xcb_property_notify_event_t *)ev)->atom != property ||
 		    ((xcb_property_notify_event_t *)ev)->state != XCB_PROPERTY_NEW_VALUE) {
@@ -411,7 +412,7 @@ int clip_incr_send_property_notify(xcb_connection_t *xc, ClipIncrSend *xfer,
 {
 	size_t remaining, to_send;
 
-	if (!xfer->active ||
+	if (!xfer->active || (ev->response_type & 0x80) ||
 	    ev->window != xfer->requestor ||
 	    ev->atom != xfer->property ||
 	    ev->state != XCB_PROPERTY_DELETE) {

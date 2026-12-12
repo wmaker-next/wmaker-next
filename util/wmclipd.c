@@ -789,6 +789,10 @@ static void dispatch_during_capture(xcb_generic_event_t *ev, void *udata)
 	uint8_t rt;
 
 	(void)udata;
+	if (ev->response_type & 0x80) {
+		free(ev);
+		return;
+	}
 	rt = ev->response_type & 0x7f;
 	if (xfixes_first_event &&
 	    rt == (uint8_t)(xfixes_first_event + XCB_XFIXES_SELECTION_NOTIFY))
@@ -880,6 +884,8 @@ static int wait_selection_notify(xcb_window_t requestor, xcb_atom_t selection,
 			return 0;
 		if (!next_event_poll(effective_deadline, &ev))
 			return 0;
+		/* SelectionNotify always arrives via SendEvent, so the send_event
+		 * bit must not be rejected here */
 		if ((ev->response_type & 0x7f) == XCB_SELECTION_NOTIFY) {
 			xcb_selection_notify_event_t *sn =
 				(xcb_selection_notify_event_t *)ev;
@@ -994,6 +1000,7 @@ static int receive_property32_incr(xcb_window_t win, xcb_atom_t property,
 			return 0;
 		}
 		if ((ev->response_type & 0x7f) != XCB_PROPERTY_NOTIFY ||
+		    (ev->response_type & 0x80) ||
 		    ((xcb_property_notify_event_t *)ev)->window != win ||
 		    ((xcb_property_notify_event_t *)ev)->atom != property ||
 		    ((xcb_property_notify_event_t *)ev)->state !=
@@ -1134,7 +1141,8 @@ static int acquire_server_timestamp(long long deadline_ms,
 			return 0;
 		if (!next_event_poll(effective, &ev))
 			return 0;
-		if ((ev->response_type & 0x7f) == XCB_PROPERTY_NOTIFY) {
+		if ((ev->response_type & 0x7f) == XCB_PROPERTY_NOTIFY &&
+		    !(ev->response_type & 0x80)) {
 			pn = (xcb_property_notify_event_t *)ev;
 			if (pn->window == owner_window &&
 			    pn->atom == atom_wmclipd_timestamp &&
@@ -2889,7 +2897,6 @@ static int save_requests_match(const xcb_selection_request_event_t *a,
 static void queue_save_request(const xcb_selection_request_event_t *req)
 {
 	ClipPendingSave item;
-	size_t i;
 	int matches = 0;
 
 	item.request = *req;
@@ -2901,10 +2908,6 @@ static void queue_save_request(const xcb_selection_request_event_t *req)
 	}
 	if (save_active_valid && save_requests_match(req, &save_active_request))
 		matches = 1;
-	for (i = 0; i < save_pending_count; i++) {
-		if (save_requests_match(req, &save_pending[i].request))
-			matches = 1;
-	}
 	if (matches && !save_overflow_pending) {
 		save_overflow = item;
 		save_overflow_pending = 1;
@@ -3202,12 +3205,12 @@ static void handle_manager_request(xcb_selection_request_event_t *req)
 
 	property = req->property == XCB_ATOM_NONE ? req->target :
 						   req->property;
-	if (req->target == atom_save_targets) {
-		handle_save_targets(req);
-		return;
-	}
 	if ((req->response_type & 0x80) || !manager_owns || !manager_window) {
 		send_selection_notify(req, XCB_ATOM_NONE);
+		return;
+	}
+	if (req->target == atom_save_targets) {
+		handle_save_targets(req);
 		return;
 	}
 	if (req->target == atom_targets) {
@@ -3295,6 +3298,8 @@ static void handle_selection_clear(xcb_selection_clear_event_t *ev)
 {
 	ClipBuffer *buf;
 
+	if (ev->response_type & 0x80)
+		return;
 	if (ev->selection == atom_clipboard_manager) {
 		if (manager_owns && manager_window &&
 		    selection_owner(atom_clipboard_manager) ==
@@ -3507,6 +3512,7 @@ static void drain_pending_work(void)
 			memmove(&save_pending[0], &save_pending[1],
 				sizeof(save_pending[0]) * (save_pending_count - 1));
 		save_pending_count--;
+		item.deadline_ms = clip_monotonic_ms() + SAVE_TARGETS_DEADLINE_MS;
 		execute_save_targets(&item.request, item.deadline_ms,
 				     item.set_serial);
 	}

@@ -572,7 +572,8 @@ static int frame_extents_notify_matches(const xcb_generic_event_t *ev, void *arg
 {
 	FrameExtentsWaitData *wait = (FrameExtentsWaitData *)arg;
 
-	if ((ev->response_type & 0x7f) != XCB_PROPERTY_NOTIFY)
+	if ((ev->response_type & 0x80) ||
+	    (ev->response_type & 0x7f) != XCB_PROPERTY_NOTIFY)
 		return 0;
 	xcb_property_notify_event_t *pn = (xcb_property_notify_event_t *)ev;
 
@@ -1414,6 +1415,8 @@ static int clipboard_selection_notify_matches(const xcb_generic_event_t *ev, voi
 {
 	ClipboardSelectionWait *wait = (ClipboardSelectionWait *)arg;
 
+	/* SelectionNotify always arrives via SendEvent, so the send_event
+	 * bit must not be rejected here */
 	if ((ev->response_type & 0x7f) != XCB_SELECTION_NOTIFY)
 		return 0;
 	xcb_selection_notify_event_t *sn = (xcb_selection_notify_event_t *)ev;
@@ -1432,7 +1435,8 @@ static int clipboard_service_event_matches(const xcb_generic_event_t *ev, void *
 	rt = ev->response_type & 0x7f;
 	if (rt == XCB_SELECTION_REQUEST || rt == XCB_SELECTION_CLEAR)
 		return 1;
-	if (rt == XCB_PROPERTY_NOTIFY && incr.active) {
+	if (rt == XCB_PROPERTY_NOTIFY && !(ev->response_type & 0x80) &&
+	    incr.active) {
 		xcb_property_notify_event_t *pn = (xcb_property_notify_event_t *)ev;
 
 		return pn->window == incr.requestor &&
@@ -3003,6 +3007,8 @@ static void wmiv_xdnd_send_finished(bool ok)
 static int wmiv_xdnd_is_selnotify(const xcb_generic_event_t *ev, void *arg)
 {
 	(void)arg;
+	/* SelectionNotify always arrives via SendEvent, so the send_event
+	 * bit must not be rejected here */
 	if ((ev->response_type & 0x7f) != XCB_SELECTION_NOTIFY)
 		return 0;
 	xcb_selection_notify_event_t *sn = (xcb_selection_notify_event_t *)ev;

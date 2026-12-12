@@ -73,7 +73,8 @@ static xcb_timestamp_t getTimestamp(xcb_connection_t *c, xcb_window_t win)
 		if (!clip_wait_event(c, &ev, wait_ms))
 			break;
 		pn = (xcb_property_notify_event_t *) ev;
-		if ((ev->response_type & 0x7f) == XCB_PROPERTY_NOTIFY && pn->window == win) {
+		if ((ev->response_type & 0x7f) == XCB_PROPERTY_NOTIFY &&
+		    !(ev->response_type & 0x80) && pn->window == win) {
 			t = pn->time;
 			got = true;
 		}
@@ -91,6 +92,8 @@ static bool selectionNotifyMatches(xcb_generic_event_t *ev, SelectionWaitData *w
 {
 	xcb_selection_notify_event_t *sn;
 
+	/* SelectionNotify always arrives via SendEvent, so the send_event
+	 * bit must not be rejected here */
 	if ((ev->response_type & 0x7f) != XCB_SELECTION_NOTIFY)
 		return false;
 	sn = (xcb_selection_notify_event_t *) ev;
