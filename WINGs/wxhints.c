@@ -418,6 +418,25 @@ char *W_Utf8ToLatin1(const char *s, size_t len, size_t *outlen)
 	return (char *) out;
 }
 
+char *W_Utf8ToCompoundText(const char *s, size_t len, size_t *outlen)
+{
+	char *ct;
+	char *out;
+	size_t ctlen = 0;
+
+	wx_ctext_init();
+	ct = xcb_utf8_to_compound_text(s, len, &ctlen);
+	if (!ct)
+		return NULL;
+	out = wmalloc(ctlen + 1);
+	memcpy(out, ct, ctlen);
+	out[ctlen] = '\0';
+	free(ct);
+	if (outlen)
+		*outlen = ctlen;
+	return out;
+}
+
 /* Decode one NUL-free element of an 8-bit text property into a
  * wmalloc()ed UTF-8 string, NULL on an unsupported encoding or a
  * conversion failure. */

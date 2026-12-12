@@ -790,6 +790,7 @@ int W_Utf8Next(const unsigned char *s, size_t len, unsigned int *cp);
 /* UTF-8 to Latin-1 bytes when every codepoint fits, NULL otherwise
  * (the STRING encoding contract); wmalloc()ed. */
 char *W_Utf8ToLatin1(const char *s, size_t len, size_t *outlen);
+char *W_Utf8ToCompoundText(const char *s, size_t len, size_t *outlen);
 
 /* xcb-path lookup core shared with W_LookupString(), state and compose
  * state passed in void * so the unit tests can drive it without a

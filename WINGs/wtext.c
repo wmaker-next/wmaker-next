@@ -2081,12 +2081,33 @@ static WMData *requestHandler(WMView * view, xcb_atom_t selection, xcb_atom_t ta
 	(void) selection;
 	(void) cdata;
 
-	if (target == XCB_ATOM_STRING || target == wx_static_atoms[W_ATOM_TEXT] || target == wx_static_atoms[W_ATOM_COMPOUND_TEXT]) {
+	if (target == XCB_ATOM_STRING || target == wx_static_atoms[W_ATOM_TEXT]
+	    || target == wx_static_atoms[W_ATOM_COMPOUND_TEXT]
+	    || target == wx_static_atoms[W_ATOM_UTF8_STRING]) {
 		char *text = WMGetTextSelectedStream(tPtr);
 
 		if (text) {
-			data = WMCreateDataWithBytes(text, strlen(text));
-			WMSetDataFormat(data, TYPETEXT);
+			if (target == wx_static_atoms[W_ATOM_UTF8_STRING]) {
+				data = WMCreateDataWithBytes(text, strlen(text));
+			} else if (target == XCB_ATOM_STRING) {
+				size_t n;
+				char *latin = W_Utf8ToLatin1(text, strlen(text), &n);
+
+				if (latin) {
+					data = WMCreateDataWithBytes(latin, n);
+					wfree(latin);
+				}
+			} else {
+				size_t n;
+				char *ct = W_Utf8ToCompoundText(text, strlen(text), &n);
+
+				if (ct) {
+					data = WMCreateDataWithBytes(ct, n);
+					wfree(ct);
+				}
+			}
+			if (data)
+				WMSetDataFormat(data, TYPETEXT);
 			wfree(text);
 		}
 		*type = target;
@@ -2097,12 +2118,13 @@ static WMData *requestHandler(WMView * view, xcb_atom_t selection, xcb_atom_t ta
 		/* format-32 property payload: writeSelection sizes
 		 * format-32 items as sizeof(long) (the LP64 contract),
 		 * so the atoms ride in long-sized slots */
-		unsigned long supported_type[4];
+		unsigned long supported_type[5];
 
 		supported_type[0] = wx_static_atoms[W_ATOM_TARGETS];
-		supported_type[1] = XCB_ATOM_STRING;
-		supported_type[2] = wx_static_atoms[W_ATOM_TEXT];
-		supported_type[3] = wx_static_atoms[W_ATOM_COMPOUND_TEXT];
+		supported_type[1] = wx_static_atoms[W_ATOM_UTF8_STRING];
+		supported_type[2] = XCB_ATOM_STRING;
+		supported_type[3] = wx_static_atoms[W_ATOM_TEXT];
+		supported_type[4] = wx_static_atoms[W_ATOM_COMPOUND_TEXT];
 
 		data = WMCreateDataWithBytes(supported_type, sizeof(supported_type));
 		WMSetDataFormat(data, 32);

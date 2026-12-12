@@ -126,6 +126,42 @@ static void test_utf8_to_latin1(void)
 	wfree(s);
 }
 
+static void test_utf8_to_compound_text(void)
+{
+	size_t n;
+	char *s;
+	int found;
+
+	s = W_Utf8ToCompoundText("abc", 3, &n);
+	found = 0;
+	if (s && n >= 3) {
+		size_t i;
+
+		for (i = 0; i + 2 < n; i++)
+			if (memcmp(s + i, "abc", 3) == 0)
+				found = 1;
+	}
+	CHECK(s != NULL && found);
+	wfree(s);
+
+	s = W_Utf8ToCompoundText("caf\xC3\xA9", 5, &n);
+	found = 0;
+	if (s) {
+		size_t i;
+
+		for (i = 0; i + 1 < n; i++)
+			if ((unsigned char) s[i] == 0xc3 &&
+			    (unsigned char) s[i + 1] == 0xa9)
+				found = 1;
+	}
+	CHECK(s != NULL && found);
+	wfree(s);
+
+	s = W_Utf8ToCompoundText("", 0, &n);
+	CHECK(s != NULL && n == 0 && s[0] == '\0');
+	wfree(s);
+}
+
 /* ---- colour grammar: #RRR... ------------------------------------------- */
 
 static void test_color_hash(void)
@@ -359,6 +395,7 @@ int main(void)
 	test_latin1_to_utf8();
 	test_utf8_next();
 	test_utf8_to_latin1();
+	test_utf8_to_compound_text();
 	test_color_hash();
 	test_color_rgb();
 	test_color_names_rejected();
