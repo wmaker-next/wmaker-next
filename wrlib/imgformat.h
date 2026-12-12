@@ -100,17 +100,20 @@ typedef enum {
 	IM_BMP     =  9,
 	IM_SVG     = 10,
 	IM_HEIF    = 11,
-	IM_JXR     = 12
+	IM_JXR     = 12,
+	IM_PIC     = 13
 } WRImgFormat;
 
 /* How many image types we have. */
 /* Increase this when adding new image types! */
-#define IM_TYPES    12
+#define IM_TYPES    13
 
 /*
  * Function for Loading in a specific format
  */
 RImage *RLoadPPM(const char *file);
+
+RImage *RLoadPIC(const char *file);
 
 /* stb_image: P5/P6 PNM, BMP, TGA, GIF, PSD */
 RImage *RLoadStb(const char *file);

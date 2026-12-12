@@ -3,6 +3,14 @@ NEWS for veteran Window Maker users
 
 -- next
 
+Softimage PIC image support
+---------------------------
+
+WRaster loads Softimage PIC files again through a decoder that is
+native to wrlib. The uncompressed encoding and both run-length
+encodings are supported, including the optional alpha channel, so
+.pic wallpapers, icons and themes work without any extra library.
+
 JPEG XR image support
 ---------------------
 

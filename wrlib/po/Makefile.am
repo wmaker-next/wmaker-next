@@ -28,6 +28,7 @@ POTFILES  = \
 	$(top_srcdir)/wrlib/save_png.c	\
 	$(top_srcdir)/wrlib/save_xpm.c	\
 	$(top_srcdir)/wrlib/xutil.c	\
+	$(top_srcdir)/wrlib/load_pic.c	\
 	$(top_srcdir)/wrlib/load_ppm.c	\
 	$(top_srcdir)/wrlib/load_stb.c	\
 	$(top_srcdir)/wrlib/load_jpeg.c	\

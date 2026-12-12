@@ -45,6 +45,7 @@ libwraster_la_SOURCES = 	\
 	wr_i18n.h	\
 	xutil.c		\
 	xutil.h		\
+	load_pic.c	\
 	load_ppm.c	\
 	load_stb.c	\
 	load_xpm.c

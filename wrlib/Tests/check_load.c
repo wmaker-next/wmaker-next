@@ -482,6 +482,167 @@ static void test_stb_formats(void)
 	CHECK(load_noctx(p) == NULL);
 }
 
+static char *write_pic(const char *name, unsigned int w, unsigned int h,
+		       const unsigned char *body, size_t body_len)
+{
+	unsigned char *buf;
+	char *path;
+
+	buf = malloc(104 + body_len);
+	if (!buf) {
+		perror("malloc");
+		exit(2);
+	}
+	memset(buf, 0, 104);
+	buf[0] = 0x53;
+	buf[1] = 0x80;
+	buf[2] = 0xf6;
+	buf[3] = 0x34;
+	memcpy(buf + 88, "PICT", 4);
+	buf[92] = (w >> 8) & 0xff;
+	buf[93] = w & 0xff;
+	buf[94] = (h >> 8) & 0xff;
+	buf[95] = h & 0xff;
+	memcpy(buf + 104, body, body_len);
+	path = write_sample(name, buf, 104 + body_len);
+	free(buf);
+	return path;
+}
+
+static void test_pic(void)
+{
+	RImage *img;
+	char *p;
+
+	static const unsigned char raw_body[] = {
+		0, 8, 0, 0xe0,
+		10, 20, 30, 40, 50, 60
+	};
+	p = write_pic("raw.pic", 2, 1, raw_body, sizeof(raw_body));
+	CHECK(RGetImageFileFormat(p) && strcmp(RGetImageFileFormat(p), "PIC") == 0);
+	CHECK(load_noctx_limited(p, 32) == NULL);
+	expect_image("PIC raw", load_noctx(p), 2, 1, 10, 20, 30);
+	img = load_noctx(p);
+	CHECK(img != NULL);
+	if (img) {
+		CHECK(img->data[3] == 40 && img->data[4] == 50 &&
+		      img->data[5] == 60);
+		RReleaseImage(img);
+	}
+
+	static const unsigned char pure_body[] = {
+		0, 8, 1, 0xe0,
+		2, 10, 20, 30
+	};
+	p = write_pic("pure.pic", 2, 1, pure_body, sizeof(pure_body));
+	expect_image("PIC pure RLE", load_noctx(p), 2, 1, 10, 20, 30);
+	img = load_noctx(p);
+	CHECK(img != NULL);
+	if (img) {
+		CHECK(img->data[3] == 10 && img->data[4] == 20 &&
+		      img->data[5] == 30);
+		RReleaseImage(img);
+	}
+
+	static const unsigned char mixed_body[] = {
+		0, 8, 2, 0xe0,
+		0, 1, 2, 3,
+		129, 4, 5, 6
+	};
+	p = write_pic("mixed.pic", 3, 1, mixed_body, sizeof(mixed_body));
+	expect_image("PIC mixed RLE", load_noctx(p), 3, 1, 1, 2, 3);
+	img = load_noctx(p);
+	CHECK(img != NULL);
+	if (img) {
+		CHECK(img->data[3] == 4 && img->data[4] == 5 &&
+		      img->data[5] == 6);
+		CHECK(img->data[6] == 4 && img->data[7] == 5 &&
+		      img->data[8] == 6);
+		RReleaseImage(img);
+	}
+
+	static const unsigned char long_body[] = {
+		0, 8, 2, 0xe0,
+		128, 0, 2, 7, 8, 9
+	};
+	p = write_pic("long.pic", 2, 1, long_body, sizeof(long_body));
+	expect_image("PIC mixed long RLE", load_noctx(p), 2, 1, 7, 8, 9);
+	img = load_noctx(p);
+	CHECK(img != NULL);
+	if (img) {
+		CHECK(img->data[3] == 7 && img->data[4] == 8 &&
+		      img->data[5] == 9);
+		RReleaseImage(img);
+	}
+
+	static const unsigned char alpha_body[] = {
+		1, 8, 0, 0xe0,
+		0, 8, 0, 0x10,
+		10, 20, 30, 40
+	};
+	p = write_pic("alpha.pic", 1, 1, alpha_body, sizeof(alpha_body));
+	img = load_noctx(p);
+	if (!img) {
+		fprintf(stderr, "FAIL PIC alpha: RLoadImage NULL (%s)\n",
+			RMessageForError(RErrorCode));
+		check_failures++;
+	} else {
+		CHECK(img->format == RRGBAFormat);
+		CHECK(img->data[0] == 10 && img->data[1] == 20 &&
+		      img->data[2] == 30);
+		CHECK(img->data[3] == 40);
+		RReleaseImage(img);
+	}
+
+	static const unsigned char trunc_body[] = {
+		0, 8, 0, 0xe0,
+		10, 20, 30
+	};
+	p = write_pic("trunc.pic", 2, 1, trunc_body, sizeof(trunc_body));
+	CHECK(load_noctx(p) == NULL);
+
+	static const unsigned char badtype_body[] = {
+		0, 8, 3, 0xe0,
+		10, 20, 30
+	};
+	p = write_pic("badtype.pic", 1, 1, badtype_body, sizeof(badtype_body));
+	CHECK(load_noctx(p) == NULL);
+
+	p = write_pic("zero.pic", 0, 1, raw_body, sizeof(raw_body));
+	CHECK(load_noctx(p) == NULL);
+
+	p = write_pic("huge.pic", 20001, 1, raw_body, sizeof(raw_body));
+	CHECK(load_noctx(p) == NULL);
+
+	static const unsigned char overrun_body[] = {
+		0, 8, 2, 0xe0,
+		1, 10, 20, 30, 40, 50, 60
+	};
+	p = write_pic("overrun.pic", 1, 1, overrun_body, sizeof(overrun_body));
+	CHECK(load_noctx(p) == NULL);
+
+	static const unsigned char pure_overrun_body[] = {
+		0, 8, 1, 0xe0,
+		2, 10, 20, 30
+	};
+	p = write_pic("pure-overrun.pic", 1, 1, pure_overrun_body, sizeof(pure_overrun_body));
+	CHECK(load_noctx(p) == NULL);
+
+	static const unsigned char nochannel_body[] = {
+		0, 8, 0, 0x00,
+		10, 20, 30
+	};
+	p = write_pic("nochannel.pic", 1, 1, nochannel_body, sizeof(nochannel_body));
+	CHECK(load_noctx(p) == NULL);
+
+	static const unsigned char lowbits_body[] = {
+		0, 8, 0, 0x01,
+		10, 20, 30
+	};
+	p = write_pic("lowbits.pic", 1, 1, lowbits_body, sizeof(lowbits_body));
+	CHECK(load_noctx(p) == NULL);
+}
+
 static void expect_golden(const char *what, RImage *img, int w, int h,
 			  int fr, int fg, int fb, int lr, int lg, int lb)
 {
@@ -1399,6 +1560,7 @@ static void test_supported_file_extensions(void)
 	CHECK(ext_list_contains(exts, "pgm"));
 	CHECK(ext_list_contains(exts, "ppm"));
 	CHECK(ext_list_contains(exts, "bmp"));
+	CHECK(ext_list_contains(exts, "pic"));
 	CHECK(ext_list_contains(exts, "tga"));
 	CHECK(ext_list_contains(exts, "gif"));
 #ifdef USE_TIFF
@@ -1456,6 +1618,7 @@ int main(void)
 	test_load_budget();
 	test_limited_load();
 	test_stb_formats();
+	test_pic();
 	test_xpm_transparent();
 	test_xpm_extended();
 	test_xpm_file_forms();

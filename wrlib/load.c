@@ -142,8 +142,8 @@ static WRImgFormat identFile(const char *path);
  * fmt == IM_UNKNOWN are listed in RSupportedFileFormats() but never
  * returned by RGetImageFileFormat(): PNM is an alias for the PPM
  * loader kept for legacy callers, and TGA has no magic-byte signature
- * so identFile() cannot detect it (it is handled by the stb fallback
- * in RLoadImage's IM_UNKNOWN path).
+ * so identFile() cannot detect it. It is handled by the stb fallback
+ * in RLoadImage's IM_UNKNOWN path.
  */
 static const struct {
 	WRImgFormat fmt;
@@ -154,6 +154,7 @@ static const struct {
 	{ IM_PPM,     "PPM"  },
 	{ IM_BMP,     "BMP"  },
 	{ IM_UNKNOWN, "TGA"  },
+	{ IM_PIC,     "PIC"  },
 	{ IM_GIF,     "GIF"  },
 #ifdef USE_TIFF
 	{ IM_TIFF,    "TIFF" },
@@ -185,7 +186,7 @@ static const struct {
 static const char *const wr_format_extensions[] = {
 	"xpm",
 	"pnm", "pbm", "pgm", "ppm",
-	"bmp", "tga", "gif",
+	"bmp", "pic", "tga", "gif",
 #ifdef USE_TIFF
 	"tif", "tiff",
 #endif
@@ -403,6 +404,10 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 		image = RLoadStbGIF(file, index);
 		break;
 
+	case IM_PIC:
+		image = RLoadPIC(file);
+		break;
+
 	case IM_XPM:
 		image = RLoadXPM(context, file);
 		break;
@@ -564,7 +569,7 @@ char *RGetImageFileFormat(const char *file)
 static WRImgFormat identFile(const char *path)
 {
 	FILE *file;
-	unsigned char buffer[32];
+	unsigned char buffer[92];
 	const unsigned char *p;
 	size_t nread, rem;
 
@@ -582,7 +587,7 @@ static WRImgFormat identFile(const char *path)
 
 	/* zero so the magic checks below see a definite mismatch past
 	 * end-of-file instead of stack garbage, then accept any non-empty
-	 * read so small but valid files (a tiny PNM is well under 32 bytes)
+	 * read so small but valid files (a tiny PNM is well under 92 bytes)
 	 * reach the per-format checks instead of being rejected here */
 	memset(buffer, 0, sizeof(buffer));
 	nread = fread(buffer, 1, sizeof(buffer), file);
@@ -641,8 +646,14 @@ static WRImgFormat identFile(const char *path)
 	if (buffer[0] == 'B' && buffer[1] == 'M')
 		return IM_BMP;
 
+	/* check for Softimage PIC */
+	if (nread >= 92 && buffer[0] == 0x53 && buffer[1] == 0x80 &&
+	    buffer[2] == 0xf6 && buffer[3] == 0x34 &&
+	    memcmp(buffer + 88, "PICT", 4) == 0)
+		return IM_PIC;
+
 	/* check for SVG: after an optional UTF-8 BOM, either an XML
-	 * prolog (the <svg root may sit past this 32-byte prefix, so
+	 * prolog (the <svg root may sit past this prefix, so
 	 * accept on the prolog alone and let the loader reject non-SVG
 	 * XML) or a bare <svg root */
 	p = buffer;
