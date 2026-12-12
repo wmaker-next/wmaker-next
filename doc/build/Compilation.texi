@@ -255,6 +255,12 @@ For @emph{HEIF} image support, covering both @file{.heic} (HEVC coded) and
 codec plugins installed with @emph{libheif}.
 @uref{https://github.com/strukturag/libheif}
 
+@item @emph{libjxr} 1.3.1 or newer
+
+For @emph{JPEG XR} image support. Only security-fixed releases are accepted,
+older @emph{jxrlib} releases corrupt memory on damaged files and stay disabled.
+@uref{https://github.com/mircomir/jxrlib}
+
 @item @emph{librsvg} 2.46 or newer
 
 For @emph{SVG} image support in @emph{WRaster} (rendered through cairo).
@@ -520,6 +526,9 @@ Disable JPEG support in @emph{WRaster} library; when enabled use @file{libjpeg}.
 
 @item --disable-jxl
 Disable JPEG-XL support in @emph{WRaster} library; when enabled use @file{libjxl}.
+
+@item --disable-jxr
+Disable JPEG XR support in @emph{WRaster} library; when enabled use @file{libjxr}.
 
 @item --with-libarchive=auto|yes|no
 Control archive (@file{.tar}, @file{.zip}, @file{.cbz}, ...) support in @emph{wmiv};

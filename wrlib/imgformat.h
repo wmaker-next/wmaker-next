@@ -99,12 +99,13 @@ typedef enum {
 	IM_JXL     =  8,
 	IM_BMP     =  9,
 	IM_SVG     = 10,
-	IM_HEIF    = 11
+	IM_HEIF    = 11,
+	IM_JXR     = 12
 } WRImgFormat;
 
 /* How many image types we have. */
 /* Increase this when adding new image types! */
-#define IM_TYPES    11
+#define IM_TYPES    12
 
 /*
  * Function for Loading in a specific format
@@ -143,6 +144,10 @@ RImage *RLoadSVG(const char *file, unsigned width, unsigned height);
 
 #ifdef USE_HEIF
 RImage *RLoadHEIF(const char *file, int index);
+#endif
+
+#ifdef USE_JXR
+RImage *RLoadJXR(const char *file);
 #endif
 
 #ifdef USE_MAGICK

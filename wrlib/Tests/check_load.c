@@ -1074,6 +1074,41 @@ static void test_heif(void)
 #endif
 }
 
+/* JPEG XR fixture: 2x1 solid gray-128 in the HD Photo container */
+static void test_jxr(void)
+{
+	RImage *img;
+	const char *p;
+	static const unsigned char truncated[] = { 'I', 'I', 0xbc, 0x01, 0, 0, 0, 0 };
+
+	p = write_sample("trunc.jxr", truncated, sizeof(truncated));
+	CHECK(load_noctx(p) == NULL);
+
+#ifdef USE_JXR
+	p = fixture_path("jxr-test.jxr");
+	CHECK(RGetImageFileFormat(p) != NULL &&
+	      strcmp(RGetImageFileFormat(p), "JXR") == 0);
+
+	img = load_noctx(p);
+	if (!img) {
+		fprintf(stderr, "FAIL JXR: RLoadImage NULL (%s)\n",
+			RMessageForError(RErrorCode));
+		check_failures++;
+	} else {
+		CHECK(img->width == 2 && img->height == 1);
+		CHECK(abs(img->data[0] - 128) <= 4);
+		CHECK(abs(img->data[1] - 128) <= 4);
+		CHECK(abs(img->data[2] - 128) <= 4);
+		CHECK(abs(img->data[3] - 128) <= 4);
+		CHECK(abs(img->data[4] - 128) <= 4);
+		CHECK(abs(img->data[5] - 128) <= 4);
+		RReleaseImage(img);
+	}
+#else
+	(void)img;
+#endif
+}
+
 /* 8x8 solid P6, write_sample() returns a shared static buffer */
 static void write_ppm(char *path, size_t pathlen, const char *name,
 		      unsigned char r, unsigned char g, unsigned char b)
@@ -1306,6 +1341,11 @@ static void test_supported_file_extensions(void)
 	CHECK(ext_list_contains(exts, "heic"));
 	CHECK(ext_list_contains(exts, "avif"));
 #endif
+#ifdef USE_JXR
+	CHECK(ext_list_contains(exts, "jxr"));
+	CHECK(ext_list_contains(exts, "hdp"));
+	CHECK(ext_list_contains(exts, "wdp"));
+#endif
 
 	/* every canonical format name stays in the formats list */
 	CHECK(formats != NULL);
@@ -1335,6 +1375,7 @@ int main(void)
 	test_xpm_extended();
 	test_svg();
 	test_heif();
+	test_jxr();
 	test_cache();
 	test_supported_file_extensions();
 

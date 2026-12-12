@@ -55,6 +55,7 @@ enum {
 	MAGIC_XPM,
 	MAGIC_PPM,
 	MAGIC_HEIF,		/* ISO-BMFF ftyp box, AVIF primary brand */
+	MAGIC_JXR,		/* HD Photo container signature */
 	MAGIC_XPMDATA		/* RGetImageFromXPMData on in-memory lines */
 };
 
@@ -79,6 +80,7 @@ static const struct magic_prefix magics[] = {
 	[MAGIC_XPM] = MAGIC_PREFIX("/* XPM */\nstatic char *x[] = {\n"),
 	[MAGIC_PPM] = MAGIC_PREFIX("P6\n8 8\n255\n"),
 	[MAGIC_HEIF] = MAGIC_PREFIX("\0\0\0\030ftypavif"),
+	[MAGIC_JXR] = MAGIC_PREFIX("II\xbc\x01"),
 	[MAGIC_XPMDATA] = { NULL, 0 }
 };
 

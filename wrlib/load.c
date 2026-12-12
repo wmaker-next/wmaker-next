@@ -172,6 +172,9 @@ static const struct {
 #ifdef USE_HEIF
 	{ IM_HEIF,    "HEIF" },
 #endif
+#ifdef USE_JXR
+	{ IM_JXR,     "JXR"  },
+#endif
 };
 #define WR_FORMAT_NAME_COUNT (sizeof(wr_format_names) / sizeof(wr_format_names[0]))
 
@@ -199,6 +202,9 @@ static const char *const wr_format_extensions[] = {
 #endif
 #ifdef USE_HEIF
 	"heif", "heic", "avif",
+#endif
+#ifdef USE_JXR
+	"jxr", "hdp", "wdp",
 #endif
 	NULL
 };
@@ -426,6 +432,12 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 		break;
 #endif				/* USE_HEIF */
 
+#ifdef USE_JXR
+	case IM_JXR:
+		image = RLoadJXR(file);
+		break;
+#endif				/* USE_JXR */
+
 	case IM_PPM:
 		image = RLoadPPM(file);
 		break;
@@ -560,6 +572,10 @@ static WRImgFormat identFile(const char *path)
 	if ((buffer[0] == 'I' && buffer[1] == 'I' && buffer[2] == '*' && buffer[3] == 0)
 	    || (buffer[0] == 'M' && buffer[1] == 'M' && buffer[2] == 0 && buffer[3] == '*'))
 		return IM_TIFF;
+
+	/* check for JPEG XR (HD Photo container) */
+	if (buffer[0] == 'I' && buffer[1] == 'I' && buffer[2] == 0xbc && buffer[3] == 0x01)
+		return IM_JXR;
 
 	/*
 	 * check for PNG

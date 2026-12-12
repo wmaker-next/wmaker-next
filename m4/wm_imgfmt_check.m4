@@ -245,6 +245,43 @@ AC_SUBST([HEIF_LIBS])dnl
 ])
 
 
+# WM_IMGFMT_CHECK_JXR
+# --------------------
+#
+# Check for JPEG XR file support through 'libjxr'
+# The check depends on variable 'enable_jxr' being either:
+#   yes  - detect, fail if not found
+#   no   - do not detect, disable support
+#   auto - detect, disable if not found
+#
+# jxrlib releases older than 1.3.1 corrupt memory on damaged
+# files, so the version floor below keeps support off unless a
+# security-fixed build is present.
+#
+# When found, append appropriate stuff in GFXLIBS, and append info to
+# the variable 'supported_gfx'
+# When not found, append info to variable 'unsupported'
+AC_DEFUN_ONCE([WM_IMGFMT_CHECK_JXR],
+[AS_IF([test "x$enable_jxr" = "xno"],
+    [unsupported="$unsupported JXR"],
+    [PKG_CHECK_MODULES([JXR], [libjxr >= 1.3.1],
+        [wm_cv_imgfmt_jxr=yes], [wm_cv_imgfmt_jxr=no])
+     AS_IF([test "x$enable_jxr$wm_cv_imgfmt_jxr" = "xyesno"],
+        [AC_MSG_ERROR([explicit JXR support requested but libjxr >= 1.3.1 not found -- $JXR_PKG_ERRORS])])
+     AS_IF([test "x$wm_cv_imgfmt_jxr" = "xno"],
+        [unsupported="$unsupported JXR"
+         enable_jxr="no"],
+        [supported_gfx="$supported_gfx JXR"
+         WM_APPEND_ONCE([$JXR_LIBS], [GFXLIBS])dnl
+         AC_DEFINE([USE_JXR], [1],
+             [defined when libjxr >= 1.3.1 is available for the JPEG XR loader])])dnl
+    ])
+AM_CONDITIONAL([USE_JXR], [test "x$enable_jxr" != "xno"])dnl
+AC_SUBST([JXR_CFLAGS])dnl
+AC_SUBST([JXR_LIBS])dnl
+])
+
+
 # WM_IMGFMT_CHECK_MAGICK
 # ----------------------
 #
