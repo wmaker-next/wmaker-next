@@ -162,6 +162,7 @@ static void test_scale(void)
 	CHECK(pixel(out, 3, 3)[0] == 80);
 	CHECK(pixel(out, 3, 3)[3] == 200);
 	RReleaseImage(out);
+	RReleaseImage(src);
 
 	src = RCreateImage(4, 4, 0);
 	pixel(src, 0, 0)[0] = 0;    pixel(src, 1, 0)[0] = 40;
