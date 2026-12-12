@@ -832,7 +832,8 @@ static void processMotion(WMDraggingInfo * info, WMPoint * mousePos)
 
 		if (XDND_DEST_WIN(info) != XCB_NONE) {
 			/* leaving a xdnd window */
-			sendLeaveMessage(info);
+			if (!sendLeaveMessage(info))
+				return;
 		}
 
 		XDND_DEST_WIN(info) = newDestination;
@@ -845,10 +846,8 @@ static void processMotion(WMDraggingInfo * info, WMPoint * mousePos)
 			XDND_SOURCE_STATE(info) = idleState;
 			storeDestinationProtocolVersion(info);
 
-			if (!sendEnterMessage(info)) {
-				XDND_DEST_WIN(info) = XCB_NONE;
+			if (!sendEnterMessage(info))
 				return;
-			}
 
 			W_DragSourceStartTimer(info);
 		} else {
@@ -856,10 +855,8 @@ static void processMotion(WMDraggingInfo * info, WMPoint * mousePos)
 		}
 	} else {
 		if (XDND_DEST_WIN(info) != XCB_NONE) {
-			if (!sendPositionMessage(info, mousePos)) {
-				XDND_DEST_WIN(info) = XCB_NONE;
+			if (!sendPositionMessage(info, mousePos))
 				return;
-			}
 
 			W_DragSourceStartTimer(info);
 		}
@@ -878,8 +875,8 @@ static bool processButtonRelease(WMDraggingInfo * info)
 		W_DragSourceStartTimer(info);
 		return true;
 	} else {
-		if (XDND_DEST_WIN(info) != XCB_NONE)
-			sendLeaveMessage(info);
+		if (XDND_DEST_WIN(info) != XCB_NONE && !sendLeaveMessage(info))
+			return false;
 
 		W_DragSourceStopTimer();
 		return false;
@@ -927,6 +924,11 @@ void WMDragImageFromView(WMView * view, xcb_generic_event_t * event)
 	case XCB_BUTTON_RELEASE:
 		if (WMIsDraggingFromView(view)) {
 			bool dropBegan = processButtonRelease(info);
+
+			if (XDND_SOURCE_INFO(info) == NULL) {
+				W_DragSourceStopTimer();
+				break;
+			}
 
 			recolorCursor(info, false);
 			if (dropBegan) {
@@ -1117,8 +1119,12 @@ static void dragSourceResponseTimeOut(void *source)
 	WMView *view = (WMView *) source;
 	WMDraggingInfo *info = &(W_VIEW_SCREEN(view)->dragInfo);
 
+	if (XDND_SOURCE_INFO(info) == NULL)
+		return;
+
 	wwarning(_("delay for drag destination response expired"));
-	sendLeaveMessage(info);
+	if (!sendLeaveMessage(info))
+		return;
 
 	recolorCursor(info, false);
 	if (XDND_SOURCE_STATE(info) == finishDropState) {
