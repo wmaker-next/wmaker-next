@@ -27,7 +27,7 @@
  *
  * stb_image is compiled with PNG and JPEG disabled because libpng and
  * libjpeg-turbo stay as the reference decoders (the latter measured
- * faster). PNM, BMP, TGA, GIF, PSD and PIC come from here. The resize
+ * faster). PNM, BMP, TGA, GIF and PSD come from here. The resize
  * implementation backs RSmoothScaleImage in scale.c.
  */
 
@@ -91,7 +91,6 @@ static uint64_t stbiWorkingBytes(int components)
 #define STBI_ONLY_TGA
 #define STBI_ONLY_GIF
 #define STBI_ONLY_PSD
-#define STBI_ONLY_PIC
 #define STBI_NO_LINEAR
 #define STBI_NO_HDR
 #define STB_IMAGE_IMPLEMENTATION
@@ -320,8 +319,6 @@ RImage *RLoadStbGIF(const char *file, int index)
 
 done:
 	free(g.out);
-	free(g.background);
-	free(g.history);
 	free(prev[0]);
 	free(prev[1]);
 	free(raw);

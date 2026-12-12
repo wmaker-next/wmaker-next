@@ -112,7 +112,7 @@ typedef enum {
  */
 RImage *RLoadPPM(const char *file);
 
-/* stb_image: P5/P6 PNM, BMP, TGA, GIF, PSD, PIC */
+/* stb_image: P5/P6 PNM, BMP, TGA, GIF, PSD */
 RImage *RLoadStb(const char *file);
 RImage *RLoadStbGIF(const char *file, int index);
 

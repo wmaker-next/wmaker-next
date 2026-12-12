@@ -368,7 +368,7 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 	switch (fmt) {
 
 	case IM_UNKNOWN:
-		/* TGA, PSD and PIC have no usable magic for identFile(),
+		/* TGA and PSD have no usable magic for identFile(),
 		 * stb_image probes the structure itself. ImageMagick stays
 		 * as the last resort for PCX, PICT etc. */
 		image = RLoadStb(file);
