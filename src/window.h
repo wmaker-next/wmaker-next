@@ -481,6 +481,17 @@ typedef struct WWindow {
 	int icon_w, icon_h;
 	RImage *net_icon_image;			/* Window Image */
 	RImage *wm_hints_icon_image;		/* lazy decode of WM_HINTS icon_pixmap */
+	struct {
+		uint64_t fingerprint;
+		size_t items;
+		uint64_t pending_fingerprint;
+		size_t pending_items;
+		int64_t last_fetch_ms;
+		WMHandlerID timer;
+		unsigned int fingerprint_valid:1;
+		unsigned int pending_valid:1;
+		unsigned int trailing_pending:1;
+	} net_icon;
 	xcb_atom_t type;
 	char *mark_key_label;		/* Vim-like Window Marking */
 

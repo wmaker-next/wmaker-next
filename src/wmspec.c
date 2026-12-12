@@ -36,6 +36,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <sys/select.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -67,6 +68,8 @@
 
 /* Bound the number of client-supplied window types resolved per window. */
 #define NET_WM_WINDOW_TYPE_MAX 32
+
+#define NET_WM_ICON_MIN_INTERVAL_MS 250
 
 
 /* Root Window Properties */
@@ -715,6 +718,12 @@ static void install_net_icon_image(void *target, RImage *image, int error, void 
 
 	(void)error;
 	(void)data;
+	if (wwin->net_icon.pending_valid) {
+		wwin->net_icon.fingerprint = wwin->net_icon.pending_fingerprint;
+		wwin->net_icon.items = wwin->net_icon.pending_items;
+		wwin->net_icon.fingerprint_valid = 1;
+		wwin->net_icon.pending_valid = 0;
+	}
 	had_image = (wwin->net_icon_image != NULL);
 	if (wwin->net_icon_image)
 		RReleaseImage(wwin->net_icon_image);
@@ -744,12 +753,51 @@ static void install_net_icon_image(void *target, RImage *image, int error, void 
 	}
 }
 
+static int64_t net_wm_icon_now_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static uint64_t net_wm_icon_fingerprint(const uint32_t *property, size_t items)
+{
+	uint64_t hash;
+	size_t i;
+
+	hash = 0xcbf29ce484222325ULL;
+	hash ^= (uint64_t)items;
+	hash *= 0x100000001b3ULL;
+	for (i = 0; property && i < items; i++) {
+		hash ^= (uint64_t)property[i];
+		hash *= 0x100000001b3ULL;
+	}
+	return hash;
+}
+
 static void updateIconImageCk(WWindow *wwin, WXCookie icon_ck)
 {
 	size_t items = 0;
 	uint32_t *property;
+	uint64_t fingerprint;
 
 	property = WXRcvCardinalList(wdisp->conn, icon_ck, &items);
+	fingerprint = net_wm_icon_fingerprint(property, property ? items : 0);
+	wwin->net_icon.last_fetch_ms = net_wm_icon_now_ms();
+	if ((wwin->net_icon.fingerprint_valid &&
+	     wwin->net_icon.fingerprint == fingerprint &&
+	     wwin->net_icon.items == (property ? items : 0)) ||
+	    (wwin->net_icon.pending_valid &&
+	     wwin->net_icon.pending_fingerprint == fingerprint &&
+	     wwin->net_icon.pending_items == (property ? items : 0))) {
+		if (property)
+			wfree(property);
+		return;
+	}
+	wwin->net_icon.pending_fingerprint = fingerprint;
+	wwin->net_icon.pending_items = property ? items : 0;
+	wwin->net_icon.pending_valid = 1;
 	wAsyncImageFromARGB(wwin, property, property ? items : 0, install_net_icon_image, NULL);
 	if (property)
 		wfree(property);
@@ -759,6 +807,41 @@ static void updateIconImage(WWindow *wwin)
 {
 	updateIconImageCk(wwin,
 		WXReqFormat32(wdisp->conn, wwin->client_win, net_wm_icon, XCB_ATOM_CARDINAL, 1u << 22));
+}
+
+static void net_wm_icon_trailing_timer(void *cdata)
+{
+	WWindow *wwin = cdata;
+
+	wwin->net_icon.timer = NULL;
+	wwin->net_icon.trailing_pending = 0;
+	updateIconImage(wwin);
+}
+
+static void updateIconImageThrottled(WWindow *wwin)
+{
+	int64_t now;
+	int64_t elapsed;
+	int delay;
+
+	if (wwin->net_icon.trailing_pending || wwin->net_icon.timer)
+		return;
+	now = net_wm_icon_now_ms();
+	elapsed = wwin->net_icon.last_fetch_ms ?
+		now - wwin->net_icon.last_fetch_ms : NET_WM_ICON_MIN_INTERVAL_MS;
+	if (elapsed >= NET_WM_ICON_MIN_INTERVAL_MS) {
+		updateIconImage(wwin);
+		return;
+	}
+	delay = (int)(NET_WM_ICON_MIN_INTERVAL_MS - elapsed);
+	if (delay < 1)
+		delay = 1;
+	wwin->net_icon.trailing_pending = 1;
+	wwin->net_icon.timer = WMAddTimerHandler(delay, net_wm_icon_trailing_timer, wwin);
+	if (!wwin->net_icon.timer) {
+		wwin->net_icon.trailing_pending = 0;
+		updateIconImage(wwin);
+	}
 }
 
 static void updateWindowOpacityCk(WWindow *wwin, WXCookie ck)
@@ -2747,7 +2830,7 @@ void wNETWMCheckClientHintChange(WWindow *wwin, xcb_atom_t atom)
 			wIconPaint(wwin->icon);
 		}
 	} else if (atom == net_wm_icon) {
-		updateIconImage(wwin);
+		updateIconImageThrottled(wwin);
 	} else if (atom == net_wm_window_opacity) {
 		updateWindowOpacity(wwin);
 	} else if (atom == net_wm_user_time) {

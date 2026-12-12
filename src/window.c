@@ -210,6 +210,7 @@ void wWindowDestroy(WWindow *wwin)
 
 	WMRemoveNotificationObserver(wwin);
 	WMDeleteTimerHandlerPtr(&wwin->urgent_blink_timer);
+	WMDeleteTimerHandlerPtr(&wwin->net_icon.timer);
 	wNETWMCancelPing(wwin);
 	wNETWMDetachUserTimeWindow(wwin);
 	wNETWMSyncRequestDestroy(wwin);
