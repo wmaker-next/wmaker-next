@@ -50,6 +50,7 @@
 #include "dialog.h"
 #include "rootmenu.h"
 #include "switchmenu.h"
+#include "event.h"
 
 
 #define MOD_MASK wdisp->modifier_mask
@@ -2017,6 +2018,8 @@ void wMenuScroll(WMenu *menu)
 		WMNextEvent(wdisp->conn, &ev);
 		if (!ev)
 			break;
+		if (wEventIsSyntheticKeyButton(ev))
+			continue;
 		switch ((ev->response_type & 0x7f)) {
 		case XCB_ENTER_NOTIFY:
 			WMHandleEvent(ev);

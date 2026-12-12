@@ -551,9 +551,38 @@ static void test_connection_dead(void)
 	WXEvqSetDeadHook(NULL);
 }
 
+static void test_synthetic_take_skip(void)
+{
+	xcb_generic_event_t *e;
+
+	WXEvqClear();
+	push(XCB_KEY_PRESS | 0x80, 10, 1);
+	push(XCB_BUTTON_RELEASE | 0x80, 10, 2);
+	push(XCB_KEY_PRESS, 10, 3);
+	push(XCB_MOTION_NOTIFY | 0x80, 10, 4);
+
+	CHECK(!WXEvqTakeTyped(NULL, XCB_BUTTON_RELEASE, XCB_NONE, &e));
+	CHECK(WXEvqTakeMask(NULL, XCB_EVENT_MASK_KEY_PRESS, XCB_NONE, &e)
+	      && e->full_sequence == 3);
+	free(e);
+	e = NULL;
+	CHECK(WXEvqTakeMask(NULL, XCB_EVENT_MASK_BUTTON_MOTION, XCB_NONE, &e)
+	      && e->full_sequence == 4);
+	free(e);
+	e = NULL;
+	CHECK(WXEvqNext(NULL, &e) && e->full_sequence == 1);
+	free(e);
+	e = NULL;
+	CHECK(WXEvqNext(NULL, &e) && e->full_sequence == 2);
+	free(e);
+	e = NULL;
+	CHECK(!WXEvqPending(NULL));
+}
+
 int main(void)
 {
 	test_fifo_order();
+	test_synthetic_take_skip();
 	test_selection_windows();
 	test_putback_head();
 	test_peek();

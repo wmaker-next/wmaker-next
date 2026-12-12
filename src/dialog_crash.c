@@ -31,6 +31,7 @@
 #include "window.h"
 #include "defaults.h"
 #include "dialog.h"
+#include "event.h"
 
 /*
  ***********************************************************************
@@ -243,6 +244,10 @@ int wShowCrashingDialogPanel(int whatSig, xcb_connection_t *conn, int screen)
 		WMNextEvent(conn, &event);
 		if (!event)
 			break;
+		if (wEventIsSyntheticKeyButton(event)) {
+			free(event);
+			continue;
+		}
 		WMHandleEvent(event);
 		free(event);
 	}
