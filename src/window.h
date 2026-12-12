@@ -509,6 +509,29 @@ typedef struct WWindow {
 						 * re-eval/map-time apply, so the next
 						 * re-eval can revert them to baseline */
 	unsigned int attrs_generation;	/* wDefaultAttrsGeneration() at last apply */
+	struct {
+		WWindowAttributes base_attr;
+		WWindowAttributes base_mask;
+		WWindowAttributes dynamic_attr;
+		WWindowAttributes dynamic_mask;
+		WWindowAttributes user_flags;
+		WWindowAttributes defined_flags;
+		WWindowAttributes domain_flags;
+		int rule;
+		unsigned int generation;
+		unsigned int valid:1;
+		unsigned int shaded:1;
+		uint64_t ws_mask;
+		int level;
+		int border_width;
+		unsigned int border_width_set:1;
+		int inner_width;
+		unsigned int inner_sides;
+		unsigned int inner_width_set:1;
+		unsigned int inner_sides_set:1;
+		uint32_t color_pixels[5];
+		unsigned int color_sets;
+	} decor_cache;
 
 	/* invoked from wWindowMove()/wWindowConfigure() after geometry is
 	 * final, so an attached overlay can track the window */

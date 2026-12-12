@@ -858,6 +858,38 @@ static void test_dynamic_rule_own_mask(void)
 	CHECK(attr.no_titlebar == 0);
 }
 
+static void test_dynamic_rule_index(void)
+{
+	WWindowAttributes attr, mask;
+	WWindow w;
+	bool matched;
+	int rule;
+
+	set_attr_dict("{"
+		      " DynamicRules = ("
+		      "  { MatchTitle = \"Special\";"
+		      "    Attributes = { NoTitlebar = YES; }; },"
+		      "  { MatchTitle = \"Other\";"
+		      "    Attributes = { NoTitlebar = YES; }; }"
+		      " );"
+		      "}");
+
+	w = make_wwin(NULL, NULL, "Special Edit", NULL, NULL, NULL, NULL, 0);
+	matched = wDefaultFillDynamicAttributesForWindowEx(&w, &attr, &mask, &rule);
+	CHECK(matched == true);
+	CHECK(rule == 0);
+
+	w = make_wwin(NULL, NULL, "Other Edit", NULL, NULL, NULL, NULL, 0);
+	matched = wDefaultFillDynamicAttributesForWindowEx(&w, &attr, &mask, &rule);
+	CHECK(matched == true);
+	CHECK(rule == 1);
+
+	w = make_wwin(NULL, NULL, "Plain", NULL, NULL, NULL, NULL, 0);
+	matched = wDefaultFillDynamicAttributesForWindowEx(&w, &attr, &mask, &rule);
+	CHECK(matched == false);
+	CHECK(rule == -1);
+}
+
 static void test_dynamic_start_hints(void)
 {
 	WWindowAttributes attr, mask;
@@ -1280,6 +1312,7 @@ int main(void)
 	test_dynamic_window_type_multi();
 	test_dynamic_reeval_and_reversion();
 	test_dynamic_rule_own_mask();
+	test_dynamic_rule_index();
 	test_dynamic_start_hints();
 	test_dynamic_env_substitution();
 	test_dynamic_env_bracket_passthrough();

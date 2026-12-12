@@ -819,14 +819,14 @@ static const char *cap_predicate(const char *s, char *buf, size_t bufsize)
  *----------------------------------------------------------------------
  */
 
-static const WWindowAttrs *attrs_lookup_dynamic(const char *title,
-						const char *instance,
-						const char *class,
-						const char *role,
-						const char *command,
-						const char *machine,
-						const char * const *window_types,
-						int window_type_count)
+static const WWindowAttrs *attrs_lookup_dynamic_idx(const char *title,
+					const char *instance,
+					const char *class,
+					const char *role,
+					const char *command,
+					const char *machine,
+					const char * const *window_types,
+					int window_type_count, int *index_out)
 {
 	char title_buf[DYNRULE_MAX_TITLE_LEN + 1];
 	char instance_buf[DYNRULE_MAX_PREDICATE_LEN + 1];
@@ -836,6 +836,8 @@ static const WWindowAttrs *attrs_lookup_dynamic(const char *title,
 	char machine_buf[DYNRULE_MAX_PREDICATE_LEN + 1];
 	int i, j;
 
+	if (index_out)
+		*index_out = -1;
 	if (!dynamic_rule_count)
 		return NULL;
 
@@ -889,9 +891,25 @@ static const WWindowAttrs *attrs_lookup_dynamic(const char *title,
 			if (!matched)
 				continue;
 		}
+		if (index_out)
+			*index_out = i;
 		return r->attrs;
 	}
 	return NULL;
+}
+
+static const WWindowAttrs *attrs_lookup_dynamic(const char *title,
+					const char *instance,
+					const char *class,
+					const char *role,
+					const char *command,
+					const char *machine,
+					const char * const *window_types,
+					int window_type_count)
+{
+	return attrs_lookup_dynamic_idx(title, instance, class, role, command,
+					machine, window_types, window_type_count,
+					NULL);
 }
 
 static void fill_attrs_with_title(const char *instance, const char *class,
@@ -961,23 +979,31 @@ void wDefaultFillAttributesForWindow(const WWindow *wwin,
 			      attr, mask, useGlobalDefault, true);
 }
 
-bool wDefaultFillDynamicAttributesForWindow(const WWindow *wwin,
+bool wDefaultFillDynamicAttributesForWindowEx(const WWindow *wwin,
 					    WWindowAttributes *attr,
-					    WWindowAttributes *mask)
+					    WWindowAttributes *mask,
+					    int *rule_index)
 {
 	const char *title = wwin->wm_title ? wwin->wm_title : NULL;
 	const WWindowAttrs *re;
 
 	memset(attr, 0, sizeof(*attr));
 	memset(mask, 0, sizeof(*mask));
-	re = attrs_lookup_dynamic(title, wwin->wm_instance, wwin->wm_class,
+	re = attrs_lookup_dynamic_idx(title, wwin->wm_instance, wwin->wm_class,
 				  wwin->wm_role, wwin->wm_command, wwin->wm_machine,
 				  (const char * const *)wwin->wm_type_names,
-				  wwin->wm_type_count);
+				  wwin->wm_type_count, rule_index);
 	if (!re)
 		return false;
 	merge_attrs(attr, mask, re);
 	return true;
+}
+
+bool wDefaultFillDynamicAttributesForWindow(const WWindow *wwin,
+					    WWindowAttributes *attr,
+					    WWindowAttributes *mask)
+{
+	return wDefaultFillDynamicAttributesForWindowEx(wwin, attr, mask, NULL);
 }
 
 /*

@@ -68,6 +68,10 @@ void wDefaultFillAttributesForWindow(const WWindow *wwin,
 bool wDefaultFillDynamicAttributesForWindow(const WWindow *wwin,
 					    WWindowAttributes *attr,
 					    WWindowAttributes *mask);
+bool wDefaultFillDynamicAttributesForWindowEx(const WWindow *wwin,
+					    WWindowAttributes *attr,
+					    WWindowAttributes *mask,
+					    int *rule_index);
 /* Reparse w_global.domain.window_attr->dictionary into the lookup cache.
  * Call after the domain is loaded, after a runtime reload, and after any
  * in-process mutation of the dictionary. */

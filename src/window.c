@@ -2773,6 +2773,66 @@ void wWindowUrgentBlink(WWindow *wwin)
 	}
 }
 
+static int decor_cache_level(const WWindow *wwin)
+{
+	if (!wwin->frame || !wwin->frame->core || !wwin->frame->core->stacking)
+		return 0;
+	return wwin->frame->core->stacking->window_level;
+}
+
+static void decor_cache_color_pixels(const WWindow *wwin, uint32_t *pixels)
+{
+	WMColor *colors[5];
+	int i;
+
+	colors[0] = wwin->frame_border.frame_border_color;
+	colors[1] = wwin->frame_border.frame_focused_border_color;
+	colors[2] = wwin->frame_border.frame_selected_border_color;
+	colors[3] = wwin->frame_border.frame_inner_border_color;
+	colors[4] = wwin->frame_border.frame_inner_focused_border_color;
+	for (i = 0; i < 5; i++)
+		pixels[i] = colors[i] ? WMColorPixel(colors[i]) : 0;
+}
+
+static unsigned int decor_cache_color_sets(const WWindow *wwin)
+{
+	unsigned int sets;
+
+	sets = 0;
+	if (wwin->frame_border.frame_border_color_set)
+		sets |= 1u << 0;
+	if (wwin->frame_border.frame_focused_border_color_set)
+		sets |= 1u << 1;
+	if (wwin->frame_border.frame_selected_border_color_set)
+		sets |= 1u << 2;
+	if (wwin->frame_border.frame_inner_border_color_set)
+		sets |= 1u << 3;
+	if (wwin->frame_border.frame_inner_focused_border_color_set)
+		sets |= 1u << 4;
+	return sets;
+}
+
+static bool decor_cache_border_matches(const WWindow *wwin)
+{
+	uint32_t pixels[5];
+
+	decor_cache_color_pixels(wwin, pixels);
+	return wwin->frame_border.frame_border_width ==
+		wwin->decor_cache.border_width &&
+	    wwin->frame_border.frame_border_width_set ==
+		wwin->decor_cache.border_width_set &&
+	    wwin->frame_border.frame_inner_border_width ==
+		wwin->decor_cache.inner_width &&
+	    wwin->frame_border.frame_inner_border_width_set ==
+		wwin->decor_cache.inner_width_set &&
+	    wwin->frame_border.frame_inner_border_sides ==
+		wwin->decor_cache.inner_sides &&
+	    wwin->frame_border.frame_inner_border_sides_set ==
+		wwin->decor_cache.inner_sides_set &&
+	    decor_cache_color_sets(wwin) == wwin->decor_cache.color_sets &&
+	    memcmp(pixels, wwin->decor_cache.color_pixels, sizeof(pixels)) == 0;
+}
+
 /* Re-apply decoration-affecting attributes when a dynamic-rule predicate
  * source changes. Computes two merges so attributes previously applied
  * by a now-non-matching dynamic rule revert to their non-rule baseline:
@@ -2798,14 +2858,19 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 	WWindowAttributes dynamic_attr, dynamic_mask;
 	WWindowAttributes regex_mask;
 	WWindowAttributes old_applied;
+	WWindowAttributes before_user, before_defined, before_domain;
 	bool old_omnipresent, old_skip_window_list, old_no_bind_keys, old_no_bind_mouse;
+	bool cache_hit;
 	int old_inner_width, old_inner_set;
+	int dynamic_rule;
 	unsigned int old_inner_sides;
 	int old_inner_sides_set;
-
 	if (!wwin->frame)
 		return;
 
+	before_user = wwin->user_flags;
+	before_defined = wwin->defined_user_flags;
+	before_domain = wwin->domain_flags;
 	wwin->attrs_generation = wDefaultAttrsGeneration();
 
 	if (!wDefaultHasDynamicRules()) {
@@ -2823,7 +2888,8 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 
 	memset(&dynamic_attr, 0, sizeof(dynamic_attr));
 	memset(&dynamic_mask, 0, sizeof(dynamic_mask));
-	wDefaultFillDynamicAttributesForWindow(wwin, &dynamic_attr, &dynamic_mask);
+	wDefaultFillDynamicAttributesForWindowEx(wwin, &dynamic_attr, &dynamic_mask,
+						 &dynamic_rule);
 
 	memset(&regex_mask, 0, sizeof(regex_mask));
 #define REGEX_CONTRIB(flag) \
@@ -3006,6 +3072,37 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 			wWindowResetMouseGrabs(wwin);
 	}
 
+	cache_hit = wwin->decor_cache.valid &&
+	    wwin->decor_cache.generation == wwin->attrs_generation &&
+	    dynamic_rule == wwin->decor_cache.rule &&
+	    memcmp(&base_attr, &wwin->decor_cache.base_attr,
+		   sizeof(base_attr)) == 0 &&
+	    memcmp(&base_mask, &wwin->decor_cache.base_mask,
+		   sizeof(base_mask)) == 0 &&
+	    memcmp(&dynamic_attr, &wwin->decor_cache.dynamic_attr,
+		   sizeof(dynamic_attr)) == 0 &&
+	    memcmp(&dynamic_mask, &wwin->decor_cache.dynamic_mask,
+		   sizeof(dynamic_mask)) == 0 &&
+	    memcmp(&before_user, &wwin->decor_cache.user_flags,
+		   sizeof(before_user)) == 0 &&
+	    memcmp(&before_defined, &wwin->decor_cache.defined_flags,
+		   sizeof(before_defined)) == 0 &&
+	    memcmp(&before_domain, &wwin->decor_cache.domain_flags,
+		   sizeof(before_domain)) == 0 &&
+	    memcmp(&wwin->user_flags, &before_user, sizeof(before_user)) == 0 &&
+	    memcmp(&wwin->defined_user_flags, &before_defined,
+		   sizeof(before_defined)) == 0 &&
+	    memcmp(&wwin->domain_flags, &before_domain,
+		   sizeof(before_domain)) == 0 &&
+	    wwin->flags.shaded == wwin->decor_cache.shaded &&
+	    wwin->frame->ws_mask == wwin->decor_cache.ws_mask &&
+	    decor_cache_level(wwin) == wwin->decor_cache.level &&
+	    decor_cache_border_matches(wwin);
+	if (cache_hit) {
+		wwin->regex_applied_mask = regex_mask;
+		return;
+	}
+
 	/* Re-evaluate frame border overrides: release the prior resolved
 	 * colors so wDefaultFillFrameBorders() can re-resolve them from the
 	 * now-current predicate sources (the title changed). */
@@ -3056,6 +3153,33 @@ static void wWindowReapplyDecorativeAttrs(WWindow *wwin)
 	wNETWMUpdateActions(wwin, false);
 
 	wwin->regex_applied_mask = regex_mask;
+
+	wwin->decor_cache.base_attr = base_attr;
+	wwin->decor_cache.base_mask = base_mask;
+	wwin->decor_cache.dynamic_attr = dynamic_attr;
+	wwin->decor_cache.dynamic_mask = dynamic_mask;
+	wwin->decor_cache.user_flags = wwin->user_flags;
+	wwin->decor_cache.defined_flags = wwin->defined_user_flags;
+	wwin->decor_cache.domain_flags = wwin->domain_flags;
+	wwin->decor_cache.rule = dynamic_rule;
+	wwin->decor_cache.generation = wwin->attrs_generation;
+	wwin->decor_cache.valid = 1;
+	wwin->decor_cache.shaded = wwin->flags.shaded;
+	wwin->decor_cache.ws_mask = wwin->frame->ws_mask;
+	wwin->decor_cache.level = decor_cache_level(wwin);
+	wwin->decor_cache.border_width = wwin->frame_border.frame_border_width;
+	wwin->decor_cache.border_width_set =
+		wwin->frame_border.frame_border_width_set;
+	wwin->decor_cache.inner_width =
+		wwin->frame_border.frame_inner_border_width;
+	wwin->decor_cache.inner_width_set =
+		wwin->frame_border.frame_inner_border_width_set;
+	wwin->decor_cache.inner_sides =
+		wwin->frame_border.frame_inner_border_sides;
+	wwin->decor_cache.inner_sides_set =
+		wwin->frame_border.frame_inner_border_sides_set;
+	decor_cache_color_pixels(wwin, wwin->decor_cache.color_pixels);
+	wwin->decor_cache.color_sets = decor_cache_color_sets(wwin);
 }
 
 void wWindowUpdateName(WWindow *wwin, const char *newTitle)
