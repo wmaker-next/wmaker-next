@@ -681,6 +681,28 @@ static bool keyDown(const char *keys, xcb_keycode_t kc)
 	return (keys[kc >> 3] & (1 << (kc & 7))) != 0;
 }
 
+static bool capsLocked(void)
+{
+	xkb_mod_index_t lock_idx;
+	xcb_xkb_get_state_reply_t *rep;
+	bool locked;
+
+	lock_idx = xkb_keymap_mod_get_index(keymap, XKB_MOD_NAME_CAPS);
+	if (lock_idx == XKB_MOD_INVALID)
+		return false;
+	if (device_id >= 0) {
+		rep = xcb_xkb_get_state_reply(wdisp->conn,
+				xcb_xkb_get_state(wdisp->conn, (uint16_t)device_id), NULL);
+		if (rep) {
+			locked = (rep->lockedMods & (1u << lock_idx)) != 0;
+			free(rep);
+			return locked;
+		}
+	}
+	return state && xkb_state_mod_name_is_active(state, XKB_MOD_NAME_CAPS,
+						     XKB_STATE_MODS_LOCKED);
+}
+
 static bool typeKeysym(xkb_keysym_t ks)
 {
 	xcb_keycode_t kc, shift, level3;
@@ -702,6 +724,8 @@ static bool typeKeysym(xkb_keysym_t ks)
 	 * key currently uses. Keysyms that only exist in another group are
 	 * injected through the spare-keycode remap instead. */
 	if (state && xkb_state_key_get_layout(state, kc) != layout)
+		return false;
+	if (capsLocked())
 		return false;
 
 	shift_idx = xkb_keymap_mod_get_index(keymap, "Shift");
