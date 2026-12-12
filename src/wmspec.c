@@ -2802,16 +2802,14 @@ void wNETWMCancelPing(WWindow *wwin)
 	wwin->net_ping.term_sent = 0;
 }
 
-/* cache the manage-time pid for Force Quit only when the client
- * explicitly names this host so a later property change cannot redirect
- * the kill at an arbitrary process, and a missing WM_CLIENT_MACHINE is
- * treated as remote. wwin->client_pid was already populated by
- * wGetWindowPid() (XRes preferred, falling back to _NET_WM_PID), so
- * use that instead of reading the property again, an XRes-supplied
- * value is local by construction so the hostname check still passes. */
+/* cache the manage-time pid for Force Quit only when XRes supplied
+ * it, so it is local by construction. The _NET_WM_PID fallback and
+ * WM_CLIENT_MACHINE are both client-controlled, so neither can
+ * qualify a pid for signalling and net_ping.pid stays 0, which
+ * routes Force Quit to dropping the X connection instead */
 static void cacheLocalPid(WWindow *wwin, WXCookie machine_ck)
 {
-	char host[256], *machine;
+	char *machine;
 	int pid;
 
 	wwin->net_ping.pid = 0;
@@ -2832,14 +2830,10 @@ static void cacheLocalPid(WWindow *wwin, WXCookie machine_ck)
 	else
 		wfree(machine);
 
-	if (pid <= 0)
+	if (pid <= 0 || !wwin->client_pid_trusted)
 		return;
 
-	if (gethostname(host, sizeof(host)) == 0) {
-		host[sizeof(host) - 1] = '\0';
-		if (wwin->wm_machine && strcmp(host, wwin->wm_machine) == 0)
-			wwin->net_ping.pid = pid;
-	}
+	wwin->net_ping.pid = pid;
 }
 
 static void handlePingTimeout(void *cdata)

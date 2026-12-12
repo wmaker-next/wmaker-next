@@ -1108,6 +1108,7 @@ WWindow *wManageWindow(WScreen *scr, xcb_window_t window,
 	 * XRes (or a remote client XRes cannot resolve) costs no extra
 	 * round-trip. */
 	wwin->client_pid = getWindowPidXRes(window);
+	wwin->client_pid_trusted = wwin->client_pid > 0;
 	if (wwin->client_pid <= 0) {
 		if (WXRcvCardinal(wdisp->conn, ck.pid, &net_pid))
 			wwin->client_pid = (pid_t)net_pid;
