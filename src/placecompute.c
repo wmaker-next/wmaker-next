@@ -130,7 +130,7 @@ static void
 smartPlace(const WPlaceEnv *env, const WPlaceOcc *occ, int n_occ, int *x_ret, int *y_ret,
 	   unsigned int width, unsigned int height)
 {
-	int test_x = 0, test_y = Y_ORIGIN;
+	int test_x, test_y = Y_ORIGIN;
 	int from_x, to_x, from_y, to_y;
 	int sx;
 	int min_isect, min_isect_x, min_isect_y;
@@ -153,33 +153,43 @@ smartPlace(const WPlaceEnv *env, const WPlaceOcc *occ, int n_occ, int *x_ret, in
 				min_isect_x = test_x;
 				min_isect_y = test_y;
 			}
+			if (min_isect == 0)
+				break;
 
 			test_x += PLACETEST_HSTEP;
 		}
+		if (min_isect == 0)
+			break;
 		test_y += PLACETEST_VSTEP;
 	}
 
-	from_x = min_isect_x - PLACETEST_HSTEP + 1;
-	from_x = WMAX(from_x, X_ORIGIN);
-	to_x = min_isect_x + PLACETEST_HSTEP;
-	if (to_x + width > env->usable.x2)
-		to_x = env->usable.x2 - width;
+	if (min_isect != 0) {
+		from_x = min_isect_x - PLACETEST_HSTEP + 1;
+		from_x = WMAX(from_x, X_ORIGIN);
+		to_x = min_isect_x + PLACETEST_HSTEP;
+		if (to_x + width > env->usable.x2)
+			to_x = env->usable.x2 - width;
 
-	from_y = min_isect_y - PLACETEST_VSTEP + 1;
-	from_y = WMAX(from_y, Y_ORIGIN);
-	to_y = min_isect_y + PLACETEST_VSTEP;
-	if (to_y + height > env->usable.y2)
-		to_y = env->usable.y2 - height;
+		from_y = min_isect_y - PLACETEST_VSTEP + 1;
+		from_y = WMAX(from_y, Y_ORIGIN);
+		to_y = min_isect_y + PLACETEST_VSTEP;
+		if (to_y + height > env->usable.y2)
+			to_y = env->usable.y2 - height;
 
-	for (test_x = from_x; test_x < to_x; test_x++) {
-		for (test_y = from_y; test_y < to_y; test_y++) {
-			sum_isect = occ_sum_of_covered(occ, n_occ, test_x, test_y, width, height);
+		for (test_x = from_x; test_x < to_x; test_x++) {
+			for (test_y = from_y; test_y < to_y; test_y++) {
+				sum_isect = occ_sum_of_covered(occ, n_occ, test_x, test_y, width, height);
 
-			if (sum_isect < min_isect) {
-				min_isect = sum_isect;
-				min_isect_x = test_x;
-				min_isect_y = test_y;
+				if (sum_isect < min_isect) {
+					min_isect = sum_isect;
+					min_isect_x = test_x;
+					min_isect_y = test_y;
+				}
+				if (min_isect == 0)
+					break;
 			}
+			if (min_isect == 0)
+				break;
 		}
 	}
 

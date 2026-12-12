@@ -117,6 +117,25 @@ static void test_smart(void)
 	/* the coarse 8-px scan finds the zero-coverage cell at x=104,
 	 * the 1-px refinement cannot beat it */
 	CHECK(x == 104 && y == 0);
+
+	/* no occupants: the first candidate already has zero overlap
+	 * and wins, keeping the coarse scan origin */
+	fill_env(&env, WPM_SMART);
+	wPlaceWindowCompute(&env, NULL, 0, 100, 100, &x, &y);
+	CHECK(x == 0 && y == 0);
+
+	/* negative usable origin: the first zero-overlap candidate is
+	 * the origin itself */
+	fill_env(&env, WPM_SMART);
+	env.usable.x1 = -200;
+	env.usable.y1 = -100;
+	env.usable.x2 = 440;
+	env.usable.y2 = 380;
+	env.origin_x = -200;
+	env.origin_y = -100;
+	occ[0] = mkocc(300, 300, 100, 100, true);
+	wPlaceWindowCompute(&env, occ, 1, 100, 100, &x, &y);
+	CHECK(x == -200 && y == -100);
 }
 
 static void test_auto(void)
