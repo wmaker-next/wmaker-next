@@ -1447,8 +1447,10 @@ unsigned int wConfigApplyRuntime(WScreen *scr, const WConfig *old_config,
 
 	refresh |= wConfigApplySystemColors(scr);
 
-	if (scr && update_usable_area)
+	if (scr && update_usable_area) {
+		scr->layout_config_gen++;
 		wScreenUpdateUsableArea(scr);
+	}
 	if (scr && arrange_all_icons)
 		wArrangeIcons(scr, true);
 	if (scr && sticky_icons_changed && scr->workspaces) {

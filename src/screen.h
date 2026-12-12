@@ -211,6 +211,11 @@ typedef struct _WScreen {
                                         * by other clients (not us) */
     WArea *totalUsableArea;	       /* same as above, but including
                                         * the dock and other stuff */
+    WArea publishedTotalArea[WM_MAX_HEADS];
+    WArea publishedUsableArea[WM_MAX_HEADS];
+    int published_head_count;
+    unsigned int layout_config_gen;
+    unsigned int published_layout_gen;
 
     WMColor *black;
     WMColor *white;
@@ -471,6 +476,8 @@ typedef struct _WScreen {
 	unsigned int client_lists_stale:1; /* client lists need a rebuild:
 					    * manage_burst end or a stacking
 					    * batch committed */
+	unsigned int usable_area_stale:1;
+	unsigned int usable_apply_pending:1;
         unsigned int in_hot_corner:3;
         unsigned int mark_capture_mode:3;  /* one of WMarkCaptureMode */
 
@@ -499,6 +506,7 @@ void wScreenDestroy(WScreen *scr);
 void wScreenApplyIconSize(WScreen *scr);
 void wScreenUpdateUsableArea(WScreen *scr);
 void wScreenUpdateUsableAreaEx(WScreen *scr, bool apply_layout);
+void wScreenFlushUsableArea(WScreen *scr);
 void wScreenUpdateRootEventMask(WScreen *scr);
 
 /* logical <-> device px for wm-side layout that mixes WMFontHeight()

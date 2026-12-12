@@ -957,6 +957,68 @@ void wScreenUpdateRootEventMask(WScreen *scr)
 	xcb_change_window_attributes(wdisp->conn, scr->root_win, XCB_CW_EVENT_MASK, (const uint32_t[]){ mask });
 }
 
+static bool usable_area_changed(WScreen *scr)
+{
+	int heads;
+	int i;
+
+	if (!scr->netdata)
+		return true;
+	heads = wXineramaHeads(scr);
+	if (heads > WM_MAX_HEADS || scr->published_head_count != heads)
+		return true;
+	for (i = 0; i < heads; i++) {
+		if (scr->totalUsableArea[i].x1 != scr->publishedTotalArea[i].x1 ||
+		    scr->totalUsableArea[i].y1 != scr->publishedTotalArea[i].y1 ||
+		    scr->totalUsableArea[i].x2 != scr->publishedTotalArea[i].x2 ||
+		    scr->totalUsableArea[i].y2 != scr->publishedTotalArea[i].y2 ||
+		    scr->usableArea[i].x1 != scr->publishedUsableArea[i].x1 ||
+		    scr->usableArea[i].y1 != scr->publishedUsableArea[i].y1 ||
+		    scr->usableArea[i].x2 != scr->publishedUsableArea[i].x2 ||
+		    scr->usableArea[i].y2 != scr->publishedUsableArea[i].y2)
+			return true;
+	}
+	return false;
+}
+
+static void usable_area_mark_published(WScreen *scr)
+{
+	int heads;
+	int i;
+
+	heads = wXineramaHeads(scr);
+	if (heads > WM_MAX_HEADS)
+		heads = WM_MAX_HEADS;
+	for (i = 0; i < heads; i++) {
+		scr->publishedTotalArea[i] = scr->totalUsableArea[i];
+		scr->publishedUsableArea[i] = scr->usableArea[i];
+	}
+	scr->published_head_count = wXineramaHeads(scr);
+	scr->published_layout_gen = scr->layout_config_gen;
+}
+
+static void publish_usable_area(WScreen *scr, bool apply_layout)
+{
+	if (scr->netdata)
+		usable_area_mark_published(scr);
+
+	if (w_global.config->auto_arrange_icons)
+		wArrangeIcons(scr, true);
+
+	/* publish the recomputed usable area as _NET_WORKAREA so pagers
+	 * and toolkits see strut changes, not only workspace-count ones */
+	wNETWMUpdateWorkarea(scr);
+
+	/* the dock's own reservation is a local inset for wmaker's
+	 * placement, the EWMH property is for other clients */
+	wDockPublishStrut(scr);
+
+	/* workspace switches run their own apply/restore after the usable
+	 * area settles, so they opt out of this pass */
+	if (apply_layout)
+		wLayoutApply(scr, scr->current_workspace);
+}
+
 void wScreenUpdateUsableAreaEx(WScreen *scr, bool apply_layout)
 {
 	/*
@@ -1031,21 +1093,38 @@ void wScreenUpdateUsableAreaEx(WScreen *scr, bool apply_layout)
 		}
 	}
 
-	if (w_global.config->auto_arrange_icons)
-		wArrangeIcons(scr, true);
+	if (!usable_area_changed(scr) &&
+	    scr->published_layout_gen == scr->layout_config_gen) {
+		if (!scr->flags.manage_burst)
+			wDockPublishStrut(scr);
+		return;
+	}
 
-	/* publish the recomputed usable area as _NET_WORKAREA so pagers
-	 * and toolkits see strut changes, not only workspace-count ones */
-	wNETWMUpdateWorkarea(scr);
+	if (scr->flags.manage_burst) {
+		scr->flags.usable_area_stale = 1;
+		if (apply_layout)
+			scr->flags.usable_apply_pending = 1;
+		return;
+	}
 
-	/* the dock's own reservation is a local inset for wmaker's
-	 * placement, the EWMH property is for other clients */
-	wDockPublishStrut(scr);
+	publish_usable_area(scr, apply_layout);
+}
 
-	/* workspace switches run their own apply/restore after the usable
-	 * area settles, so they opt out of this pass */
-	if (apply_layout)
-		wLayoutApply(scr, scr->current_workspace);
+void wScreenFlushUsableArea(WScreen *scr)
+{
+	bool apply_layout;
+
+	if (!scr->flags.usable_area_stale)
+		return;
+	scr->flags.usable_area_stale = 0;
+	apply_layout = scr->flags.usable_apply_pending;
+	scr->flags.usable_apply_pending = 0;
+	if (!usable_area_changed(scr) &&
+	    scr->published_layout_gen == scr->layout_config_gen) {
+		wDockPublishStrut(scr);
+		return;
+	}
+	publish_usable_area(scr, apply_layout);
 }
 
 void wScreenUpdateUsableArea(WScreen *scr)

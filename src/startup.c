@@ -1081,6 +1081,7 @@ static void manageAllWindows(WScreen *scr, int crashRecovery, int last_desktop)
 
 	scr->flags.manage_burst = 0;
 	wNETWMFlushClientLists(scr);
+	wScreenFlushUsableArea(scr);
 
 	/* hide apps */
 	wwin = scr->focused_window;
