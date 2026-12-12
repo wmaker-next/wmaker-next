@@ -2931,7 +2931,10 @@ static void clipCompactRay(WDock *clip, int hx, int hy, WAppIcon *skip)
 {
 	WAppIcon *members[clip->icon_count];
 	int xs[clip->icon_count], ys[clip->icon_count];
-	int i, n = 0;
+	WScreen *scr;
+	WDock *other;
+	WAppIcon *btn;
+	int i, j, ws, n = 0;
 
 	if (hx == 0 && hy == 0)
 		return;
@@ -2953,6 +2956,27 @@ static void clipCompactRay(WDock *clip, int hx, int hy, WAppIcon *skip)
 		return;
 
 	wDockCompactClipPure(xs, ys, n);
+
+	for (i = 0; i < n; i++) {
+		WAppIcon *ai = members[i];
+
+		if (!ai->omnipresent)
+			continue;
+		if (ai->xindex == xs[i] && ai->yindex == ys[i])
+			continue;
+		scr = clip->screen_ptr;
+		for (ws = 0; ws < scr->workspace_count; ws++) {
+			other = scr->workspaces[ws]->clip;
+			if (other == clip)
+				continue;
+			for (j = 0; j < other->max_icons; j++) {
+				btn = other->icon_array[j];
+				if (btn && btn->xindex == xs[i] &&
+				    btn->yindex == ys[i])
+					return;
+			}
+		}
+	}
 
 	for (i = 0; i < n; i++) {
 		WAppIcon *ai = members[i];
