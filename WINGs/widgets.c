@@ -761,10 +761,7 @@ WMScreen *WMCreateScreenWithRContext(xcb_connection_t * display, int screen, RCo
 		assert(W_ApplicationInitialized());
 	}
 
-	scrPtr = malloc(sizeof(W_Screen));
-	if (!scrPtr)
-		return NULL;
-	memset(scrPtr, 0, sizeof(W_Screen));
+	scrPtr = wmalloc(sizeof(W_Screen));
 
 	scrPtr->aflags.hasAppIcon = 1;
 
