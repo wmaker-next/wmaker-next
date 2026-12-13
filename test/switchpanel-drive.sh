@@ -925,6 +925,125 @@ switch_grew() { [ -n "$w_small" ] && [ -n "$w_big" ] && [ "$w_big" -gt "$w_small
 check "group switch while drilled grew for the bigger group ($w_small -> $w_big)" switch_grew
 check "wmaker alive after drill width round-trip" ipc_ready
 
+# --- Multi-workspace windows -------------------------------------------------
+note "multi-workspace windows in the flat cycle"
+mws_desktop() {
+    DISPLAY=$DPY xprop -root _NET_CURRENT_DESKTOP 2>/dev/null \
+        | sed -n 's/.*_NET_CURRENT_DESKTOP(CARDINAL) = \([0-9]*\).*/\1/p'
+}
+mws_desktop_is() { [ "$(mws_desktop)" = "$1" ]; }
+mws_ws_count() {
+    msg get_workspaces 2>/dev/null | grep -o 'index = ' | wc -l | tr -d ' '
+}
+mws_win_mask() {
+    msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' | grep -F "id = $1;" \
+        | sed -n 's/.*workspaces = (\([^)]*\));.*/\1/p' | tr -d ' '
+}
+mws_mask_is() { [ "$(mws_win_mask "$1")" = "$2" ]; }
+mws_alt_tab() {
+    xdo keydown alt; sleep 0.1
+    xdo key Tab; sleep 0.2
+    xdo keyup alt; sleep 0.3
+}
+mws_all_gone() {
+    for t in ordA ordB ordC delB peelA peelB peelC shrinkA shrinkB shrinkC wide1 wide2 wide3 wide4 wide5 wide6 wide7 wide8; do
+        [ -n "$(find_client "$t")" ] && return 1
+    done
+    return 0
+}
+for t in ordA ordB ordC delB peelA peelB peelC shrinkA shrinkB shrinkC wide1 wide2 wide3 wide4 wide5 wide6 wide7 wide8; do
+    w=$(find_client "$t")
+    [ -n "$w" ] && DISPLAY=$DPY wmctrl -i -c "$w" >>"$LOG" 2>&1
+done
+wait_for 60 mws_all_gone || fatal "leftover clients did not close"
+if [ "$(mws_ws_count)" = 1 ]; then
+    msg -q workspace-new 1 >>"$LOG" 2>&1 || fatal "workspace-new 1 rejected"
+fi
+check "two workspaces for the multi-workspace section" test "$(mws_ws_count)" = 2
+LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DISPLAY=$DPY \
+    "$WDWRITE" WindowMaker CycleAllWorkspaces NO
+msg -q reconfigure || fail "reconfigure rejected"
+sleep 0.3
+
+spawn_term mwsA MwsA 80x24+50+450
+spawn_term mwsB MwsB 80x24+250+450
+spawn_term mwsC MwsC 80x24+450+450
+spawn_term mwsD MwsD 80x24+650+450
+for t in mwsA mwsB mwsC mwsD; do
+    wait_for 40 sh -c "DISPLAY=$DPY xdotool search --name '^$t\$' 2>/dev/null | grep -q ." \
+        || fatal "$t did not map"
+done
+MA=$(find_client mwsA)
+MB=$(find_client mwsB)
+MC=$(find_client mwsC)
+MD=$(find_client mwsD)
+MA_HEX=$(printf '0x%x' "$MA")
+MB_HEX=$(printf '0x%x' "$MB")
+MC_HEX=$(printf '0x%x' "$MC")
+MD_HEX=$(printf '0x%x' "$MD")
+note "mwsA=$MA mwsB=$MB mwsC=$MC mwsD=$MD"
+
+msg -q -- window-workspace "$MB_HEX" +1 || fatal "B +1 rejected"
+msg -q -- window-workspace "$MC_HEX" 1 || fatal "C move to 1 rejected"
+DISPLAY=$DPY wmctrl -i -r "$MD" -b add,sticky >>"$LOG" 2>&1
+DISPLAY=$DPY xprop -id "$MD" _NET_WM_STATE 2>/dev/null | grep -q STICKY \
+    || fatal "could not set sticky on D"
+sleep 0.2
+check "B mask is (0,1)" mws_mask_is "$MB_HEX" 0,1
+check "C mask is (1)" mws_mask_is "$MC_HEX" 1
+
+xdo windowactivate "$MB"; sleep 0.2
+xdo windowactivate "$MA"; sleep 0.3
+wait_for 30 is_focused "$MA" || fatal "A did not focus for the ws0 cycle"
+check "setup is on desktop 0" mws_desktop_is 0
+mws_alt_tab
+check "Alt+Tab from A picks multi-workspace B" test "$(active_window)" = "$MB_HEX"
+check "multi-workspace B keeps desktop 0" mws_desktop_is 0
+
+xdo windowactivate "$MC"; sleep 0.2
+xdo windowactivate "$MA"; sleep 0.3
+wait_for 30 is_focused "$MA" || fatal "A did not focus for the exclusion cycle"
+hit_c=0
+i=0
+while [ "$i" -lt 4 ]; do
+    mws_alt_tab
+    [ "$(active_window)" = "$MC_HEX" ] && hit_c=1
+    i=$((i + 1))
+done
+check "other-workspace C never focused with CycleAllWorkspaces off" test "$hit_c" = 0
+check "exclusion cycle stays on desktop 0" mws_desktop_is 0
+
+xdo windowactivate "$MB"; sleep 0.2
+xdo windowactivate "$MC"; sleep 0.3
+wait_for 30 is_focused "$MC" || fatal "C did not focus on ws1"
+mws_alt_tab
+check "Alt+Tab from C picks multi-workspace B" test "$(active_window)" = "$MB_HEX"
+check "multi-workspace B keeps desktop 1" mws_desktop_is 1
+
+xdo windowactivate "$MD"; sleep 0.2
+xdo windowactivate "$MC"; sleep 0.3
+wait_for 30 is_focused "$MC" || fatal "C did not refocus on ws1"
+mws_alt_tab
+check "Alt+Tab from C picks omnipresent D" test "$(active_window)" = "$MD_HEX"
+check "omnipresent D keeps desktop 1" mws_desktop_is 1
+
+LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DISPLAY=$DPY \
+    "$WDWRITE" WindowMaker CycleAllWorkspaces YES
+msg -q reconfigure || fail "reconfigure rejected"
+sleep 0.3
+xdo windowactivate "$MC"; sleep 0.2
+xdo windowactivate "$MA"; sleep 0.3
+wait_for 30 is_focused "$MA" || fatal "A did not focus for the all-workspaces cycle"
+mws_alt_tab
+check "Alt+Tab picks other-workspace C with CycleAllWorkspaces on" \
+    test "$(active_window)" = "$MC_HEX"
+check "confirming C switches to desktop 1" mws_desktop_is 1
+LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DISPLAY=$DPY \
+    "$WDWRITE" WindowMaker CycleAllWorkspaces NO
+msg -q reconfigure || fail "reconfigure rejected"
+sleep 0.2
+check "wmaker alive after multi-workspace section" ipc_ready
+
 # --- teardown --------------------------------------------------------------
 note "switchpanel drive summary"
 printf 'PASS: %d, FAIL: %d\n' "$PASSED" "$FAILED" | tee -a "$LOG"
