@@ -154,6 +154,7 @@
 	SystemControlOSDTimeout = 1000;
 	SystemControlOSDBarOrientation = horizontal;
 	SystemControlMediaArt = YES;
+	SystemControlMediaOSD = YES;
 	ResizeDisplay = center;
 	MoveDisplay = floating;
 	HotplugMonitor = NO;

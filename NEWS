@@ -83,7 +83,9 @@ Scripts can drive the same display with the osd-display, osd-audio,
 osd-media and osd-hide IPC verbs through wmakermsg. The frame
 position follows SystemControlOSDPosition, which defaults to center
 and is set with wdwrite. SystemControlOSD turns rendering off and
-SystemControlMediaArt allows album art. The toggle and the timeout
+SystemControlMediaArt allows album art. SystemControlMediaOSD blocks
+only the media frame, and the service can skip watching players
+altogether with wmctrld --no-media-watch. The toggle and the timeout
 are also offered in the WPrefs expert options.
 
 Clipboard manager honors SAVE_TARGETS

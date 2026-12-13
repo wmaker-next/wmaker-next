@@ -187,6 +187,8 @@
 	  osd_bar_orientations, INT_MIN, INT_MAX, WCFG_RUNTIME_RELOAD, 0) \
 	_(SYSTEM_CONTROL_MEDIA_ART, "SystemControlMediaArt", BOOL, \
 	  system_control_media_art, "YES", NULL, 0, 1, WCFG_RUNTIME_RELOAD, 0) \
+	_(SYSTEM_CONTROL_MEDIA_OSD, "SystemControlMediaOSD", BOOL, \
+	  system_control_media_osd, "YES", NULL, 0, 1, WCFG_RUNTIME_RELOAD, 0) \
 	_(MENU_STYLE, "MenuStyle", ENUM, menu_style, "normal", \
 	  menu_styles, INT_MIN, INT_MAX, WCFG_RUNTIME_RELOAD, \
 	  WCFG_REFRESH_MENU_TEXTURE) \

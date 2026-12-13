@@ -10,7 +10,9 @@ wmctrld \- system control helper for the Window Maker control OSD
 .SH DESCRIPTION
 .B wmctrld
 without a group stays in the foreground, watches media changes, and
-handles display requests. Start it with an autostart entry such as
+handles display requests. With
+.B \-\-no\-media\-watch
+it handles display requests only. Start it with an autostart entry such as
 .BR "wmctrld &" .
 With a group and verb it applies one system control adjustment and reports
 the resulting state to Window Maker over its IPC socket.
@@ -76,6 +78,14 @@ Control or report the media player selected from the session bus.
 .TP
 .B \-\-help
 Print a short usage summary and exit.
+.TP
+.B \-\-no\-media\-watch
+Service mode only. Do not watch media players. The service still
+handles display requests. Pair with
+.B SystemControlMediaOSD = NO
+in
+.BR wmaker (1)
+to also suppress media frames from one-shot media verbs.
 .TP
 .BI \-s " SOCKET"
 Connect to

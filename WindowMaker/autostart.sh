@@ -30,6 +30,7 @@
 
 # Uncomment to run the control service. It reports MPRIS track and
 # playback changes and keeps DDC/CI display detection initialized.
+# Add --no-media-watch to skip media updates and keep display requests only.
 # Media updates need a session bus and a wmctrld built with D-Bus support.
 # The pgrep guard stops a second copy starting when Window Maker restarts.
 #pgrep -u "$(id -u)" -x wmctrld >/dev/null 2>&1 || wmctrld &

@@ -63,6 +63,7 @@
 static const char *prog_name = "wmctrld";
 static const char *socket_path_opt;
 static int persistent_service;
+static int no_media_watch;
 
 typedef struct {
 	const char *group;
@@ -85,9 +86,10 @@ static void usage(FILE *stream)
 	fprintf(stream, "  volume mute|unmute|toggle\n");
 	fprintf(stream, "  volume set N\n");
 	fprintf(stream, "  media play-pause|play|pause|stop|next|prev|status\n");
-	fprintf(stream, "\nWithout a group, stay running and handle display requests and media updates.\n");
+	fprintf(stream, "\nWithout a group, stay running and handle display requests and media updates unless --no-media-watch is given.\n");
 	fprintf(stream, "\nOptions:\n");
 	fprintf(stream, "  -h, --help  Show this help and exit\n");
+	fprintf(stream, "  --no-media-watch  Service mode only. Do not watch media players\n");
 	fprintf(stream, "  -s SOCKET   Window Maker IPC socket path\n");
 	fprintf(stream, "  --step N    Step percent for step verbs (default 5)\n");
 }
@@ -2141,9 +2143,10 @@ static int runMediaWatch(int listenfd)
 	int ready;
 	uint64_t last_send_ms;
 
-	conn = openSessionBus();
+	conn = no_media_watch ? NULL : openSessionBus();
 	if (!conn) {
-		fprintf(stderr, "%s: media updates unavailable without a session bus\n", prog_name);
+		if (!no_media_watch)
+			fprintf(stderr, "%s: media updates unavailable without a session bus\n", prog_name);
 	} else {
 		dbus_connection_set_exit_on_disconnect(conn, FALSE);
 		dbus_error_init(&error);
@@ -2430,8 +2433,11 @@ static int parseOperation(int argc, char **argv, Operation *op)
 
 int main(int argc, char **argv)
 {
+	enum { OPT_NO_MEDIA_WATCH = 256 };
+
 	static const struct option long_options[] = {
 		{ "help", no_argument, NULL, 'h' },
+		{ "no-media-watch", no_argument, NULL, OPT_NO_MEDIA_WATCH },
 		{ NULL, 0, NULL, 0 }
 	};
 	Operation op;
@@ -2450,6 +2456,9 @@ int main(int argc, char **argv)
 		case 's':
 			socket_path_opt = optarg;
 			break;
+		case OPT_NO_MEDIA_WATCH:
+			no_media_watch = 1;
+			break;
 		default:
 			usage(stderr);
 			return 1;
@@ -2459,7 +2468,7 @@ int main(int argc, char **argv)
 	argv += optind;
 	if (argc == 0)
 		return runService();
-	if (argc < 2 || !parseOperation(argc, argv, &op)) {
+	if (no_media_watch || argc < 2 || !parseOperation(argc, argv, &op)) {
 		usage(stderr);
 		return 1;
 	}

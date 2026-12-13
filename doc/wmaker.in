@@ -346,6 +346,15 @@ and has no WPrefs widget.
 allows local album art in the media frame. It defaults to
 .BR YES .
 .PP
+.B SystemControlMediaOSD
+enables rendering of the media frame. It defaults to
+.BR YES .
+Setting it to NO accepts media verbs without mapping a frame while
+brightness, contrast and volume frames still render. Media keys
+still control the player. This key is set with
+.BR wdwrite (1)
+and has no WPrefs widget.
+.PP
 .B SystemControlCommand
 names the helper program invoked by the media and brightness key
 bindings with a fixed group and verb argument pair. It defaults to

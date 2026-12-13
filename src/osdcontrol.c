@@ -237,6 +237,8 @@ void wOSDControlValidateVisibility(WScreen *scr)
 	if (!w_global.config->system_control_osd ||
 	    w_global.config->system_control_osd_position == WD_NONE || w_global.display_off)
 		wOSDControlHide(scr);
+	else if (!w_global.config->system_control_media_osd)
+		wOSDControlHideKind(scr, WOSD_CONTROL_MEDIA);
 }
 
 int wOSDControlApply(WScreen *scr, WOSDParsedCommand *parsed)
@@ -264,6 +266,11 @@ int wOSDControlApply(WScreen *scr, WOSDParsedCommand *parsed)
 	if (!w_global.config->system_control_osd ||
 	    w_global.config->system_control_osd_position == WD_NONE || w_global.display_off) {
 		wOSDControlHide(scr);
+		return 0;
+	}
+	if (parsed->control.kind == WOSD_CONTROL_MEDIA &&
+	    !w_global.config->system_control_media_osd) {
+		wOSDControlHideKind(scr, WOSD_CONTROL_MEDIA);
 		return 0;
 	}
 

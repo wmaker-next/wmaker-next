@@ -202,6 +202,34 @@ def main():
             command("brightness", "up")
             assert len([e for e in events() if e[0] == "init"]) == 2
             print(f"PASS: persistent DDC, hotplug recovery and one-shot fallback ({elapsed:.3f}s)")
+
+            help_result = subprocess.run([str(binary), "--help"], env=env,
+                                         capture_output=True, text=True, timeout=5)
+            assert help_result.returncode == 0 and "--no-media-watch" in help_result.stdout
+            rejected = subprocess.run([str(binary), "--no-media-watch", "media", "play-pause"],
+                                      env=env, capture_output=True, text=True, timeout=5)
+            assert rejected.returncode == 1 and "Usage" in rejected.stderr
+
+            init_before = len([e for e in events() if e[0] == "init"])
+            sets_before = len([e for e in events() if e[0] == "set"])
+            messages_before = len(messages)
+            warnings_before = service_log.read_text().count("media updates unavailable")
+            with service_log.open("a") as output:
+                service = subprocess.Popen([str(binary), "--no-media-watch"],
+                                           env=env, stdout=output, stderr=output)
+                pidfile.write_text(str(service.pid))
+                deadline = time.monotonic() + 10
+                while len([e for e in events() if e[0] == "init"]) < init_before + 1:
+                    assert service.poll() is None, service_log.read_text()
+                    assert time.monotonic() < deadline, service_log.read_text()
+                    time.sleep(0.02)
+                command("brightness", "up")
+                assert len([e for e in events() if e[0] == "init"]) == init_before + 1
+                assert len([e for e in events() if e[0] == "set"]) == sets_before + 1
+                assert len(messages) == messages_before + 1 and "Brightness" in messages[-1]
+                assert service_log.read_text().count("media updates unavailable") == warnings_before
+                stop_service()
+            print("PASS: --no-media-watch service mode")
         finally:
             stop_service()
             stop.set()

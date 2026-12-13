@@ -955,6 +955,7 @@ static void test_defaults(void)
 	CHECK(config->system_control_osd_timeout == 1000);
 	CHECK(config->system_control_osd_bar_orientation == OSD_BAR_HORIZONTAL);
 	CHECK(config->system_control_media_art == 1);
+	CHECK(config->system_control_media_osd == 1);
 	CHECK(strcmp(config->screenshot_filename_template,
 		     "screenshot_%Y-%m-%d_at_%H:%M:%S") == 0);
 	CHECK(config->screenshot_thumbnail_position == WD_BOTTOMRIGHT);
@@ -3728,7 +3729,8 @@ static void test_system_control(void)
 				      "SystemControlOSD = NO; "
 				      "SystemControlOSDPosition = bottomright; "
 				      "SystemControlOSDTimeout = 2500; "
-				      "SystemControlMediaArt = NO; }");
+				      "SystemControlMediaArt = NO; "
+				      "SystemControlMediaOSD = NO; }");
 		CHECK(dict != NULL);
 		config = dict ? wConfigReadWindowMaker(dict) : NULL;
 		CHECK(config != NULL);
@@ -3738,6 +3740,7 @@ static void test_system_control(void)
 			CHECK(config->system_control_osd_position == WD_BOTTOMRIGHT);
 			CHECK(config->system_control_osd_timeout == 2500);
 			CHECK(config->system_control_media_art == 0);
+			CHECK(config->system_control_media_osd == 0);
 			wConfigDestroy(config);
 		}
 		if (dict)

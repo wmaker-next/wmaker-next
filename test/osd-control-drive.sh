@@ -85,6 +85,7 @@ mapped_children() {
 BASEFILE="$RUNTIME/base-mapped"
 snapshot_base() { mapped_children > "$BASEFILE"; }
 new_since_base() { mapped_children | grep -vxF -f "$BASEFILE"; }
+no_new_mapped() { [ -z "$(new_since_base)" ]; }
 
 osd_info() { DISPLAY=$DPY xwininfo -id "$OSD_XID" 2>/dev/null; }
 osd_mapped() { osd_info | grep -q 'Map State: IsViewable'; }
@@ -294,6 +295,31 @@ check "vertical bar top light at 20" px_light $((VW / 2 - 2)) 10
 msg -q osd-audio 100 NO Volume >/dev/null 2>&1
 sleep 0.25
 check "vertical bar top dark at 100" px_dark $((VW / 2 - 2)) 10
+
+note "media OSD disabled keeps other frames"
+stop_wmaker
+cat > "$WMHOME/Defaults/WindowMaker" <<EOF
+{
+  SystemControlOSDPosition = topleft;
+  SystemControlOSDTimeout = 1200;
+  SystemControlMediaOSD = NO;
+}
+EOF
+start_wmaker || fatal "wmaker did not come up"
+sleep 0.5
+snapshot_base
+msg -q osd-media playing Track Artist Album - >/dev/null 2>&1
+mrc=$?
+check "media verb still replies success while disabled" [ "$mrc" -eq 0 ]
+sleep 0.3
+check "no frame mapped for disabled media OSD" no_new_mapped
+msg -q osd-audio 40 NO Volume >/dev/null 2>&1
+wait_for 20 new_mapped || fatal "no mapped OSD with media OSD disabled"
+OSD_XID=$(printf '%s\n' "$NEW" | head -n 1)
+check "audio frame still maps while media OSD disabled" osd_mapped
+msg -q osd-media paused Other Artist Album - >/dev/null 2>&1
+sleep 0.3
+check "disabled media verb leaves audio frame mapped" osd_mapped
 
 stop_wmaker
 finish
