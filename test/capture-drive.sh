@@ -269,6 +269,147 @@ sleep 0.5
 check "cancelled partial capture wrote no $SHOT_EXT file" [ "$(shot_count)" -eq "$BEFORE" ]
 check "wmaker alive after cancelled partial capture" ipc_ready
 
+# --- keyboard partial capture: resize, move and commit ----------------------
+note "keyboard mode expands its own edges and commits on Space"
+xdo mousemove 400 300 >>"$LOG" 2>&1
+BEFORE=$(shot_count)
+xdo key ctrl+shift+p >>"$LOG" 2>&1
+sleep 0.3
+xdo key Left >>"$LOG" 2>&1
+xdo key Left >>"$LOG" 2>&1
+xdo key Right >>"$LOG" 2>&1
+xdo key Down >>"$LOG" 2>&1
+xdo key ctrl+Down >>"$LOG" 2>&1
+xdo key shift+Up >>"$LOG" 2>&1
+xdo key alt+Left >>"$LOG" 2>&1
+xdo key ctrl+Right >>"$LOG" 2>&1
+xdo key shift+Down >>"$LOG" 2>&1
+xdo mousemove 100 100 >>"$LOG" 2>&1
+xdo mousedown 1 >>"$LOG" 2>&1
+xdo mousemove 500 500 >>"$LOG" 2>&1
+xdo mouseup 1 >>"$LOG" 2>&1
+xdo key space >>"$LOG" 2>&1
+wait_for 50 shot_at_least $((BEFORE + 1)) || fail "keyboard capture wrote no $SHOT_EXT file"
+KB=$(shot_at $((BEFORE + 1)))
+if [ -n "$KB" ]; then
+    check "keyboard capture is a $SHOT_EXT file" is_shot "$KB"
+    check "keyboard capture is the adjusted seed rectangle" \
+        [ "$(shot_size "$KB")" = "40x60" ]
+else
+    fail "keyboard capture left no file to inspect"
+fi
+check "wmaker alive after keyboard capture" ipc_ready
+
+# --- keyboard partial capture: R resets to the pointer ----------------------
+note "R resets a keyboard capture to the pointer"
+xdo mousemove 500 400 >>"$LOG" 2>&1
+BEFORE=$(shot_count)
+xdo key ctrl+shift+p >>"$LOG" 2>&1
+sleep 0.3
+xdo key Left >>"$LOG" 2>&1
+xdo key Down >>"$LOG" 2>&1
+xdo key ctrl+Right >>"$LOG" 2>&1
+xdo key r >>"$LOG" 2>&1
+xdo key Left >>"$LOG" 2>&1
+xdo key Down >>"$LOG" 2>&1
+xdo key Return >>"$LOG" 2>&1
+wait_for 50 shot_at_least $((BEFORE + 1)) || fail "reset capture wrote no $SHOT_EXT file"
+KB=$(shot_at $((BEFORE + 1)))
+if [ -n "$KB" ]; then
+    check "reset capture grew only from the pointer" \
+        [ "$(shot_size "$KB")" = "10x10" ]
+else
+    fail "reset capture left no file to inspect"
+fi
+check "wmaker alive after reset capture" ipc_ready
+
+# --- keyboard partial capture: Escape cancels -------------------------------
+note "Escape cancels a keyboard capture"
+BEFORE=$(shot_count)
+xdo key ctrl+shift+p >>"$LOG" 2>&1
+sleep 0.3
+xdo key Left >>"$LOG" 2>&1
+xdo key Escape >>"$LOG" 2>&1
+sleep 0.5
+check "cancelled keyboard capture wrote no $SHOT_EXT file" [ "$(shot_count)" -eq "$BEFORE" ]
+check "wmaker alive after cancelled keyboard capture" ipc_ready
+
+# --- keyboard partial capture: caret crossing the anchor --------------------
+note "keyboard caret crossing the anchor keeps the rect on the far side"
+xdo mousemove 400 300 >>"$LOG" 2>&1
+BEFORE=$(shot_count)
+xdo key ctrl+shift+p >>"$LOG" 2>&1
+sleep 0.3
+xdo key Left >>"$LOG" 2>&1
+xdo key ctrl+Right >>"$LOG" 2>&1
+xdo key Down >>"$LOG" 2>&1
+xdo key ctrl+Up >>"$LOG" 2>&1
+xdo key Return >>"$LOG" 2>&1
+wait_for 50 shot_at_least $((BEFORE + 1)) || fail "crossing capture wrote no $SHOT_EXT file"
+KB=$(shot_at $((BEFORE + 1)))
+if [ -n "$KB" ]; then
+    check "crossing capture is a $SHOT_EXT file" is_shot "$KB"
+    check "crossing capture grew past the pointer to 40x40" \
+        [ "$(shot_size "$KB")" = "40x40" ]
+else
+    fail "crossing capture left no file to inspect"
+fi
+check "wmaker alive after crossing capture" ipc_ready
+
+# --- keyboard partial capture: clamping at the top-left edges ---------------
+note "keyboard capture clamps resizing and moving at the top-left edges"
+xdo mousemove 20 20 >>"$LOG" 2>&1
+BEFORE=$(shot_count)
+xdo key ctrl+shift+p >>"$LOG" 2>&1
+sleep 0.3
+xdo key Left >>"$LOG" 2>&1
+xdo key ctrl+Left >>"$LOG" 2>&1
+xdo key Up >>"$LOG" 2>&1
+xdo key ctrl+Up >>"$LOG" 2>&1
+xdo key alt+Right >>"$LOG" 2>&1
+xdo key alt+Down >>"$LOG" 2>&1
+xdo key alt+Left >>"$LOG" 2>&1
+xdo key alt+Left >>"$LOG" 2>&1
+xdo key alt+Up >>"$LOG" 2>&1
+xdo key alt+Up >>"$LOG" 2>&1
+xdo key space >>"$LOG" 2>&1
+wait_for 50 shot_at_least $((BEFORE + 1)) || fail "top-left clamp capture wrote no $SHOT_EXT file"
+KB=$(shot_at $((BEFORE + 1)))
+if [ -n "$KB" ]; then
+    check "top-left clamp capture is a $SHOT_EXT file" is_shot "$KB"
+    check "top-left clamp capture is the clamped 20x20 rectangle" \
+        [ "$(shot_size "$KB")" = "20x20" ]
+else
+    fail "top-left clamp capture left no file to inspect"
+fi
+check "wmaker alive after top-left clamp capture" ipc_ready
+
+# --- keyboard partial capture: clamping at the bottom-right edges ----------
+note "keyboard capture clamps resizing and moving at the bottom-right edges"
+xdo mousemove 1004 748 >>"$LOG" 2>&1
+BEFORE=$(shot_count)
+xdo key ctrl+shift+p >>"$LOG" 2>&1
+sleep 0.3
+xdo key Right >>"$LOG" 2>&1
+xdo key ctrl+Right >>"$LOG" 2>&1
+xdo key Down >>"$LOG" 2>&1
+xdo key ctrl+Down >>"$LOG" 2>&1
+xdo key alt+Left >>"$LOG" 2>&1
+xdo key alt+Right >>"$LOG" 2>&1
+xdo key alt+Right >>"$LOG" 2>&1
+xdo key alt+Down >>"$LOG" 2>&1
+xdo key space >>"$LOG" 2>&1
+wait_for 50 shot_at_least $((BEFORE + 1)) || fail "bottom-right clamp capture wrote no $SHOT_EXT file"
+KB=$(shot_at $((BEFORE + 1)))
+if [ -n "$KB" ]; then
+    check "bottom-right clamp capture is a $SHOT_EXT file" is_shot "$KB"
+    check "bottom-right clamp capture is the clamped 20x20 rectangle" \
+        [ "$(shot_size "$KB")" = "20x20" ]
+else
+    fail "bottom-right clamp capture left no file to inspect"
+fi
+check "wmaker alive after bottom-right clamp capture" ipc_ready
+
 # --- 5. thumbnail stays inside a small capturing head ---------------------
 # Xephyr exposes RANDR 1.5 monitors, so the one output can be split into a
 # big head and a small head. A full-screen capture taken with the pointer in

@@ -1406,12 +1406,61 @@ int wScreenKeepInside(WScreen * scr, int *x, int *y, int width, int height)
 	return moved;
 }
 
+static void captureAreaBounds(WScreen *scr, int *min_x, int *min_y, int *max_x, int *max_y)
+{
+	WMRect rect;
+	int i;
+
+	rect = wGetRectForHead(scr, 0);
+	*min_x = rect.pos.x;
+	*min_y = rect.pos.y;
+	*max_x = rect.pos.x + (int)rect.size.width;
+	*max_y = rect.pos.y + (int)rect.size.height;
+	for (i = 1; i < wHeadCount(scr); i++) {
+		rect = wGetRectForHead(scr, i);
+		if (rect.pos.x < *min_x)
+			*min_x = rect.pos.x;
+		if (rect.pos.y < *min_y)
+			*min_y = rect.pos.y;
+		if (rect.pos.x + (int)rect.size.width > *max_x)
+			*max_x = rect.pos.x + (int)rect.size.width;
+		if (rect.pos.y + (int)rect.size.height > *max_y)
+			*max_y = rect.pos.y + (int)rect.size.height;
+	}
+}
+
+static void captureSeedPoint(WScreen *scr, int *x, int *y)
+{
+	WMPoint point;
+	WMRect rect;
+
+	if (!wXQueryPointer(wdisp->conn, scr->root_win, NULL, NULL, &point.x, &point.y, NULL, NULL, NULL)) {
+		rect = wGetRectForHead(scr, scr->xine_info.primary_head);
+		point.x = rect.pos.x;
+		point.y = rect.pos.y;
+	}
+	*x = point.x;
+	*y = point.y;
+}
+
 static RImage *imageCaptureArea(WScreen *scr, WMRect *captureRect)
 {
 	xcb_generic_event_t *event = NULL;
 	RXImage *ximg;
 	RImage *img;
+	xkb_keysym_t keysym;
+	uint16_t state = 0;
 	int quit = 0;
+	int commit = 0;
+	int keyboard_mode = 0;
+	int just_entered = 0;
+	int anchor_x = 0, anchor_y = 0;
+	int caret_x = 0, caret_y = 0;
+	int arrow = 0;
+	int step = 0;
+	int delta = 0;
+	int min_x = 0, min_y = 0, max_x = 0, max_y = 0;
+	int seed_x = 0, seed_y = 0;
 	int xp = -1;
 	int yp = -1;
 	int w = 0, h = 0;
@@ -1434,53 +1483,22 @@ static RImage *imageCaptureArea(WScreen *scr, WMRect *captureRect)
 
 		switch ((event->response_type & 0x7f)) {
 		case XCB_BUTTON_PRESS:
-			if ((((xcb_button_press_event_t *)event)->detail) == XCB_BUTTON_INDEX_1) {
+			if (!keyboard_mode && (((xcb_button_press_event_t *)event)->detail) == XCB_BUTTON_INDEX_1) {
 				xp = (((xcb_button_press_event_t *)event)->root_x);
 				yp = (((xcb_button_press_event_t *)event)->root_y);
 			}
 			break;
 		case XCB_BUTTON_RELEASE:
-			if ((((xcb_button_press_event_t *)event)->detail) == XCB_BUTTON_INDEX_1) {
+			if (!keyboard_mode && (((xcb_button_press_event_t *)event)->detail) == XCB_BUTTON_INDEX_1) {
 				quit = 1;
-				if (w > 0 && h > 0) {
-					/* save_under is only a hint, when the server
-					 * ignores it the unmap clears the band areas
-					 * to background and queues Expose, drain and
-					 * dispatch those before GetImage so the
-					 * capture border is repainted content not a
-					 * cleared 3 px strip */
-					wWireframeHide(scr);
-					wXSync(wdisp->conn);
-					/* drop the in-hand release event before
-					 * the drain overwrites it */
-					free(event);
-					event = NULL;
-					while (WXEvqTakeMask(wdisp->conn, XCB_EVENT_MASK_EXPOSURE, XCB_NONE, &event)) {
-						WMHandleEvent(event);
-						free(event);
-						event = NULL;
-					}
-					wXUngrabKeyboard(wdisp->conn, XCB_CURRENT_TIME);
-					wXUngrabPointer(wdisp->conn, XCB_CURRENT_TIME);
-					ximg = RGetXImage(scr->rcontext, scr->root_win, x, y, w, h);
-					if (!ximg)
-						return NULL;
-					if (captureRect) {
-						captureRect->pos.x = x;
-						captureRect->pos.y = y;
-						captureRect->size.width = w;
-						captureRect->size.height = h;
-					}
-					img = RCreateImageFromRXImage(scr->rcontext, ximg, NULL);
-					RDestroyXImage(scr->rcontext, ximg);
-					return img;
-				}
+				if (w > 0 && h > 0)
+					commit = 1;
 			}
 			break;
 		case XCB_MOTION_NOTIFY:
 			/* drop stale root MotionNotify still queued from before
 			 * the grab, otherwise the rectangle anchors at (-1,-1) */
-			if (xp < 0)
+			if (xp < 0 || keyboard_mode)
 				break;
 			x = (((xcb_motion_notify_event_t *)event)->root_x);
 			if (x < xp) {
@@ -1501,13 +1519,157 @@ static RImage *imageCaptureArea(WScreen *scr, WMRect *captureRect)
 			wWireframeCommit(scr);
 			break;
 		case XCB_KEY_PRESS:
-			if (wXkbKeycodeToKeysym((((xcb_key_press_event_t *)event)->detail), 0) == XKB_KEY_Escape)
+			keysym = wXkbKeycodeToKeysym((((xcb_key_press_event_t *)event)->detail), 0);
+			if (keysym == XKB_KEY_Escape) {
 				quit = 1;
+			} else if (xp < 0) {
+				arrow = keysym == XKB_KEY_Left || keysym == XKB_KEY_KP_Left
+					|| keysym == XKB_KEY_Right || keysym == XKB_KEY_KP_Right
+					|| keysym == XKB_KEY_Up || keysym == XKB_KEY_KP_Up
+					|| keysym == XKB_KEY_Down || keysym == XKB_KEY_KP_Down;
+				if (arrow || keysym == XKB_KEY_r || keysym == XKB_KEY_Return
+				    || keysym == XKB_KEY_KP_Enter || keysym == XKB_KEY_space) {
+					just_entered = 0;
+					if (!keyboard_mode) {
+						keyboard_mode = 1;
+						just_entered = 1;
+						captureSeedPoint(scr, &seed_x, &seed_y);
+						x = seed_x;
+						y = seed_y;
+						w = 0;
+						h = 0;
+						anchor_x = seed_x;
+						anchor_y = seed_y;
+						caret_x = seed_x;
+						caret_y = seed_y;
+					}
+					if (arrow) {
+						state = ((xcb_key_press_event_t *)event)->state;
+
+						step = (state & XCB_MOD_MASK_SHIFT) ? 1 : ((state & XCB_MOD_MASK_CONTROL) ? 50 : 10);
+						captureAreaBounds(scr, &min_x, &min_y, &max_x, &max_y);
+						if (state & XCB_MOD_MASK_1) {
+							if (keysym == XKB_KEY_Left || keysym == XKB_KEY_KP_Left) {
+								delta = -step;
+								if (x + delta < min_x)
+									delta = min_x - x;
+								anchor_x += delta;
+								caret_x += delta;
+								x += delta;
+							} else if (keysym == XKB_KEY_Right || keysym == XKB_KEY_KP_Right) {
+								delta = step;
+								if (x + w + delta > max_x)
+									delta = max_x - (x + w);
+								anchor_x += delta;
+								caret_x += delta;
+								x += delta;
+							} else if (keysym == XKB_KEY_Up || keysym == XKB_KEY_KP_Up) {
+								delta = -step;
+								if (y + delta < min_y)
+									delta = min_y - y;
+								anchor_y += delta;
+								caret_y += delta;
+								y += delta;
+							} else if (keysym == XKB_KEY_Down || keysym == XKB_KEY_KP_Down) {
+								delta = step;
+								if (y + h + delta > max_y)
+									delta = max_y - (y + h);
+								anchor_y += delta;
+								caret_y += delta;
+								y += delta;
+							}
+						} else {
+							if (keysym == XKB_KEY_Left || keysym == XKB_KEY_KP_Left)
+								caret_x -= step;
+							else if (keysym == XKB_KEY_Right || keysym == XKB_KEY_KP_Right)
+								caret_x += step;
+							else if (keysym == XKB_KEY_Up || keysym == XKB_KEY_KP_Up)
+								caret_y -= step;
+							else if (keysym == XKB_KEY_Down || keysym == XKB_KEY_KP_Down)
+								caret_y += step;
+							if (caret_x < min_x)
+								caret_x = min_x;
+							if (caret_x > max_x)
+								caret_x = max_x;
+							if (caret_y < min_y)
+								caret_y = min_y;
+							if (caret_y > max_y)
+								caret_y = max_y;
+							if (caret_x < anchor_x) {
+								x = caret_x;
+								w = anchor_x - caret_x;
+							} else {
+								x = anchor_x;
+								w = caret_x - anchor_x;
+							}
+							if (caret_y < anchor_y) {
+								y = caret_y;
+								h = anchor_y - caret_y;
+							} else {
+								y = anchor_y;
+								h = caret_y - anchor_y;
+							}
+						}
+					} else if (keysym == XKB_KEY_r) {
+						captureSeedPoint(scr, &seed_x, &seed_y);
+						x = seed_x;
+						y = seed_y;
+						w = 0;
+						h = 0;
+						anchor_x = seed_x;
+						anchor_y = seed_y;
+						caret_x = seed_x;
+						caret_y = seed_y;
+					} else if (!just_entered) {
+						commit = 1;
+						quit = 1;
+					}
+					if (arrow || keysym == XKB_KEY_r) {
+						wWireframeBegin(scr);
+						wWireframeAddOutline(scr, x, y, w, h, 0, 0, 0);
+						wWireframeCommit(scr);
+					}
+				}
+			}
 			break;
 		default:
 			WMHandleEvent(event);
 			break;
 		}
+	}
+
+	if (commit && w > 0 && h > 0) {
+		/* save_under is only a hint, when the server
+		 * ignores it the unmap clears the band areas
+		 * to background and queues Expose, drain and
+		 * dispatch those before GetImage so the
+		 * capture border is repainted content not a
+		 * cleared 3 px strip */
+		wWireframeHide(scr);
+		wXSync(wdisp->conn);
+		/* drop the in-hand event before
+		 * the drain overwrites it */
+		free(event);
+		event = NULL;
+		while (WXEvqTakeMask(wdisp->conn, XCB_EVENT_MASK_EXPOSURE, XCB_NONE, &event)) {
+			WMHandleEvent(event);
+			free(event);
+			event = NULL;
+		}
+		wXUngrabKeyboard(wdisp->conn, XCB_CURRENT_TIME);
+		wXUngrabPointer(wdisp->conn, XCB_CURRENT_TIME);
+		ximg = RGetXImage(scr->rcontext, scr->root_win, x, y, w, h);
+		if (!ximg)
+			return NULL;
+		if (captureRect) {
+			captureRect->pos.x = x;
+			captureRect->pos.y = y;
+			captureRect->size.width = w;
+			captureRect->size.height = h;
+		}
+		img = RCreateImageFromRXImage(scr->rcontext, ximg, NULL);
+		RDestroyXImage(scr->rcontext, ximg);
+		return img;
 	}
 
 	free(event);
