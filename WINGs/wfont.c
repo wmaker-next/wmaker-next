@@ -366,6 +366,13 @@ void WMGetScaleBaseFromSystemFont(WMScreen *scrPtr, int *alphabetWidth, int *fon
 	*alphabetWidth = WMWidthOfString(font, "abcdefghijklmnopqrstuvwxyz", 26);
 	*fontHeight = WMFontHeight(font);
 	WMReleaseFont(font);
+	/* a fontless or broken fontconfig can report zero metrics, which
+	 * would scale every widget to zero size. Fall back to the unit
+	 * scale bases WMScaleX and WMScaleY divide by */
+	if (*alphabetWidth <= 0)
+		*alphabetWidth = 177;
+	if (*fontHeight <= 0)
+		*fontHeight = 15;
 }
 
 WMFont *WMDefaultSystemFont(WMScreen * scrPtr)

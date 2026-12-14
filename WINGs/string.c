@@ -36,7 +36,7 @@
 #include <assert.h>
 #include <ctype.h>
 #include <locale.h>
-#if defined(FREEBSD)
+#if defined(FREEBSD) || defined(__DragonFly__)
 #include <xlocale.h>
 #endif
 #include <stdatomic.h>
