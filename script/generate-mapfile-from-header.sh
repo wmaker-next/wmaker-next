@@ -173,6 +173,8 @@ BEGIN {
     if (words[nb] ~ /^[A-Za-z][A-Za-z_0-9]*$/) {
       symbol_type = "variable";
       print "    " words[nb] ";'"$debug_info"'";
+      if (line ~ /_Thread_local|__thread/)
+        print "    \"__emutls_v." words[nb] "\";'"$debug_info"'";
       next;
     }
   }
