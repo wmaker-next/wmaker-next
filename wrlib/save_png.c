@@ -25,6 +25,7 @@
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <png.h>
 
@@ -203,6 +204,7 @@ int RSavePNG(RImage *img, const char *filename, char *title)
 	size_t png_size = 0;
 	size_t written;
 	int failed;
+	struct stat st;
 
 	if (!img || !filename) {
 		RErrorCode = RERR_BADIMAGEFILE;
@@ -229,7 +231,8 @@ int RSavePNG(RImage *img, const char *filename, char *title)
 		failed = 1;
 	if (failed || written != png_size) {
 		free(png_data);
-		unlink(filename);
+		if (stat(filename, &st) == 0 && S_ISREG(st.st_mode))
+			unlink(filename);
 		RErrorCode = RERR_WRITE;
 		return 0;
 	}

@@ -26,6 +26,7 @@
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "wraster.h"
@@ -221,6 +222,7 @@ int RSaveXPM(RImage * image, const char *filename)
 	int i;
 	int ok = 0;
 	int stream_failed;
+	struct stat st;
 	unsigned char *r, *g, *b, *a;
 	char transp[16];
 	char buf[128];
@@ -352,7 +354,7 @@ int RSaveXPM(RImage * image, const char *filename)
 		ok = 0;
 		RErrorCode = RERR_WRITE;
 	}
-	if (!ok)
+	if (!ok && stat(filename, &st) == 0 && S_ISREG(st.st_mode))
 		unlink(filename);
 
 	freecolormap(palette.list);

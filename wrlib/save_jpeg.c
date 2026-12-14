@@ -26,6 +26,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <setjmp.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <jpeglib.h>
 
@@ -248,6 +249,7 @@ int RSaveJPEG(RImage *img, const char *filename, char *title)
 	size_t jpeg_size;
 	size_t written;
 	int failed;
+	struct stat st;
 
 	/* Generate JPEG data in memory */
 	if (!RSaveRawJPEG(img, title, &jpeg_data, &jpeg_size)) {
@@ -268,7 +270,8 @@ int RSaveJPEG(RImage *img, const char *filename, char *title)
 		failed = 1;
 	free(jpeg_data);
 	if (failed || written != jpeg_size) {
-		unlink(filename);
+		if (stat(filename, &st) == 0 && S_ISREG(st.st_mode))
+			unlink(filename);
 		RErrorCode = RERR_WRITE;
 		return 0;
 	}
