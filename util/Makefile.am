@@ -84,7 +84,7 @@ wmctrld_SOURCES = wmctrld.c wmctrld_core.c wmctrld_core.h
 wmctrld_CFLAGS = @WMCTRLD_DBUS_CFLAGS@ @WMCTRLD_ALSA_CFLAGS@ @WMCTRLD_DDC_CFLAGS@
 wmctrld_LDADD = \
 	$(top_builddir)/WINGs/libWUtil.la \
-	@WMCTRLD_DBUS_LIBS@ @WMCTRLD_ALSA_LIBS@ @WMCTRLD_DDC_LIBS@ $(liblist)
+	@WMCTRLD_DBUS_LIBS@ @WMCTRLD_ALSA_LIBS@ @WMCTRLD_DDC_LIBS@ @LIBM@ $(liblist)
 endif
 EXTRA_DIST += wmctrld_core.c wmctrld_core.h
 
