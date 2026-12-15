@@ -517,7 +517,8 @@ static WPixmap *make3Dots(WScreen *scr)
 	cairo_surface_destroy(surf);
 
 	wpix = wPixmapCreate(pix, mask);
-	wpix->shared = 1;
+	if (wpix)
+		wpix->shared = 1;
 
 	return wpix;
 }

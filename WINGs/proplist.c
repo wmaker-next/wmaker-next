@@ -1400,6 +1400,9 @@ WMPropList *WMSubtractPLDictionaries(WMPropList * dest, WMPropList * source, boo
 
 int WMGetPropListItemCount(WMPropList * plist)
 {
+	if (!plist)
+		return 0;
+
 	switch (plist->type) {
 	case WPLString:
 	case WPLData:
@@ -1534,6 +1537,9 @@ WMPropList *WMGetFromPLArray(WMPropList * plist, int index)
 
 WMPropList *WMGetFromPLDictionary(WMPropList * plist, WMPropList * key)
 {
+	if (!plist)
+		return NULL;
+
 	wassertrv(plist->type == WPLDictionary, NULL);
 
 	return WMHashGet(plist->d.dict, key);

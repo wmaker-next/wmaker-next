@@ -469,7 +469,8 @@ void wAppIconPaint(WAppIcon *aicon)
 	if (aicon->docked && scr->dock && scr->dock == aicon->dock && aicon->yindex == 0)
 		updateDockNumbers(scr);
 # endif
-	if (aicon->docked && !aicon->running && aicon->command != NULL)
+	if (aicon->docked && !aicon->running && aicon->command != NULL &&
+	    scr->dock_dots != NULL)
 		wAppIconPaintDockDots(scr, aicon->icon->core->window,
 				      scr->dock_dots->width);
 #ifdef HIDDENDOT
@@ -494,6 +495,8 @@ void wAppIconPaintDockDots(WScreen *scr, xcb_window_t win, int width)
 	cairo_surface_t *psurf, *msurf;
 	cairo_t *cr;
 
+	if (!dots)
+		return;
 	cr = WCairoBeginForDrawable(scr->wmscreen, win);
 	if (!cr)
 		return;
@@ -1273,10 +1276,19 @@ bool wHandleAppIconMove(WAppIcon *aicon, xcb_generic_event_t *event)
 /* This function save the application icon and store the path in the Dictionary */
 static void wApplicationSaveIconPathFor(const char *iconPath, const char *wm_instance, const char *wm_class)
 {
-	WMPropList *dict = w_global.domain.window_attr->dictionary;
+	WMPropList *dict;
 	WMPropList *adict, *key, *iconk;
 	WMPropList *val;
 	char *tmp;
+
+	if (!w_global.domain.window_attr)
+		return;
+
+	dict = w_global.domain.window_attr->dictionary;
+	if (!dict) {
+		dict = WMCreatePLDictionary(NULL, NULL);
+		w_global.domain.window_attr->dictionary = dict;
+	}
 
 	WMPLSetCaseSensitive(true);
 

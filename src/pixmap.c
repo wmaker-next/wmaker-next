@@ -107,7 +107,7 @@ WPixmap *wPixmapCreate(xcb_pixmap_t image, xcb_pixmap_t mask)
 	pix->mask = mask;
 	if (!WXRcvGeometry(wdisp->conn, WXReqGeometry(wdisp->conn, (xcb_window_t) image), &geom)) {
 		wwarning("wXGetGeometry() failed during wPixmapCreate()");
-		wfree(pix);
+		wPixmapDestroy(pix);
 		return NULL;
 	}
 	pix->width = geom.width;
