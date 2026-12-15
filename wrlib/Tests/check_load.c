@@ -1350,7 +1350,7 @@ static void test_cache(void)
 	struct stat st;
 	struct timespec touch[2];
 	struct timespec fixed[2];
-	int fda, fdb;
+	int fda, fdb, fdprobe;
 	RImage *img, *img2;
 	const char *oe, *op;
 
@@ -1443,22 +1443,31 @@ static void test_cache(void)
 	CHECK(utimensat(AT_FDCWD, pb, fixed, 0) == 0);
 	fda = open(pa, O_RDONLY);
 	CHECK(fda >= 0);
+#if defined(__FreeBSD__)
+	snprintf(fdpath, sizeof(fdpath), "/dev/fd/%d", fda);
+#else
 	snprintf(fdpath, sizeof(fdpath), "/proc/self/fd/%d", fda);
-	img = load_noctx(fdpath);
-	CHECK(img != NULL && img->data[0] == 255 && img->data[2] == 0);
-	if (img)
-		RReleaseImage(img);
-	close(fda);
-	fdb = open(pb, O_RDONLY);
-	CHECK(fdb >= 0);
-	if (fdb != fda) {
-		CHECK(dup2(fdb, fda) >= 0);
-		close(fdb);
+#endif
+	fdprobe = open(fdpath, O_RDONLY);
+	if (fdprobe < 0) {
+		fprintf(stderr, "SKIP fd-path load: %s not openable\n", fdpath);
+	} else {
+		close(fdprobe);
+		img = load_noctx(fdpath);
+		CHECK(img != NULL && img->data[0] == 255 && img->data[2] == 0);
+		if (img)
+			RReleaseImage(img);
+		fdb = open(pb, O_RDONLY);
+		CHECK(fdb >= 0);
+		if (fdb != fda) {
+			CHECK(dup2(fdb, fda) >= 0);
+			close(fdb);
+		}
+		img = load_noctx(fdpath);
+		CHECK(img != NULL && img->data[0] == 0 && img->data[2] == 255);
+		if (img)
+			RReleaseImage(img);
 	}
-	img = load_noctx(fdpath);
-	CHECK(img != NULL && img->data[0] == 0 && img->data[2] == 255);
-	if (img)
-		RReleaseImage(img);
 	close(fda);
 
 	/* restore the caller's cache environment */

@@ -222,6 +222,8 @@ static void test_wmmenugen_xdg(void)
 {
 	char dir[PATH_MAX], args[PATH_MAX + 32], trail[PATH_MAX + 32];
 	char tryexec[PATH_MAX + 32], missing[PATH_MAX + 32];
+	char tryexec_content[PATH_MAX + 128];
+	const char *true_bin;
 	char dups[PATH_MAX + 32], term[PATH_MAX + 32];
 	char *saved_path, *out;
 	int status;
@@ -242,12 +244,16 @@ static void test_wmmenugen_xdg(void)
 				"Exec=/bin/echo foo\\\n"));
 
 	snprintf(tryexec, sizeof(tryexec), "%s/tryexec.desktop", dir);
-	CHECK(write_file(tryexec, "[Desktop Entry]\n"
-				  "Type=Application\n"
-				  "Name=TryExec\n"
-				  "TryExec=/bin/true\n"
-				  "Exec=/bin/echo --version\n"
-				  "Path=/tmp\n"));
+	true_bin = access("/bin/true", X_OK) == 0 ? "/bin/true" : "/usr/bin/true";
+	CHECK(access(true_bin, X_OK) == 0);
+	snprintf(tryexec_content, sizeof(tryexec_content),
+		 "[Desktop Entry]\n"
+		 "Type=Application\n"
+		 "Name=TryExec\n"
+		 "TryExec=%s\n"
+		 "Exec=/bin/echo --version\n"
+		 "Path=/tmp\n", true_bin);
+	CHECK(write_file(tryexec, tryexec_content));
 
 	snprintf(missing, sizeof(missing), "%s/missingtry.desktop", dir);
 	CHECK(write_file(missing, "[Desktop Entry]\n"

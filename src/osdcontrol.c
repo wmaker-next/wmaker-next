@@ -124,14 +124,13 @@ static int artLooksVectorFd(int fd)
 	}
 }
 
-/* Decode through the validated fd so the loader opens the same inode. */
+/* Validate and sniff the art through one fd, then decode it by pathname. */
 static struct RImage *loadArtImage(WScreen *scr, const char *path)
 {
 	int fd;
 	struct stat st;
 	struct RImage *img;
 	struct RImage *scaled;
-	char procpath[64];
 	double scale;
 	int icon;
 	unsigned int nw;
@@ -163,10 +162,9 @@ static struct RImage *loadArtImage(WScreen *scr, const char *path)
 		close(fd);
 		return NULL;
 	}
-	snprintf(procpath, sizeof(procpath), "/proc/self/fd/%d", fd);
-	img = RLoadImageAtSizeLimited(scr->wmscreen->rcontext, procpath, 0, 0, 0,
-				      CONTROL_ART_MAX_BYTES);
 	close(fd);
+	img = RLoadImageAtSizeLimited(scr->wmscreen->rcontext, path, 0, 0, 0,
+				      CONTROL_ART_MAX_BYTES);
 	if (!img)
 		return NULL;
 
