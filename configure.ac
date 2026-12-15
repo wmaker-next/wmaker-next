@@ -551,20 +551,39 @@ LIBEV_LIBS=
 PKG_CHECK_MODULES([LIBEV], [libev], [],
     [LIBEV_CFLAGS=
      LIBEV_LIBS=
+     wm_libev_libdir=
      AC_CHECK_HEADER([ev.h], [],
-         [AC_MSG_ERROR([libev header <ev.h> not found, install libev-dev / libev])])
+         [wm_libev_incdir=
+          for wm_libev_d in "$includedir" /usr/pkg/include /usr/local/include; do
+              AS_IF([test -f "$wm_libev_d/ev/ev.h"],
+                  [wm_libev_incdir=$wm_libev_d; break])
+          done
+          AS_IF([test -n "$wm_libev_incdir"],
+              [LIBEV_CFLAGS="-I$wm_libev_incdir/ev"
+               wm_libev_libdir="${wm_libev_incdir%/include}/lib/ev"],
+              [AC_MSG_ERROR([libev header <ev.h> not found, install libev-dev / libev])])])
      wm_save_LIBS=$LIBS
+     wm_save_LDFLAGS=$LDFLAGS
+     AS_IF([test -n "$wm_libev_libdir"],
+         [LDFLAGS="-L$wm_libev_libdir $LDFLAGS"])
      AC_SEARCH_LIBS([ev_run], [ev],
          [AS_IF([test "x$ac_cv_search_ev_run" != "xnone required"],
-             [LIBEV_LIBS="$ac_cv_search_ev_run"])],
+             [LIBEV_LIBS="$ac_cv_search_ev_run"])
+          AS_IF([test -n "$wm_libev_libdir" && test -n "$LIBEV_LIBS"],
+              [LIBEV_LIBS="-L$wm_libev_libdir $LIBEV_LIBS"])],
          [AC_MSG_ERROR([libev not found])])
+     LDFLAGS=$wm_save_LDFLAGS
      LIBS=$wm_save_LIBS])
+AC_SUBST([LIBEV_CFLAGS])
 AC_SUBST([LIBEV_LIBS])
 
 dnl nanosleep is generally available in standard libc, although not always the
 dnl case. One known example is Solaris which needs -lrt
 AC_SEARCH_LIBS([nanosleep], [rt], [],
     [AC_MSG_ERROR([function 'nanosleep' not found, please report to wmaker-dev@googlegroups.com])])
+
+dnl illumos keeps the socket functions in libsocket
+AC_SEARCH_LIBS([socket], [socket])
 
 dnl the flag 'O_NOFOLLOW' for 'open' is used in WINGs
 WM_FUNC_OPEN_NOFOLLOW
@@ -614,7 +633,8 @@ dnl =================
 dnl It is used by WindowMaker to reload automatically the configuration when the
 dnl user changed it using WPref or wdwrite
 AC_CHECK_HEADERS([sys/inotify.h],
-    [AC_DEFINE([HAVE_INOTIFY], [1], [Check for inotify])])
+    [AC_CHECK_FUNC([inotify_init1],
+	[AC_DEFINE([HAVE_INOTIFY], [1], [Check for inotify])])])
 
 
 dnl Check for syslog

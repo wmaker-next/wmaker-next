@@ -123,8 +123,10 @@ while [ $# -gt 0 ]; do
 
         -D*)
             echo "$1" | grep '^-D[a-zA-Z][a-zA-Z]*=' > /dev/null || arg_error "syntax error for '$1', expected -Dname=value"
+            var_name=$(echo "$1" | sed -e 's/^-D//; s/=.*//')
+            var_val=$(echo "$1" | sed -e 's/^[^=]*=//')
             var_defs="$var_defs
-`echo "$1" | sed -e 's/^-D/  variable["/ ; s/=/"] = "/ ; s/$/";/' `"
+  variable[\"$var_name\"] = \"$var_val\";"
           ;;
 
         -d)
@@ -134,8 +136,9 @@ while [ $# -gt 0 ]; do
 
         -e)
             shift
+            email_esc=$(echo "$1" | sed -e 's/@/@@/g')
             var_defs="$var_defs
-  variable[\"emailsupport\"] = \"@email{`echo "$1" | sed -e 's/@/@@/g' `}\";"
+  variable[\"emailsupport\"] = \"@email{$email_esc}\";"
           ;;
 
         -h|-help|--help) print_help ;;
@@ -176,9 +179,9 @@ var_defs="$var_defs
 ###########################################################################
 
 # Create the temp file in the current directory
-temp_file="`echo "$input_file" | sed -e 's,^.*/\([^/]*\)$,\1, ; s,\.[^.]*$,,' `.tmp"
-toc_file="`echo "$temp_file" | sed -e 's,\.[^.]*$,,' `.toc"
-xref_file="`echo "$temp_file" | sed -e 's,\.[^.]*$,,' `.xrf"
+temp_file="$(echo "$input_file" | sed -e 's,^.*/\([^/]*\)$,\1, ; s,\.[^.]*$,,').tmp"
+toc_file="$(echo "$temp_file" | sed -e 's,\.[^.]*$,,').toc"
+xref_file="$(echo "$temp_file" | sed -e 's,\.[^.]*$,,').xrf"
 
 # Run awk for 1st pass, but if it fails stop now without deleting temp files
 awk '

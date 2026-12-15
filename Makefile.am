@@ -222,7 +222,8 @@ configure-documentation:
 		--ignore-prg 'disable-libtool-lock,with-gnu-ld,with-sysroot # for libtool' \
 		--ignore-prg 'runstatedir #new in autoconf 2.70, backported in Debian' \
 		--ignore-prg-optional 'with-pic,with-aix-soname,enable-pic,enable-aix-soname #libtool 2.5 renamed --with- to --enable-' \
-		--ignore-prg-optional 'enable-cxx-stdlib #new in libtool 2.6.0'
+		--ignore-prg-optional 'enable-cxx-stdlib #new in libtool 2.6.0' \
+		--ignore-prg-optional 'enable-jobserver #only with newer automake and GNU make'
 
 .PHONY:	configure-documentation check-manifest check-pkgconfig maintainer-check check-drive check-options check-cppcheck memcheck asan run bench fuzz
 

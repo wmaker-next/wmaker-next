@@ -107,7 +107,7 @@ AM_CFLAGS = @CAIRO_CFLAGS@ @FONTCONFIG_CFLAGS@
 AM_CPPFLAGS = -DRESOURCE_PATH=\"$(datadir)/WINGs\" \
 	 -I$(top_srcdir)/WINGs/WINGs -I$(top_builddir)/WINGs/WINGs \
 	 -I$(top_srcdir)/wrlib -I$(top_srcdir)/src \
-	@XCB_CFLAGS@ @XCB_IMDKIT_CFLAGS@ @HEADER_SEARCH_PATH@
+	@XCB_CFLAGS@ @XCB_IMDKIT_CFLAGS@ @LIBEV_CFLAGS@ @HEADER_SEARCH_PATH@
 
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = WINGs.pc WUtil.pc

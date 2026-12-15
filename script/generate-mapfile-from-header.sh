@@ -98,7 +98,7 @@ done
 # Automatic values
 if [ -z "$libname" ]; then
     # build the library name from the first header name, remove path stuff, extension and invalid characters
-    libname="`echo "$input_files" | sed -e 's,^ ,,;s, .*$,,;s,^.*/\([^/]*\)$,\1,;s,\.[^.]*$,,;s,[^A-Za-z_0-9],_,g;s,^_*,,' `"
+    libname=$(echo "$input_files" | sed -e 's,^ ,,;s, .*$,,;s,^.*/\([^/]*\)$,\1,;s,\.[^.]*$,,;s,[^A-Za-z_0-9],_,g;s,^_*,,')
 fi
 
 # Parse the input file and find the function declarations; extract the names

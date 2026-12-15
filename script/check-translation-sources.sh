@@ -100,15 +100,15 @@ done
 [ -z "$trans_mfile" ] && arg_error "could not find a Makefile in the translation directory"
 
 # Build the list of PO files that we will compare against EXTRA_DIST by the awk script
-awk_po_file_list="`ls "$trans_dir" | grep '\.po$' | sed -e 's/^/  pofile["/ ; s/$/"] = 1;/' `"
+awk_po_file_list=$(ls "$trans_dir" | grep '\.po$' | sed -e 's/^/  pofile["/ ; s/$/"] = 1;/')
 [ -z "$awk_po_file_list" ] && arg_error "no \".po\" file found in translation directory, wrong path?"
 
 # If the list of sources was not specified, deduce it using Automake's syntax
 if [ -z "$src_variables" ]; then
-    src_variables="`awk '
+    src_variables=$(awk '
       /^[A-Za-z][A-Za-z_0-9]*_SOURCES[ \t]*=/ { printf " %s", $1 }
       { }
-    ' "$src_make" `"
+    ' "$src_make")
 fi
 
 # Build the list of Source files defined in the compilation makefile
@@ -150,7 +150,7 @@ done
 awk_src_script="$awk_src_script
 { }"
 
-awk_src_file_list="`awk "$awk_src_script" "$src_make" `"
+awk_src_file_list=$(awk "$awk_src_script" "$src_make")
 
 # Generate the script that performs the check of the Makefile in the Translation directory
 awk_trans_script='

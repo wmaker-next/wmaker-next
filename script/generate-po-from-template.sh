@@ -117,7 +117,7 @@ else
     # - it won't touch 'Language', so let's handle it for the user;
     # - it won't like 'CHARSET' in content-type, we place a safe 'UTF-8' as default;
     echo "Warning: creating new \"$lang_file\""
-    lang="`echo "$lang_file" | sed -e 's,^.*/\([^/]*\)$,\1,' -e 's/\..*$//' `"
+    lang=$(echo "$lang_file" | sed -e 's,^.*/\([^/]*\)$,\1,' -e 's/\..*$//')
     sed -e '/^"Language:/s,:.*\\n,: '"$lang"'\\n,' \
         -e '/^"Content-Type:/s,CHARSET,UTF-8,' < "$template" > "$lang_file"
 fi
@@ -125,12 +125,12 @@ fi
 # We need to post-process the generated file because 'msgmerge' does not do
 # everything, there are some field for which we can give a value to xgettext
 # but msgmerge will not take the new value of the header on update
-temp_file="`echo "$lang_file" | sed -e 's,^.*/\([^/]*\)$,\1,' -e 's/\.po$//' `.tmp"
+temp_file="$(echo "$lang_file" | sed -e 's,^.*/\([^/]*\)$,\1,' -e 's/\.po$//').tmp"
 
 # The 'PO-Revision-Date' is supposed to be automatically updated by the user's
 # po edition tool, but in case it does not, we feel safer with at least the
 # current date
-cmd_update="/PO-Revision-Date:/s,:.*\\\\n,: `date +"%Y-%m-%d %H:%M%z" `\\\\n,"
+cmd_update="/PO-Revision-Date:/s,:.*\\\\n,: $(date +"%Y-%m-%d %H:%M%z")\\\\n,"
 
 # We update the 'Project-Id-Version', because for historical reasons the PO
 # files did not have had a consistent name; it is also the opportunity to
