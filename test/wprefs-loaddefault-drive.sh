@@ -176,12 +176,20 @@ case "$TITLE" in
 esac
 
 note "click Load Default and confirm"
-BTN_LIST=$(DISPLAY=$DPY xwininfo -id "$W" -tree 2>/dev/null | grep -c '76x18')
-check "exactly one Load Default label found" [ "$BTN_LIST" -eq 1 ]
-BID=$(DISPLAY=$DPY xwininfo -id "$W" -tree 2>/dev/null | grep '76x18' | head -1 | awk '{print $1}')
+# The Load Default button sits in the panel's 18px-high button row.
+# Its width follows the label width in the UI font (76px with the
+# Linux font, 80px on OpenBSD), so select the row's label-sized
+# widget by height and plausible width instead of an exact size.
+BTN_LINE=$(DISPLAY=$DPY xwininfo -id "$W" -tree 2>/dev/null \
+	| grep -E ' (6[0-9]|7[0-9]|8[0-9]|9[0-9]|10[0-9])x18\+')
+check "exactly one Load Default label found" \
+	[ "$(printf '%s\n' "$BTN_LINE" | grep -c .)" -eq 1 ]
+BID=$(printf '%s\n' "$BTN_LINE" | head -n 1 | awk '{print $1}')
+[ -n "$BID" ] || fatal "Load Default button not found"
+BW=$(printf '%s\n' "$BTN_LINE" | head -n 1 | sed -n 's/.* \([0-9]*\)x18+.*/\1/p')
 set -- $(DISPLAY=$DPY xwininfo -id "$BID" 2>/dev/null \
 	| awk '/Absolute upper-left X/{x=$4+0} /Absolute upper-left Y/{y=$4+0} END{print x, y}')
-xdo mousemove "$(( $1 + 38 ))" "$(( $2 + 9 ))" click 1
+xdo mousemove "$(( $1 + BW / 2 ))" "$(( $2 + 9 ))" click 1
 
 alert_up() {
 	A=$(xdo search --onlyvisible --class WPrefs 2>/dev/null | grep -v -x "$W" | head -n 1)

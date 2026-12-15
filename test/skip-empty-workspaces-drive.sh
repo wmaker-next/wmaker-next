@@ -82,7 +82,7 @@ xt_client() {
 # get_windows replies with all entries on a single line. Split at the
 # "}, {" boundaries so the id match isolates one window's entry
 win_entry() {
-    msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' | grep -F "id = $1;"
+    msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' | grep -F "id = $1;"
 }
 
 win_primary() {
@@ -151,7 +151,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     echo "display $DPY is already in use, set SKIP_DRIVE_DISPLAY" >&2; exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \

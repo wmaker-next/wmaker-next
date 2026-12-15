@@ -92,7 +92,7 @@ ipc_ready() { msg -q get_version >/dev/null 2>&1; }
 wmaker_alive() { kill -0 "$WMAKER_PID" 2>/dev/null; }
 
 win_entry() {
-	msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' | grep -F "id = $1;"
+	msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' | grep -F "id = $1;"
 }
 
 # the pan relocates the windows themselves, and _NET_DESKTOP_VIEWPORT
@@ -148,7 +148,7 @@ time.sleep(900)
 EOF
 
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${SCR_W}x${SCR_H}x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${SCR_W}x${SCR_H}x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {

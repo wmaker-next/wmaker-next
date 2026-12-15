@@ -45,11 +45,11 @@ fail() { printf 'FAIL: %s\n' "$*" | tee -a "$LOG"; exit 1; }
 xdo()  { DISPLAY=$DPY xdotool "$@"; sleep 0.05; }
 
 wait_for() {
-    local n=$1; shift
-    while [ "$n" -gt 0 ]; do
+    wf_n=$1; shift
+    while [ "$wf_n" -gt 0 ]; do
         "$@" && return 0
         sleep 0.1
-        n=$((n - 1))
+        wf_n=$((wf_n - 1))
     done
     return 1
 }
@@ -81,7 +81,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${W}x${H}x24 -bs -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${W}x${H}x24 -bs -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {
@@ -193,7 +193,7 @@ note "move an undecorated client through Alt+Button1 on the client area"
 # and no border. The only grabbable surface is the client area and the
 # only plain-pointer move is Alt+Button1, which is what this locks in.
 MOTH="$RUNTIME/mothints-client"
-${CC:-cc} -std=gnu11 "$ROOT/test/mothints-client.c" -o "$MOTH" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/mothints-client.c" -o "$MOTH" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
     || fail "could not build test/mothints-client.c"
 DISPLAY=$DPY env MOTH_GEOM="400x300+300+300" "$MOTH" >>"$LOG" 2>&1 &
 MOTPID=$!
@@ -255,7 +255,7 @@ note "move a CSD client through a press-anchored _NET_WM_MOVERESIZE"
 # initiating button in data32[3], after releasing its implicit grab.
 # The move must track the pointer from the press position exactly.
 MRS="$RUNTIME/mrs-client"
-${CC:-cc} -std=gnu11 "$ROOT/test/mrs-client.c" -o "$MRS" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/mrs-client.c" -o "$MRS" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
     || fail "could not build test/mrs-client.c"
 DISPLAY=$DPY env MRS_GEOM="400x300+150+450" "$MRS" >>"$LOG" 2>&1 &
 MRSPID=$!

@@ -31,6 +31,7 @@ WMSTATE="$WMHOME/Defaults/WMState"
 PASSED=0
 FAILED=0
 SOCKET=
+STATED_PID=
 : > "$PIDFILE"
 : > "$LOG"
 
@@ -83,7 +84,7 @@ msg() {
 ipc_ready() { msg -q get_version >/dev/null 2>&1; }
 
 win_entry() {
-	msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' | grep -F "id = $1;"
+	msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' | grep -F "id = $1;"
 }
 win_skip() {
 	win_entry "$1" | sed -n 's/.*skip_window_list = \([^;]*\);.*/\1/p'
@@ -92,7 +93,7 @@ win_skip_is() {
 	[ "$(win_skip "$1")" = "$2" ]
 }
 xterm_xids() {
-	msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' \
+	msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' \
 		| sed -n '/class = XTerm/{s/.*id = \(0x[0-9a-fA-F]*\);.*/\1/p;}'
 }
 # open the focused window's menu (WindowMenuKey) and walk to
@@ -163,7 +164,7 @@ export XDG_RUNTIME_DIR="$RUNTIME"
 unset WMAKER_IPC_SOCKET
 
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {
@@ -182,7 +183,7 @@ xterm_managed() {
 XID=
 if wait_for 50 xterm_managed; then
 	XID=$(msg get_windows \
-		| sed 's/}, *{/}\n{/g' \
+		| awk '{gsub(/\}, *\{/, "\n{"); print}' \
 		| sed -n '/class = XTerm/{s/.*id = \(0x[0-9a-fA-F]*\);.*/\1/p;}' \
 		| head -1)
 fi
@@ -250,6 +251,9 @@ note "phase 3: legacy _WINDOWMAKER_STATE skip slots ignored"
 kill "$XTERM_PID" 2>/dev/null
 wait_for 40 pid_gone "$XTERM_PID" || fatal "old xterm did not go away"
 
+if ! python3 -c 'import Xlib' >/dev/null 2>&1; then
+	printf 'SKIP: python Xlib not available for stated probe\n' | tee -a "$LOG"
+else
 STATE_PROBE="$RUNTIME/stated.py"
 cat > "$STATE_PROBE" <<'EOF'
 import os, time
@@ -294,6 +298,7 @@ else
 	record_fail "legacy skip slots ignored (got $(win_skip "$NEWXID"))"
 fi
 check "wmaker alive before the save" wmaker_alive
+fi
 
 stop_wmaker
 if grep -q 'SkipWindowList' "$WMSTATE"; then
@@ -397,7 +402,7 @@ note "summary"
 printf 'PASS: %d, FAIL: %d\n' "$PASSED" "$FAILED" | tee -a "$LOG"
 total=$((PASSED + FAILED))
 
-kill "$STATED_PID" 2>/dev/null
+[ -n "$STATED_PID" ] && kill "$STATED_PID" 2>/dev/null
 msg -q exit >>"$LOG" 2>&1
 wait_for 50 pid_gone "$WMAKER_PID"
 

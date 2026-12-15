@@ -67,12 +67,16 @@ current_desktop() {
 desktop_is() { [ "$(current_desktop)" = "$1" ]; }
 
 visible_or_count() {
-	xdo search --onlyvisible --name "" 2>/dev/null | wc -l
+	_n=$(xdo search --onlyvisible --name "" 2>/dev/null | wc -l)
+	if [ "$_n" -eq 0 ]; then
+	_n=$(visible_window_count)
+	fi
+	echo "$_n"
 }
 visible_gt() { [ "$(visible_or_count)" -gt "$1" ]; }
 
 win_entry() {
-	msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' | grep -F "id = $1;"
+	msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' | grep -F "id = $1;"
 }
 win_mask() {
 	win_entry "$1" | sed -n 's/.*workspaces = (\([^)]*\));.*/\1/p' | tr -d ' '
@@ -175,10 +179,9 @@ msg -q -- window-workspace "$B_HEX" +1 || fatal "B +1 rejected"
 msg -q -- window-workspace "$C_HEX" 1 || fatal "C move to 1 rejected"
 DISPLAY=$DPY wmctrl -i -r "$D" -b add,sticky >>"$LOG" 2>&1
 wait_for 30 is_sticky "$D" || fatal "D did not become omnipresent"
-sleep 0.2
-check "A mask is (0)" mask_is "$A_HEX" 0
-check "B mask is (0,1)" mask_is "$B_HEX" 0,1
-check "C mask is (1)" mask_is "$C_HEX" 1
+check "A mask is (0)" wait_for 100 mask_is "$A_HEX" 0
+check "B mask is (0,1)" wait_for 100 mask_is "$B_HEX" 0,1
+check "C mask is (1)" wait_for 100 mask_is "$C_HEX" 1
 
 for w in "$A" "$B" "$C" "$D"; do
 	xdo windowactivate "$w"
@@ -189,8 +192,13 @@ wait_for 30 desktop_is 0 || fatal "ws0 did not become current"
 
 f11_open() {
 	before=$(visible_or_count)
-	xdo key "$F11_KEYCODE"
-	wait_for 40 visible_gt "$before" || fatal "F11 did not map the window list"
+	_i=0
+	while [ "$_i" -lt 10 ]; do
+		xdo key "$F11_KEYCODE"
+		wait_for 20 visible_gt "$before" && break
+		_i=$((_i + 1))
+	done
+	[ "$_i" -lt 10 ] || fatal "F11 did not map the window list"
 	sleep 0.2
 }
 
@@ -245,12 +253,12 @@ check "Escape kept desktop 0" desktop_is 0
 
 note "membership change re-sorts the entry"
 msg -q -- window-workspace "$B_HEX" -0 || fatal "B -0 rejected"
-wait_for 30 mask_is "$B_HEX" 1 || fail "B mask is not (1) after -0"
+wait_for 100 mask_is "$B_HEX" 1 || fail "B mask is not (1) after -0"
 msg -q workspace 0 || fatal "switch to ws0 rejected"
 pick_and_check "B now ahead of C on ws1" 2 "$B_HEX" 1
 pick_and_check "C follows B" 3 "$C_HEX" 1
 msg -q -- window-workspace "$B_HEX" 0 || fatal "B move to 0 rejected"
-wait_for 30 mask_is "$B_HEX" 0 || fail "B mask is not (0) after move"
+wait_for 100 mask_is "$B_HEX" 0 || fail "B mask is not (0) after move"
 msg -q workspace 1 || fatal "switch to ws1 rejected"
 pick_and_check "B moved back to the front" 1 "$B_HEX" 0
 

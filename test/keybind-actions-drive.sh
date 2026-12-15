@@ -62,7 +62,7 @@ xdo() { DISPLAY=$DPY xdotool "$@"; }
 hexid() { printf '0x%x' "$1"; }
 
 win_entry() {
-    msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' | grep -F "id = $(hexid "$1");"
+    msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' | grep -F "id = $(hexid "$1");"
 }
 win_workspaces() {
     win_entry "$1" | sed -n 's/.*workspaces = (\([^)]*\));.*/\1/p' | tr -d ' '
@@ -75,7 +75,7 @@ workspaces_has() {
 }
 stack_pos() {
     DISPLAY=$DPY xprop -root _NET_CLIENT_LIST_STACKING 2>/dev/null \
-        | sed 's/,/\n/g' | grep -n -F "$(hexid "$1")" | cut -d: -f1
+        | tr ',' '\n' | grep -n -F "$(hexid "$1")" | cut -d: -f1
 }
 stacked_above() {
     _pa=$(stack_pos "$1"); _pb=$(stack_pos "$2")
@@ -131,7 +131,11 @@ master_ratio_le() { awk "BEGIN { exit !($(master_ratio) <= $1) }"; }
 visible_gt() { [ "$(visible_or_count)" -gt "$1" ]; }
 
 visible_or_count() {
-    xdo search --onlyvisible --name "" 2>/dev/null | wc -l
+    _n=$(xdo search --onlyvisible --name "" 2>/dev/null | wc -l)
+    if [ "$_n" -eq 0 ]; then
+        _n=$(visible_window_count)
+    fi
+    echo "$_n"
 }
 
 for tool in Xvfb xdpyinfo xdotool xprop xterm; do
@@ -200,7 +204,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     echo "display $DPY is already in use" >&2; exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \

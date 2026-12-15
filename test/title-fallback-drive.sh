@@ -85,7 +85,7 @@ probe_cmd() {
 # win_title XID : the IPC title field of one managed window, quotes
 # stripped so bare-identifier and quoted proplist values compare equal
 win_entry() {
-	msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' | grep -F "id = $1;"
+	msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' | grep -F "id = $1;"
 }
 win_title() {
 	win_entry "$1" | sed -n 's/.*title = \([^;]*\);.*/\1/p' | sed 's/^"\(.*\)"$/\1/'

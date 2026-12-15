@@ -573,7 +573,7 @@ check "no Edge key: the second icon is below the main tile" \
 
 note "icon yard under Bottom and Top"
 CLIENT="$RUNTIME/ewmh-client"
-${CC:-cc} -std=gnu11 "$ROOT/test/ewmh-client.c" -o "$CLIENT" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/ewmh-client.c" -o "$CLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
 	|| skip_all "could not build test/ewmh-client.c"
 
 set_edge Bottom || fatal "wdwrite DockEdge Bottom failed"

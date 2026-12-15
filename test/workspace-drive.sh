@@ -140,7 +140,7 @@ xt_client() {
 }
 
 win_entry() {
-	msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' | grep -F "id = $1;"
+	msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' | grep -F "id = $1;"
 }
 
 win_primary() {

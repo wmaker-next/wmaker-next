@@ -93,7 +93,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 	exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \
@@ -139,7 +139,7 @@ else
 fi
 
 note "globally-active clients with staggered take-focus replies"
-if ! ${CC:-cc} -std=c99 "$ROOT/test/gafocus-client.c" -o "$GAFocus_CLIENT" -lX11 >>"$LOG" 2>&1; then
+if ! ${CC:-cc} -std=c99 "$ROOT/test/gafocus-client.c" -o "$GAFocus_CLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1; then
 	skip_all "could not build test/gafocus-client.c"
 else
 	GA_TOP=

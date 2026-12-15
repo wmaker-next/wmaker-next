@@ -95,14 +95,14 @@ cat >"$WMHOME/Defaults/WindowMaker" <<'EOF'
 }
 EOF
 
-${CC:-cc} -std=gnu11 "$ROOT/test/tinywin-client.c" -o "$CLIENT" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/tinywin-client.c" -o "$CLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
 	|| skip_all "could not build test/tinywin-client.c (needs libX11 headers)"
 
 if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 	echo "display $DPY is already in use" >&2; exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \

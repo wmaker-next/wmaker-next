@@ -37,12 +37,12 @@ SKIPPED=0
 owned_pid() {
     opid=$1
     grep -Fx "$opid" "$PIDFILE" >/dev/null || return 1
-    entry=$(pgrep -a -P "$$" | awk -v pid="$opid" '$1 == pid') || return 1
+    entry=$(ps -o args= -p "$opid" 2>/dev/null) || return 1
     [ -n "$entry" ] || return 1
     case "$entry" in
         *"Xvfb $PARENT_DISPLAY "*|*"Xephyr $DPY "*) return 0 ;;
     esac
-    tr '\0' '\n' < "/proc/$opid/environ" 2>/dev/null | grep -Fx "DISPLAY=$DPY" >/dev/null
+    ps eww -p "$opid" 2>/dev/null | grep -Fq "DISPLAY=$DPY"
 }
 
 cleanup() {
@@ -191,7 +191,7 @@ done
 [ -x "$ROOT/src/.libs/wmaker" ] || skip_all "src/.libs/wmaker not built"
 [ -x "$WMAKERMSG" ] || skip_all "util/.libs/wmakermsg not built"
 [ -x "$WDWRITE" ] || skip_all "util/.libs/wdwrite not built"
-cc -shared -fPIC -I"$ROOT/wrlib" "$ROOT/test/switchpanel-fault.c" -ldl \
+cc -shared -fPIC -I"$ROOT/wrlib" $(pkg-config --cflags xcb cairo 2>/dev/null) "$ROOT/test/switchpanel-fault.c" $(drive_ldl) \
     -o "$FAULT_SHIM" || fatal "cannot build fault injection shim"
 
 export WMAKER_USER_ROOT="$WMHOME"
@@ -219,7 +219,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     exit 77
 fi
 PARENT_DISPLAY=${SWITCHPANEL_PLACEMENT_PARENT_DISPLAY:-":$(( ${DPY#:} + 1 ))"}
-Xvfb "$PARENT_DISPLAY" -screen 0 2048x1536x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 2048x1536x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PARENT_PID=$!
 echo "$XVFB_PARENT_PID" >> "$PIDFILE"
 xvfb_parent_ready() {
@@ -229,7 +229,7 @@ xvfb_parent_ready() {
 wait_for 40 xvfb_parent_ready || fatal "parent Xvfb failed to start"
 
 note "start Xephyr $DPY on parent $PARENT_DISPLAY"
-Xephyr "$DPY" -display "$PARENT_DISPLAY" -screen ${W}x${H} -ac >>"$LOG" 2>&1 &
+DISPLAY=$PARENT_DISPLAY Xephyr "$DPY" -screen ${W}x${H} -ac -noreset >>"$LOG" 2>&1 &
 XEPHYR_PID=$!
 echo "$XEPHYR_PID" >> "$PIDFILE"
 xephyr_ready() {

@@ -35,11 +35,11 @@ note() { printf '\n=== %s ===\n' "$*" | tee -a "$LOG"; }
 fail() { printf 'FAIL: %s\n' "$*" | tee -a "$LOG"; exit 1; }
 
 wait_for() {
-    local n=$1; shift
-    while [ "$n" -gt 0 ]; do
+    wf_n=$1; shift
+    while [ "$wf_n" -gt 0 ]; do
         "$@" && return 0
         sleep 0.1
-        n=$((n - 1))
+        wf_n=$((wf_n - 1))
     done
     return 1
 }
@@ -50,7 +50,7 @@ command -v xrdb   >/dev/null || { echo "SKIP: xrdb not found"; exit 77; }
 [ -x "$ROOT/src/.libs/wmaker" ] || { echo "SKIP: wmaker not built"; exit 77; }
 [ -x "$WMAKERMSG" ] || { echo "SKIP: wmakermsg not built"; exit 77; }
 CLIENT="$RUNTIME/xsettings-client"
-${CC:-cc} -std=gnu11 "$ROOT/test/xsettings-client.c" -o "$CLIENT" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/xsettings-client.c" -o "$CLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
     || { echo "SKIP: could not build test/xsettings-client.c (needs libX11 headers)"; exit 77; }
 
 xclient() { DISPLAY=$DPY "$CLIENT" "$@"; }
@@ -79,7 +79,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${W}x${H}x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${W}x${H}x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {

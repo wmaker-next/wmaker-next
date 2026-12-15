@@ -26,8 +26,8 @@ kill_test_pid()
 {
 	kt_pid=$1
 	grep -Fxq "$kt_pid" "$PIDFILE" || return 1
-	pgrep -a -u "$(id -u)" | grep -q "^$kt_pid " || return 1
-	tr '\0' '\n' < "/proc/$kt_pid/environ" 2>/dev/null | grep -Fxq "DISPLAY=$DPY" || return 1
+	ps -o args= -p "$kt_pid" >/dev/null 2>&1 || return 1
+	ps eww -p "$kt_pid" 2>/dev/null | grep -Fq "DISPLAY=$DPY" || return 1
 	kill "$kt_pid" 2>/dev/null
 }
 
@@ -337,8 +337,8 @@ osd_is_unmapped() { ! osd_is_mapped; }
 kill_test_pid() {
 	kt_pid=$1
 	grep -Fxq "$kt_pid" "$PIDFILE" || return 1
-	pgrep -a -u "$(id -u)" | grep -q "^$kt_pid " || return 1
-	tr '\0' '\n' < "/proc/$kt_pid/environ" 2>/dev/null | grep -Fxq "DISPLAY=$DPY" || return 1
+	ps -o args= -p "$kt_pid" >/dev/null 2>&1 || return 1
+	ps eww -p "$kt_pid" 2>/dev/null | grep -Fq "DISPLAY=$DPY" || return 1
 	kill "$kt_pid" 2>/dev/null
 }
 

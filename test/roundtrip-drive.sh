@@ -107,7 +107,7 @@ if DISPLAY=$REAL xdpyinfo >/dev/null 2>&1; then
     exit 77
 fi
 
-Xvfb "$REAL" -screen 0 1280x800x24 -ac -nolisten tcp >>"$LOG" 2>&1 &
+Xvfb "$REAL" -screen 0 1280x800x24 -ac -nolisten tcp -noreset >>"$LOG" 2>&1 &
 echo $! >> "$PIDFILE"
 wait_for 40 sh -c "DISPLAY=$REAL xdpyinfo >/dev/null 2>&1" || fail "Xvfb failed to start"
 
@@ -186,7 +186,7 @@ if [ "$BENCH" = 1 ]; then
     done
     have_n_managed() {
         LD_LIBRARY_PATH="$WMLIBS" "$WMAKERMSG" -s "$SOCKET" get_windows 2>/dev/null \
-            | grep -o 'class = XLogo' | wc -l | grep -qx "$1"
+            | grep -o 'class = XLogo' | wc -l | tr -d ' ' | grep -qx "$1"
     }
     wait_for 80 have_n_managed 5 || note "(warn: did not see 5 managed clients)"
     sleep 0.4

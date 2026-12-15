@@ -94,7 +94,7 @@ cat >"$WMHOME/Defaults/WindowMaker" <<'WMCONF'
 WMCONF
 
 note "start Xvfb $PARENT_DISPLAY and Xephyr $DPY"
-Xvfb "$PARENT_DISPLAY" -screen 0 1600x1200x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 1600x1200x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$PARENT_DISPLAY xdpyinfo >/dev/null 2>&1" \

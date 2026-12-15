@@ -114,7 +114,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 	skip_all "display $DPY is already in use"
 fi
 
-Xvfb "$DPY" -screen 0 800x600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 800x600x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 
@@ -143,7 +143,7 @@ stop_pid "$WMCLIPD_PID"
 wait_for 30 log_has "history: saved 2 entries to $HIST" ||
 	fail "daemon did not save the history on exit"
 [ -f "$HIST" ] || fail "state file was not created"
-[ "$(head -c 8 "$HIST")" = "WMCLPHST" ] ||
+[ "$(dd if="$HIST" bs=8 count=1 2>/dev/null)" = "WMCLPHST" ] ||
 	fail "state file does not start with the WMCLPHST magic"
 perms=$(stat -c %a "$HIST" 2>/dev/null || stat -f %Lp "$HIST" 2>/dev/null)
 if [ -z "$perms" ]; then
@@ -198,7 +198,7 @@ printf 'PASS: garbage state file is reported and preserved\n'
 
 # A truncated file is rejected and preserved.
 HIST_TRUNC="$RUNTIME/hist-trunc"
-head -c 24 "$HIST" > "$HIST_TRUNC"
+dd if="$HIST" bs=24 count=1 2>/dev/null > "$HIST_TRUNC"
 cp "$HIST_TRUNC" "$HIST_TRUNC.expected"
 start_wmclipd --persist --history-file "$HIST_TRUNC"
 wait_for 30 log_has "history: $HIST_TRUNC is corrupt or truncated after 0 entries" ||

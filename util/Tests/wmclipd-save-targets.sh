@@ -29,14 +29,14 @@ stop_owned()
 	pid=$1
 	[ -n "$pid" ] || return 0
 	grep -qx "$pid" "$PIDFILE" || return 1
-	name=$(ps -p "$pid" -o comm= | tr -d ' ')
+	name=$(ps -p "$pid" -o comm= 2>/dev/null | tr -d ' ')
 	[ -n "$name" ] || return 0
-	pgrep -a -x "$name" | awk -v pid="$pid" '$1 == pid { found=1 } END { exit !found }' || return 0
+	[ "$(ps -p "$pid" -o comm= 2>/dev/null | tr -d ' ')" = "$name" ] || return 0
 	if [ "$name" = Xvfb ]; then
-		pgrep -a -x "$name" | awk -v pid="$pid" -v display="$DPY" \
-			'$1 == pid && $3 == display { found=1 } END { exit !found }' || return 1
+		ps -p "$pid" -o args= 2>/dev/null | awk -v display="$DPY" \
+			'{ for (i = 1; i <= NF; i++) if ($i == display) { found = 1; exit } } END { exit !found }' || return 1
 	else
-		tr '\0' '\n' < "/proc/$pid/environ" | grep -qx "DISPLAY=$DPY" || return 1
+		ps eww -p "$pid" 2>/dev/null | grep -Fq "DISPLAY=$DPY" || return 1
 	fi
 	kill "$pid" 2>/dev/null || return 0
 	wait "$pid" 2>/dev/null || true
@@ -72,6 +72,17 @@ wait_log()
 	n=0
 	while [ "$n" -lt 150 ]; do
 		grep -qF "$1" "$LOG" && return 0
+		sleep 0.1
+		n=$((n + 1))
+	done
+	return 1
+}
+
+wait_owning_clipboard()
+{
+	n=0
+	while [ "$n" -lt 150 ]; do
+		grep -q 'owning CLIPBOARD$' "$LOG" && return 0
 		sleep 0.1
 		n=$((n + 1))
 	done
@@ -241,7 +252,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 	skip_all "display $DPY is already in use"
 fi
 
-Xvfb "$DPY" -screen 0 800x600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 800x600x24 -ac -noreset >>"$LOG" 2>&1 &
 XSVR=$!
 echo "$XSVR" >> "$PIDFILE"
 n=0
@@ -400,7 +411,7 @@ echo "$HELPER" >> "$PIDFILE"
 wait_log "clipboard text ready" || fail "blocker did not start"
 touch "$RUNTIME/blockfile"
 wait_pid_rc "$SAVE_PID" 10 "mid-save owner change save"
-wait_log "owning CLIPBOARD" || fail "daemon did not capture blocker generation"
+wait_owning_clipboard || fail "daemon did not capture blocker generation"
 assert_owner "daemon captured blocker generation" CLIPBOARD "$DAEMON_OWNER"
 read_ok STRING "$RUNTIME/blocker"
 assert_text "$RUNTIME/blocker" "blocker text"
@@ -425,7 +436,7 @@ DISPLAY=$DPY "$CLIPTEST" read-selection PRIMARY STRING "$RUNTIME/primary" >>"$LO
 	fail "PRIMARY read failed"
 assert_text "$RUNTIME/primary" "primary mirror text"
 stop_saver
-wait_log "owning CLIPBOARD" || fail "daemon did not claim new generation"
+wait_owning_clipboard || fail "daemon did not claim new generation"
 read_ok image/png "$RUNTIME/png"
 got=$(wc -c < "$RUNTIME/png" | tr -d ' ')
 [ "$got" = "8192" ] || fail "new generation PNG size $got want 8192"
@@ -642,7 +653,7 @@ start_daemon
 start_saver happy
 wait_log "history: added entry" || fail "salvage eager capture missing"
 stop_saver
-wait_log "owning CLIPBOARD" || fail "owner-zero claim missing"
+wait_owning_clipboard || fail "owner-zero claim missing"
 read_ok image/png "$RUNTIME/png"
 check_pattern "$RUNTIME/png" 80000
 read_refused UTF8_STRING

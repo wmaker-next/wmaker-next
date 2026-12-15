@@ -29,6 +29,7 @@
  *   TINYWIN_GEOM    final geometry (default "200x150+540+325")
  *   TINYWIN_DELAY   microseconds between map and resize (default 200000)
  *   TINYWIN_MAXSIZE WM_NORMAL_HINTS PMaxSize "WxH" (none by default)
+ *   TINYWIN_COUNT   number of top-levels on one connection (default 1)
  */
 #define _POSIX_C_SOURCE 200809L
 #include <X11/Xatom.h>
@@ -45,20 +46,28 @@ int main(void)
 	const char *geom = getenv("TINYWIN_GEOM");
 	const char *maxsize = getenv("TINYWIN_MAXSIZE");
 	const char *delay = getenv("TINYWIN_DELAY");
+	const char *count_str = getenv("TINYWIN_COUNT");
 	struct timespec ts;
 	unsigned long usec;
 	Display *dpy;
 	Window w;
+	Window *wins;
 	Atom protos[2];
 	int scr;
 	unsigned int gw, gh;
 	int gx, gy;
+	int count;
+	int i;
+	int destroyed;
 
 	if (!name || !*name)
 		name = "tinywin";
 	if (!geom || !*geom)
 		geom = "200x150+540+325";
 	usec = (delay && *delay) ? strtoul(delay, NULL, 0) : 200000UL;
+	count = (count_str && *count_str) ? atoi(count_str) : 1;
+	if (count < 1 || count > 4096)
+		count = 1;
 
 	dpy = XOpenDisplay(NULL);
 	if (!dpy) {
@@ -74,46 +83,66 @@ int main(void)
 		gh = 150;
 	}
 
-	w = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), gx, gy, 1, 1, 0,
-				BlackPixel(dpy, scr), WhitePixel(dpy, scr));
+	wins = calloc((size_t)count, sizeof(*wins));
+	if (!wins) {
+		XCloseDisplay(dpy);
+		return 1;
+	}
 
 	protos[0] = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
 	protos[1] = XInternAtom(dpy, "WM_TAKE_FOCUS", False);
-	XSetWMProtocols(dpy, w, protos, 2);
-	XStoreName(dpy, w, name);
 
-	if (maxsize && *maxsize) {
-		unsigned int mw, mh;
-		XSizeHints hints;
+	for (i = 0; i < count; i++) {
+		w = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), gx, gy, 1, 1, 0,
+					BlackPixel(dpy, scr), WhitePixel(dpy, scr));
+		XSetWMProtocols(dpy, w, protos, 2);
+		XStoreName(dpy, w, name);
 
-		memset(&hints, 0, sizeof(hints));
-		if (sscanf(maxsize, "%ux%u", &mw, &mh) == 2 && mw > 0 && mh > 0) {
-			hints.flags = PMaxSize;
-			hints.max_width = (int)mw;
-			hints.max_height = (int)mh;
-			XSetWMNormalHints(dpy, w, &hints);
+		if (maxsize && *maxsize) {
+			unsigned int mw, mh;
+			XSizeHints hints;
+
+			memset(&hints, 0, sizeof(hints));
+			if (sscanf(maxsize, "%ux%u", &mw, &mh) == 2 && mw > 0 && mh > 0) {
+				hints.flags = PMaxSize;
+				hints.max_width = (int)mw;
+				hints.max_height = (int)mh;
+				XSetWMNormalHints(dpy, w, &hints);
+			}
 		}
-	}
 
-	printf("0x%lx\n", (unsigned long)w);
+		printf("0x%lx\n", (unsigned long)w);
+		wins[i] = w;
+	}
 	fflush(stdout);
 
-	XMapWindow(dpy, w);
+	for (i = 0; i < count; i++)
+		XMapWindow(dpy, wins[i]);
 	XFlush(dpy);
 	ts.tv_sec = 0;
 	ts.tv_nsec = (long)usec * 1000;
 	nanosleep(&ts, NULL);
 
-	XMoveResizeWindow(dpy, w, gx, gy, gw, gh);
+	for (i = 0; i < count; i++)
+		XMoveResizeWindow(dpy, wins[i], gx, gy, gw, gh);
 	XFlush(dpy);
 
-	for (;;) {
+	destroyed = 0;
+	while (destroyed < count) {
 		XEvent ev;
 
 		XNextEvent(dpy, &ev);
-		if (ev.type == DestroyNotify)
-			break;
+		if (ev.type == DestroyNotify) {
+			for (i = 0; i < count; i++) {
+				if (wins[i] != None && wins[i] == ev.xdestroywindow.window) {
+					wins[i] = None;
+					destroyed++;
+					break;
+				}
+			}
+		}
 	}
+	free(wins);
 	XCloseDisplay(dpy);
 	return 0;
 }

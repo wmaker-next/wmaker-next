@@ -43,7 +43,7 @@ xdo()  { DISPLAY=$DPY xdotool "$@"; }
 for tool in Xvfb Xephyr xdotool xterm xprop xwininfo import; do
     command -v "$tool" >/dev/null 2>&1 || skip "$tool not found"
 done
-${CC:-cc} -std=c99 "$ROOT/test/ewmh-client.c" -o "$ECLIENT" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=c99 "$ROOT/test/ewmh-client.c" -o "$ECLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
     || skip "could not build test/ewmh-client.c"
 
 wait_for() {
@@ -87,7 +87,7 @@ fi
 # sends. Run it on a private headless parent whose virtual pointer
 # only moves when Xephyr mirrors a warp.
 PARENT_DISPLAY=${TITLEBAR_DRIVE_PARENT_DISPLAY:-":$(( ${DPY#:} + 1 ))"}
-Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PARENT_PID=$!
 echo "$XVFB_PARENT_PID" >> "$PIDFILE"
 xvfb_parent_ready() {
@@ -101,7 +101,7 @@ note "start Xephyr $DPY on parent $PARENT_DISPLAY"
 # restarts, on hosts where /tmp/.X11-unix is not sticky-1777 Xephyr
 # listens on the abstract socket only and the next wmaker races the
 # reset with a "could not open display" fatal
-Xephyr "$DPY" -display "$PARENT_DISPLAY" -screen ${W}x${H} -noreset -ac >>"$LOG" 2>&1 &
+DISPLAY=$PARENT_DISPLAY Xephyr "$DPY" -screen ${W}x${H} -noreset -ac >>"$LOG" 2>&1 &
 XEPHYR_PID=$!
 echo "$XEPHYR_PID" >> "$PIDFILE"
 xephyr_ready() {
@@ -334,7 +334,7 @@ for style in new old next; do
     # so the free span the clamp legitimately fills stays out
     clw=$(cluster_extent left)
     [ "$clw" -gt 0 ] || fail "[$style] could not measure the cluster extent"
-    xdo set_window --name "$(head -c 200 </dev/zero | tr '\0' X)" "$XTW"
+    xdo set_window --name "$(dd if=/dev/zero bs=200 count=1 2>/dev/null | tr '\000' X)" "$XTW"
     sleep 0.3
     DISPLAY=$DPY import -window root -crop \
         "${clw}x${THEIGHT}+${fx}+${fy}" \
@@ -553,10 +553,13 @@ start_wmaker
 start_xterm
 capture_titlebar "$SHOTDIR/hgrad.png"
 # sum of R+G+B at (x,y) inside the captured titlebar strip, y is the
-# row centre so text glyphs are avoided by sampling at the far ends
+# row centre so text glyphs are avoided by sampling at the far ends.
+# Read the pixel through fx rather than parsing txt: output, whose
+# tuple is a single gray value under ImageMagick 7 but an RGB triple
+# under ImageMagick 6.
 grad_lum() {
-    convert "$SHOTDIR/hgrad.png" -crop "1x1+$1+$2" +repage txt:- 2>/dev/null \
-        | awk -F'[(,) ]+' '/^0,0:/ { print $3 + $4 + $5 }'
+    convert "$SHOTDIR/hgrad.png" -crop "1x1+$1+$2" +repage \
+        -format "%[fx:int((p{0,0}.r + p{0,0}.g + p{0,0}.b) * 255 + 0.5)]" info: 2>/dev/null
 }
 gy=$((THEIGHT / 2))
 gl=$(grad_lum 4 "$gy")

@@ -124,7 +124,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 fi
 
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${SCR_W}x${SCR_H}x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${SCR_W}x${SCR_H}x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \
@@ -206,9 +206,14 @@ sleep 0.6
 # use xwininfo like the wireframe_drag helper in comp-drive.sh
 set -- $(DISPLAY=$DPY xwininfo -id "$MOVER_CID" | awk \
 	'/Absolute upper-left X/{x=$NF} /Absolute upper-left Y/{y=$NF} /Width:/{w=$NF} /Height:/{h=$NF} END{print x,y,w,h}')
-[ "$2" = "346" ] || fatal "mover did not settle at the drag start position ($2)"
-WBX=$(($1 + $3 / 2))
-WBY=$(($2 - 13))
+MCX=$1; MCY=$2; MCW=$3
+EXT=$(DISPLAY=$DPY xprop -id "$MOVER_CID" _NET_FRAME_EXTENTS \
+	| sed 's/.*= //; s/,//g')
+set -- $EXT
+MTOP=${3:-26}
+[ "$MCY" = "$((320 + MTOP))" ] || fatal "mover did not settle at the drag start position ($MCY)"
+WBX=$((MCX + MCW / 2))
+WBY=$((MCY - MTOP / 2))
 DISPLAY=$DPY xdotool mousemove $WBX $WBY >>"$LOG" 2>&1
 sleep 0.3
 DISPLAY=$DPY xdotool mousedown 1 >>"$LOG" 2>&1

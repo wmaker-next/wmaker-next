@@ -181,6 +181,35 @@ wprefs_win() {
 wait_for 40 wprefs_win || fatal "WPrefs window did not appear"
 sleep 0.5
 
+alert_up() {
+	# the alert panel shares the WPrefs WM_CLASS and carries a blank
+	# WM_NAME, so find it as the visible WPrefs-class window that is
+	# not the main window
+	A=$(xdo search --onlyvisible --class WPrefs 2>/dev/null | grep -v -x "$W" | head -n 1)
+	[ -n "$A" ]
+}
+
+# without installed system defaults WPrefs raises a blocking startup
+# Error alert for the missing global domain before the panels finish
+# loading. Dismiss any such alert so it is not mistaken for the reset
+# confirmation below
+if wait_for 20 alert_up; then
+	note "dismiss startup alert"
+	n=0
+	while alert_up; do
+		xdo windowactivate "$A" >/dev/null 2>&1
+		sleep 0.3
+		xdo key --window "$A" KP_Enter
+		sleep 0.5
+		if alert_up; then
+			xdo key KP_Enter
+			sleep 0.5
+		fi
+		n=$((n + 1))
+		[ $n -gt 10 ] && fatal "startup alert did not dismiss"
+	done
+fi
+
 # --- open the Focus panel so it is initialized before the reset -------------
 note "open the Focus panel (section 0)"
 xdo mousemove --window "$W" 30 50 click 1
@@ -193,22 +222,35 @@ check "seeded domain still carries the probe before reset" \
 note "click Reset Defaults and confirm"
 xdo mousemove --window "$W" 264 364 click 1
 
-alert_up() {
-	# the alert panel shares the WPrefs WM_CLASS and carries a blank
-	# WM_NAME, so find it as the visible WPrefs-class window that is
-	# not the main window
-	A=$(xdo search --onlyvisible --class WPrefs 2>/dev/null | grep -v -x "$W" | head -n 1)
-	[ -n "$A" ]
-}
 if wait_for 40 alert_up; then
 	check "reset confirmation alert appeared" true
-	# activate so an XTEST Return lands on the panel, then send Return
-	# through the focused window; the alert's key handler maps Return
-	# to the default (Reset) button
+	# click the default (Reset) button, the first button in the
+	# alert's bottom row, then fall back to Return through the
+	# focused window if the panel is still up
 	xdo windowactivate "$A" >/dev/null 2>&1
 	sleep 0.3
-	xdo key Return
+	set -- $(DISPLAY=$DPY xwininfo -id "$A" 2>/dev/null \
+		| awk '/Absolute upper-left X:/ {x=$4}
+		       /Absolute upper-left Y:/ {y=$4}
+		       /Width:/ {w=$2}
+		       /Height:/ {h=$2}
+		       END {print x, y, w, h}')
+	if [ "$#" -eq 4 ]; then
+		xdo mousemove --sync $(($1 + 47)) $(($2 + $4 - 27)) click 1
+	fi
 	sleep 0.5
+	if alert_up; then
+		xdo key --window "$A" KP_Enter
+		sleep 0.5
+	fi
+	if alert_up; then
+		xdo key KP_Enter
+		sleep 0.5
+	fi
+	if alert_up; then
+		xdo key Return
+		sleep 0.5
+	fi
 	if alert_up; then
 		# fall back to a window-targeted synthetic key
 		xdo key --window "$A" Return

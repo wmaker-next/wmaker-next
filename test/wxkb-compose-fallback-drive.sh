@@ -72,9 +72,10 @@ wait_for() {
 
 pid_gone() { ! kill -0 "$1" 2>/dev/null; }
 
-for tool in Xvfb xdpyinfo xwininfo xdotool gcc; do
+for tool in Xvfb xdpyinfo xwininfo xdotool; do
 	command -v "$tool" >/dev/null 2>&1 || skip_all "$tool not installed"
 done
+command -v "${CC:-cc}" >/dev/null 2>&1 || skip_all "no C compiler"
 [ -x "$WMAKER" ] || skip_all "wmaker not built"
 [ -x "$WMAKERMSG" ] || skip_all "util/.libs/wmakermsg not built"
 
@@ -118,7 +119,7 @@ struct xkb_keymap *xkb_x11_keymap_new_from_device(struct xkb_context *ctx,
 		(ctx, conn, device_id, flags);
 }
 EOF
-gcc -shared -fPIC -o "$SHIM" "$RUNTIME/xkb-shim.c" -ldl \
+${CC:-cc} -shared -fPIC -o "$SHIM" "$RUNTIME/xkb-shim.c" $(drive_ldl) \
 	|| skip_all "cannot build the xkb shim"
 
 mkdir -p "$WMHOME/Defaults" "$WMHOME/Library/WindowMaker"
@@ -191,7 +192,7 @@ drive_leg() {
 		echo "display $DPY is already in use, set WXKB_FB_DRIVE_DISPLAY" >&2; exit 77
 	fi
 
-	Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+	Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 	XVFB_PID=$!
 	echo "$XVFB_PID" >> "$PIDFILE"
 	xvfb_ready() {

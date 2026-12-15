@@ -85,9 +85,10 @@ wait_for_pointer_grab() {
     return 1
 }
 
-for tool in Xvfb xdpyinfo xwininfo xdotool xprop gcc pkg-config; do
+for tool in Xvfb xdpyinfo xwininfo xdotool xprop pkg-config; do
     command -v "$tool" >/dev/null 2>&1 || skip_all "$tool not installed"
 done
+command -v "${CC:-cc}" >/dev/null 2>&1 || skip_all "no C compiler"
 [ -x "$WMAKER" ] || skip_all "src/.libs/wmaker not built"
 pkg-config --exists xcb xcb-xkb xkbcommon-x11 || skip_all "xcb/xkbcommon-x11 development files not installed"
 
@@ -122,7 +123,7 @@ start_xvfb() {
         fatal "display $DPY is already in use"
     fi
     note "start Xvfb $DPY"
-    Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+    Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
     XVFB_PID=$!
     echo "$XVFB_PID" >> "$PIDFILE"
     wait_for 60 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \

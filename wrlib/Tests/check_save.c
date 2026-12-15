@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <config.h>
@@ -216,6 +217,17 @@ static void test_jpeg_huge_title(RImage *img, const char *path)
 
 static void test_write_failures(RImage *img)
 {
+	int fd;
+	char byte = 'x';
+
+	fd = open("/dev/full", O_WRONLY);
+	if (fd < 0 || write(fd, &byte, 1) == 1) {
+		fprintf(stderr, "SKIP write-failure checks: /dev/full does not fail writes\n");
+		if (fd >= 0)
+			close(fd);
+		return;
+	}
+	close(fd);
 #ifdef USE_PNG
 	CHECK(RSaveTitledImage(img, "/dev/full", "png", NULL) == 0);
 #endif

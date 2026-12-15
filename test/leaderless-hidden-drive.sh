@@ -85,14 +85,12 @@ frame_of() {
 }
 # frame_map_state XID : "IsViewable" / "IsUnMapped" / "IsUnviewable"
 frame_map_state() {
-	local f
 	f=$(frame_of "$1")
 	[ -n "$f" ] && [ "$f" != "0x0" ] || { printf 'noframe'; return; }
 	DISPLAY=$DPY xwininfo -id "$f" 2>/dev/null \
 		| sed -n 's/.*Map State: //p'
 }
 frame_hidden() {
-	local s
 	s=$(frame_map_state "$1")
 	[ "$s" = "IsUnMapped" ] || [ "$s" = "IsUnviewable" ]
 }
@@ -101,7 +99,7 @@ frame_visible() {
 }
 
 win_entry() {
-	msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' | grep -F "id = $1;"
+	msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' | grep -F "id = $1;"
 }
 
 cat > "$LEAD_PROBE" <<'EOF'
@@ -181,7 +179,7 @@ export XDG_RUNTIME_DIR="$RUNTIME"
 unset WMAKER_IPC_SOCKET
 
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {
@@ -256,7 +254,7 @@ xterm_managed() {
 XTERM_XID=
 if wait_for 50 xterm_managed; then
 	XTERM_XID=$(msg get_windows \
-		| sed 's/}, *{/}\n{/g' \
+		| awk '{gsub(/\}, *\{/, "\n{"); print}' \
 		| sed -n 's/.*id = \(0x[0-9a-fA-F]*\);.*/\1/p' \
 		| grep -v -e "^$LEAD_XID\$" -e "^$GRP_XID\$" | head -1)
 fi

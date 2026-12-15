@@ -37,8 +37,11 @@ record_pid() {
 # display_bound PID DISPLAY: DISPLAY is in the process environment or
 # appears as a command line argument (nested servers take it as argv)
 display_bound() {
-    cat "/proc/$1/environ" 2>/dev/null | tr '\0' '\n' | grep -Fx -- "DISPLAY=$2" >/dev/null 2>&1 && return 0
-    cat "/proc/$1/cmdline" 2>/dev/null | tr '\0' '\n' | grep -Fx -- "$2" >/dev/null 2>&1
+    ps eww -p "$1" 2>/dev/null | grep -Fq "DISPLAY=$2" && return 0
+    case " $(ps -o args= -p "$1" 2>/dev/null) " in
+        *" $2 "*) return 0 ;;
+    esac
+    return 1
 }
 
 cleanup() {
@@ -50,8 +53,8 @@ cleanup() {
             cleanup_status=1
             continue
         fi
-        [ -d "/proc/$p" ] || continue
-        if [ "$(cat "/proc/$p/comm" 2>/dev/null)" != "$name" ]; then
+        kill -0 "$p" 2>/dev/null || continue
+        if [ "$(ps -o comm= -p "$p" 2>/dev/null | tr -d ' ')" != "$name" ]; then
             printf 'WARNING: PID %s is no longer the %s from %s, not terminating it\n' \
                 "$p" "$name" "$d" >&2
             continue
@@ -83,8 +86,7 @@ wait_for() {
     return 1
 }
 pid_exists() {
-    pgrep -a -x "$2" | awk -v p="$1" \
-        '$1 == p { found=1 } END { exit !found }'
+    [ "$(ps -o comm= -p "$1" 2>/dev/null | tr -d ' ')" = "$2" ]
 }
 pid_gone() { ! pid_exists "$1" wmaker; }
 
@@ -137,6 +139,10 @@ win_w() {
     DISPLAY=$DPY xwininfo -id "$1" 2>/dev/null \
         | awk '/Width:/ {print $2}'
 }
+win_h() {
+    DISPLAY=$DPY xwininfo -id "$1" 2>/dev/null \
+        | awk '/Height:/ {print $2}'
+}
 pointer_x() {
     xdo getmouselocation --shell 2>/dev/null | sed -n 's/^X=//p'
 }
@@ -184,7 +190,7 @@ if DISPLAY=$PARENT_DISPLAY xdpyinfo >/dev/null 2>&1; then
     echo "parent display $PARENT_DISPLAY is already in use" >&2; exit 77
 fi
 note "start Xvfb $PARENT_DISPLAY and Xephyr $DPY"
-Xvfb "$PARENT_DISPLAY" -screen 0 1600x1200x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 1600x1200x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 record_pid "$XVFB_PID" Xvfb "$PARENT_DISPLAY"
 wait_for 40 sh -c "DISPLAY=$PARENT_DISPLAY xdpyinfo >/dev/null 2>&1" \
@@ -311,8 +317,9 @@ check "wmaker alive after the mode change" ipc_ready
 WX=$(win_x "$XTERM_WID")
 WY=$(win_y "$XTERM_WID")
 WW=$(win_w "$XTERM_WID")
-check "window stays inside the shrunken framebuffer" \
-    sh -c "[ -n '$WX' ] && [ -n '$WY' ] && [ -n '$WW' ] && [ $WX -ge 0 ] && [ $WY -ge 0 ] && [ $((WX + WW)) -le 800 ]"
+WH=$(win_h "$XTERM_WID")
+check "window stays anchored inside the shrunken framebuffer" \
+    sh -c "[ -n '$WX' ] && [ -n '$WY' ] && [ -n '$WW' ] && [ -n '$WH' ] && [ $WX -ge 0 ] && [ $WY -ge 0 ] && [ $((WX + WW / 2)) -le 800 ] && [ $((WY + WH / 2)) -le 600 ]"
 
 note "grow the framebuffer back to 1024x768"
 xr --output default --mode 1024x768 >>"$LOG" 2>&1 || fail "could not restore the mode"

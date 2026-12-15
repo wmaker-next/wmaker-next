@@ -96,7 +96,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 	exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${W}x${H}x24 -bs -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${W}x${H}x24 -bs -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {

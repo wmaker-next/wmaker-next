@@ -57,6 +57,8 @@ wait_for() {
 }
 
 command -v Xvfb    >/dev/null || { echo "SKIP: Xvfb not found"; exit 77; }
+command -v setsid >/dev/null || command -v setpgid >/dev/null || \
+	command -v python3 >/dev/null || { echo "SKIP: setsid, setpgid and python3 all missing"; exit 77; }
 [ -x "$ROOT/src/.libs/wmaker" ] || { echo "SKIP: wmaker not built"; exit 77; }
 
 if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
@@ -88,10 +90,25 @@ start_monitor() {
 	# own SEGV handler: that handler would turn the injected crash
 	# below into a clean exit and the monitor would never see
 	# WIFSIGNALED. Non-sanitizer builds ignore the variable.
-	setsid env LD_LIBRARY_PATH="$WMLIBS" DISPLAY="$DPY" \
-		ASAN_OPTIONS="$(drive_asan_options):handle_segv=0" \
-		XDG_RUNTIME_DIR="$RUNTIME" WMAKER_USER_ROOT="$WMHOME" \
-		"$ROOT/src/.libs/wmaker" >>"$LOG" 2>&1 &
+	# setsid is absent on some BSDs: setpgid still gives the
+	# monitor its own process group, and python3 can setsid.
+	if command -v setsid >/dev/null; then
+		setsid env LD_LIBRARY_PATH="$WMLIBS" DISPLAY="$DPY" \
+			ASAN_OPTIONS="$(drive_asan_options):handle_segv=0" \
+			XDG_RUNTIME_DIR="$RUNTIME" WMAKER_USER_ROOT="$WMHOME" \
+			"$ROOT/src/.libs/wmaker" >>"$LOG" 2>&1 &
+	elif command -v setpgid >/dev/null; then
+		setpgid env LD_LIBRARY_PATH="$WMLIBS" DISPLAY="$DPY" \
+			ASAN_OPTIONS="$(drive_asan_options):handle_segv=0" \
+			XDG_RUNTIME_DIR="$RUNTIME" WMAKER_USER_ROOT="$WMHOME" \
+			"$ROOT/src/.libs/wmaker" >>"$LOG" 2>&1 &
+	else
+		python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
+			env LD_LIBRARY_PATH="$WMLIBS" DISPLAY="$DPY" \
+			ASAN_OPTIONS="$(drive_asan_options):handle_segv=0" \
+			XDG_RUNTIME_DIR="$RUNTIME" WMAKER_USER_ROOT="$WMHOME" \
+			"$ROOT/src/.libs/wmaker" >>"$LOG" 2>&1 &
+	fi
 	echo $!
 }
 

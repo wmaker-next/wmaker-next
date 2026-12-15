@@ -20,14 +20,13 @@ cleanup() {
 			[ -n "$p" ] && [ "$kind" = "$target" ] || continue
 			case "$kind" in
 			xvfb)
-				pgrep -a -x Xvfb | grep -Fxq "$p Xvfb $DPY -screen 0 640x480x24 -ac" || continue
+				ps -o args= -p "$p" 2>/dev/null | grep -Fq "Xvfb $DPY -screen 0 640x480x24 -ac -noreset" || continue
 				;;
 			wm|comp)
-				[ -r "/proc/$p/environ" ] || continue
-				tr '\0' '\n' < "/proc/$p/environ" | grep -Fxq "DISPLAY=$DPY" || continue
+				ps eww -p "$p" 2>/dev/null | grep -Fq "DISPLAY=$DPY" || continue
 				case "$kind" in
-				wm) pgrep -a -x wmaker | grep -Fq "$p $WMAKER " || continue ;;
-				comp) pgrep -a -x wmcompd | grep -Fq "$p $WMCOMPD " || continue ;;
+				wm) ps -o args= -p "$p" 2>/dev/null | grep -Fq "$WMAKER " || continue ;;
+				comp) ps -o args= -p "$p" 2>/dev/null | grep -Fq "$WMCOMPD " || continue ;;
 				esac
 				;;
 			esac
@@ -52,7 +51,8 @@ wait_for() {
 	return 1
 }
 xvfb_ready() {
-	pgrep -a -x Xvfb | grep -Fxq "$XVFB_PID Xvfb $DPY -screen 0 640x480x24 -ac" \
+	ps -o args= -p "$XVFB_PID" 2>/dev/null \
+		| grep -Fq "Xvfb $DPY -screen 0 640x480x24 -ac -noreset" \
 		&& DISPLAY=$DPY xdpyinfo >/dev/null 2>&1
 }
 ipc_ready() {
@@ -80,7 +80,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 	skip "display $DPY is already in use"
 fi
 
-Xvfb "$DPY" -screen 0 640x480x24 -ac >"$RUNTIME/xvfb.log" 2>&1 &
+Xvfb "$DPY" -screen 0 640x480x24 -ac -noreset >"$RUNTIME/xvfb.log" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID xvfb" >> "$PIDFILE"
 wait_for 50 xvfb_ready || fatal "Xvfb did not start"

@@ -27,6 +27,8 @@ OSDWATCH="$RUNTIME/osd-watcher"
 XEVLOG="$RUNTIME/xev.log"
 SHOTS="$RUNTIME/shots"
 WMLIBS="$ROOT/WINGs/.libs:$ROOT/wrlib/.libs"
+LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH
 WMAKERMSG="$ROOT/util/.libs/wmakermsg"
 WDWRITE="$ROOT/util/.libs/wdwrite"
 WMCOMPD="$ROOT/util/.libs/wmcompd"
@@ -70,6 +72,22 @@ wait_for() {
 	n=$1; shift
 	while [ "$n" -gt 0 ]; do "$@" && return 0; sleep 0.1; n=$((n - 1)); done
 	return 1
+}
+hup_fallback_ok() {
+	! grep -q '^#define HAVE_INOTIFY 1' "$ROOT/config.h" 2>/dev/null
+}
+comp_log_wait() {
+	wait_for 20 grep -q -F "$1" "$COMPLOG" && return 0
+	# hosts without inotify do not notice domain writes; SIGHUP reloads
+	hup_fallback_ok || return 1
+	kill -HUP "$COMP_PID" 2>/dev/null || return 1
+	wait_for 50 grep -q -F "$1" "$COMPLOG"
+}
+comp_reloaded_wait() {
+	wait_for 20 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $1 ]" && return 0
+	hup_fallback_ok || return 1
+	kill -HUP "$COMP_PID" 2>/dev/null || return 1
+	wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $1 ]"
 }
 pid_gone() { ! kill -0 "$1" 2>/dev/null; }
 
@@ -269,10 +287,12 @@ wait_frame_painted() {
 	return 1
 }
 
-# absolute error pixel count between two screenshots
+# absolute error pixel count between two screenshots. HDRI builds of
+# ImageMagick print the AE metric as a float rather than an integer
+# count, so round the first field to an integer pixel count.
 aepixels() {
 	compare -metric AE "$SHOTS/$1.png" "$SHOTS/$2.png" null: 2>&1 \
-		| sed 's/ .*//'
+		| awk 'NR == 1 && $1 ~ /^[0-9]/ { printf "%d", $1 + 0.5 }'
 }
 
 for tool in Xvfb xdpyinfo xsetroot wmctrl xprop xdotool xterm xclock xwininfo xev \
@@ -284,11 +304,11 @@ command -v "${CC:-cc}" >/dev/null 2>&1 || skip_all "no C compiler"
 [ -x "$WDWRITE" ] || skip_all "util/.libs/wdwrite not built"
 [ -x "$WMCOMPD" ] || skip_all "util/.libs/wmcompd not built (--disable-wmcompd?)"
 [ -x "$ROOT/src/.libs/wmaker" ] || skip_all "src/.libs/wmaker not built"
-${CC:-cc} -std=c99 "$ROOT/test/comp-cover-client.c" -o "$COVER" -lX11 -lXext \
+${CC:-cc} -std=c99 "$ROOT/test/comp-cover-client.c" -o "$COVER" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) -lXext \
 	>>"$LOG" 2>&1 || fatal "could not build comp-cover-client"
-${CC:-cc} -std=c99 "$ROOT/test/comp-burst-client.c" -o "$BURST" -lX11 \
+${CC:-cc} -std=c99 "$ROOT/test/comp-burst-client.c" -o "$BURST" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) \
 	>>"$LOG" 2>&1 || fatal "could not build comp-burst-client"
-${CC:-cc} -std=c99 "$ROOT/test/osd-watcher.c" -o "$OSDWATCH" -lX11 \
+${CC:-cc} -std=c99 "$ROOT/test/osd-watcher.c" -o "$OSDWATCH" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) \
 	>>"$LOG" 2>&1 || fatal "could not build osd-watcher"
 ${CC:-cc} -std=c99 "$ROOT/test/comp-crtc-client.c" -o "$CRTC" \
 	$(pkg-config --cflags --libs xcb xcb-randr) >>"$LOG" 2>&1 \
@@ -338,7 +358,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 fi
 
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${SCR_W}x${SCR_H}x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${SCR_W}x${SCR_H}x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \
@@ -379,6 +399,8 @@ DISPLAY=$DPY xterm -title BORDER_TYPE_PROBE -geometry 60x10+200+100 \
 echo "$!" >> "$PIDFILE"
 wait_for 50 sh -c "DISPLAY=$DPY xdotool search --class XTerm >/dev/null 2>&1" \
 	|| fatal "border test xterm did not map"
+wait_for 50 sh -c "DISPLAY=$DPY wmctrl -l | grep -q BORDER_TYPE_PROBE" \
+	|| fatal "border test client was not listed by the WM"
 BORDER_CID=$(DISPLAY=$DPY wmctrl -l | awk '$NF == "BORDER_TYPE_PROBE" { print $1; exit }')
 [ -n "$BORDER_CID" ] || fatal "border test client was not listed by the WM"
 sleep 1
@@ -421,7 +443,7 @@ LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 	"$WDWRITE" WCompositor DisableComposite YES >>"$LOG" 2>&1 \
 	|| fatal "could not set DisableComposite YES"
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "DisableComposite YES reconfigure failed"
-wait_for 50 sh -c "grep -q 'compositing disabled by configuration' '$COMPLOG'" \
+comp_log_wait 'compositing disabled by configuration' \
 	|| fatal "DisableComposite did not tear down compositing"
 sleep 0.5
 shot border_geom_uncomposited
@@ -429,7 +451,7 @@ LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 	"$WDWRITE" WCompositor DisableComposite NO >>"$LOG" 2>&1 \
 	|| fatal "could not set DisableComposite NO"
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "DisableComposite NO reconfigure failed"
-wait_for 50 sh -c "grep -q 'compositing enabled by configuration' '$COMPLOG'" \
+comp_log_wait 'compositing enabled by configuration' \
 	|| fatal "DisableComposite did not resume compositing"
 set -- $(DISPLAY=$DPY xwininfo -id "$BORDER_CID" | awk \
 	'/Absolute upper-left X/{x=$NF} /Absolute upper-left Y/{y=$NF}
@@ -537,7 +559,7 @@ RELOADS_BEFORE=$(grep -c 'configuration reloaded' "$COMPLOG" 2>/dev/null)
 "$WDWRITE" WCompositor UseDamage NO >>"$LOG" 2>&1 \
 	|| fatal "could not set UseDamage NO"
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "UseDamage NO reconfigure failed"
-wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $RELOADS_BEFORE ]" \
+comp_reloaded_wait "$RELOADS_BEFORE" \
 	|| fatal "wmcompd did not reload UseDamage"
 NOFRAME_MARK=$(wc -l < "$COMPLOG")
 FRAMES_BEFORE_NO=$(frame_count)
@@ -551,7 +573,7 @@ RELOADS_BEFORE=$(grep -c 'configuration reloaded' "$COMPLOG" 2>/dev/null)
 "$WDWRITE" WCompositor UseDamage YES >>"$LOG" 2>&1 \
 	|| fatal "could not set UseDamage YES"
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "UseDamage YES reconfigure failed"
-wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $RELOADS_BEFORE ]" \
+comp_reloaded_wait "$RELOADS_BEFORE" \
 	|| fatal "wmcompd did not reload UseDamage"
 YESFRAME_MARK=$(wc -l < "$COMPLOG")
 FRAMES_BEFORE_YES=$(frame_count)
@@ -612,17 +634,21 @@ note "DisableComposite tears down compositing and re-enables it"
 "$WDWRITE" WCompositor DisableComposite YES >>"$LOG" 2>&1 \
 	|| fatal "could not set DisableComposite YES"
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "DisableComposite YES reconfigure failed"
-wait_for 50 sh -c "grep -q 'compositing disabled by configuration' '$COMPLOG'" \
+comp_log_wait 'compositing disabled by configuration' \
 	|| fatal "DisableComposite did not tear down compositing"
+comp_log_wait 'compositing paused' \
+	|| fatal "DisableComposite did not pause compositing"
+sleep 0.2
 FRAMES_DISABLED=$(frame_count)
 sleep 0.3
+FRAMES_STILL=$(frame_count)
 check "no frames are painted while DisableComposite is set" \
-	[ "$(frame_count)" -eq "$FRAMES_DISABLED" ]
+	[ "$FRAMES_STILL" -eq "$FRAMES_DISABLED" ]
 "$WDWRITE" WCompositor DisableComposite NO >>"$LOG" 2>&1 \
 	|| fatal "could not set DisableComposite NO"
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "DisableComposite NO reconfigure failed"
 
-wait_for 50 sh -c "grep -q 'compositing enabled by configuration' '$COMPLOG'" \
+comp_log_wait 'compositing enabled by configuration' \
 	|| fatal "DisableComposite did not resume compositing"
 FRAMES_REENABLED=$(frame_count)
 wait_for 50 frame_count_after "$FRAMES_REENABLED" \
@@ -668,7 +694,7 @@ RELOADS_BEFORE=$(grep -c 'configuration reloaded' "$COMPLOG" 2>/dev/null)
 "$WDWRITE" WCompositor InactiveDim 100 >>"$LOG" 2>&1 \
 	|| fatal "could not set InactiveDim 100"
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "InactiveDim 100 reconfigure failed"
-wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $RELOADS_BEFORE ]" \
+comp_reloaded_wait "$RELOADS_BEFORE" \
 	|| fatal "wmcompd did not reload InactiveDim"
 sleep 0.5
 set -- $(DISPLAY=$DPY xwininfo -id "$DIM_CID" | awk \
@@ -682,7 +708,7 @@ RELOADS_BEFORE=$(grep -c 'configuration reloaded' "$COMPLOG" 2>/dev/null)
 "$WDWRITE" WCompositor InactiveDim 0 >>"$LOG" 2>&1 \
 	|| fatal "could not clear InactiveDim"
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "InactiveDim 0 reconfigure failed"
-wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $RELOADS_BEFORE ]" \
+comp_reloaded_wait "$RELOADS_BEFORE" \
 	|| fatal "wmcompd did not reload InactiveDim"
 sleep 0.5
 PX=$(pixel_at "$DIM_X" "$DIM_Y")
@@ -761,7 +787,7 @@ RELOADS_BEFORE=$(grep -c 'configuration reloaded' "$COMPLOG" 2>/dev/null)
 "$WDWRITE" WCompositor ShowPopupShadow YES >>"$LOG" 2>&1 \
 	|| fatal "could not enable popup shadows"
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "shadow reconfigure failed"
-wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $RELOADS_BEFORE ]" \
+comp_reloaded_wait "$RELOADS_BEFORE" \
 	|| fatal "wmcompd did not reload shadow settings"
 sleep 0.5
 SHADOW_BASE=$(pixel_at 598 530)
@@ -861,7 +887,7 @@ RELOADS_BEFORE=$(grep -c 'configuration reloaded' "$COMPLOG" 2>/dev/null)
 "$WDWRITE" WCompositor ShowPopupShadow NO >>"$LOG" 2>&1 \
 	|| fatal "could not disable popup shadows"
 msg -q reconfigure >>"$LOG" 2>&1 || fatal "shadow reset failed"
-wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $RELOADS_BEFORE ]" \
+comp_reloaded_wait "$RELOADS_BEFORE" \
 	|| fatal "wmcompd did not reload shadow reset"
 
 note "window with more than 64 shape rectangles keeps its far bands"
@@ -921,6 +947,8 @@ echo $! >> "$PIDFILE"
 wait_for 50 sh -c "DISPLAY=$DPY xdotool search --class XTerm >/dev/null 2>&1" \
 	|| fatal "xterm did not map"
 CID=$(DISPLAY=$DPY xdotool search --class XTerm | tail -n1)
+wait_for 50 sh -c "DISPLAY=$DPY xwininfo -id '$CID' 2>/dev/null | grep -q 'Map State: IsViewable'" \
+	|| fatal "xterm was not managed"
 DISPLAY=$DPY xprop -id "$CID" -f _NET_WM_BYPASS_COMPOSITOR 32c \
 	-set _NET_WM_BYPASS_COMPOSITOR 2 >>"$LOG" 2>&1 \
 	|| fatal "xprop bypass=2 failed"
@@ -973,6 +1001,8 @@ echo $! >> "$PIDFILE"
 wait_for 50 sh -c "DISPLAY=$DPY xdotool search --class XTerm >/dev/null 2>&1" \
 	|| fatal "second xterm did not map"
 CID=$(DISPLAY=$DPY xdotool search --class XTerm | tail -n1)
+wait_for 50 sh -c "DISPLAY=$DPY xwininfo -id '$CID' 2>/dev/null | grep -q 'Map State: IsViewable'" \
+	|| fatal "second xterm was not managed"
 DISPLAY=$DPY wmctrl -i -r "$CID" -b add,fullscreen >>"$LOG" 2>&1 \
 	|| fatal "wmctrl fullscreen failed"
 wait_for 50 sh -c "w=\$(DISPLAY=$DPY xwininfo -id \"$CID\" 2>/dev/null | awk '/Width:/ {print \$2}'); [ \"\${w:-0}\" -ge \"$SCR_W\" ]" \
@@ -1015,7 +1045,7 @@ RELOADS_BEFORE=$(grep -c 'configuration reloaded' "$COMPLOG" 2>/dev/null)
 LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 	"$WDWRITE" WCompositor UnredirectDelayMs 1000 >>"$LOG" 2>&1 \
 	|| fatal "could not configure the unredirect delay"
-wait_for 50 sh -c "[ \$(grep -c 'configuration reloaded' '$COMPLOG') -gt $RELOADS_BEFORE ]" \
+comp_reloaded_wait "$RELOADS_BEFORE" \
 	|| fatal "wmcompd did not reload the unredirect delay"
 DELAY_BEFORE=$(unredir_count)
 DISPLAY=$DPY xprop -id "$CID" -f _NET_WM_BYPASS_COMPOSITOR 32c \

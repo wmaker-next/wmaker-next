@@ -103,7 +103,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     echo "display $DPY is already in use" >&2; exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \
@@ -137,14 +137,18 @@ wdwrite WindowMaker MouseWheelAction SwitchWorkspaces
 msg -q reconfigure || fail "reconfigure rejected"
 sleep 0.3
 
-xdo click 4; sleep 0.3
-check "wheel up (Button4) advances to desktop 1" desktop_is 1
-xdo click 4; sleep 0.3
-check "wheel up (Button4) advances to desktop 2" desktop_is 2
-xdo click 5; sleep 0.3
-check "wheel down (Button5) goes back to desktop 1" desktop_is 1
-xdo click 5; sleep 0.3
-check "wheel down (Button5) goes back to desktop 0" desktop_is 0
+xdo click 4
+check "wheel up (Button4) advances to desktop 1" wait_for 100 desktop_is 1
+sleep 2
+xdo click 4
+check "wheel up (Button4) advances to desktop 2" wait_for 100 desktop_is 2
+sleep 2
+xdo click 5
+check "wheel down (Button5) goes back to desktop 1" wait_for 100 desktop_is 1
+sleep 2
+xdo click 5
+check "wheel down (Button5) goes back to desktop 0" wait_for 100 desktop_is 0
+sleep 2
 
 # --- 3. MouseMiddleButtonAction=MoveToNextWorkspace --------------------------
 note "configure MouseMiddleButtonAction=MoveToNextWorkspace"
@@ -152,10 +156,12 @@ wdwrite WindowMaker MouseMiddleButtonAction MoveToNextWorkspace
 msg -q reconfigure || fail "reconfigure rejected"
 sleep 0.3
 
-xdo click 2; sleep 0.3
-check "middle click advances to desktop 1" desktop_is 1
-xdo click 2; sleep 0.3
-check "middle click advances to desktop 2" desktop_is 2
+xdo click 2
+check "middle click advances to desktop 1" wait_for 100 desktop_is 1
+sleep 2
+xdo click 2
+check "middle click advances to desktop 2" wait_for 100 desktop_is 2
+sleep 2
 
 # --- 4. MouseMiddleButtonAction=MoveToPrevWorkspace -------------------------
 note "configure MouseMiddleButtonAction=MoveToPrevWorkspace"
@@ -163,10 +169,12 @@ wdwrite WindowMaker MouseMiddleButtonAction MoveToPrevWorkspace
 msg -q reconfigure || fail "reconfigure rejected"
 sleep 0.3
 
-xdo click 2; sleep 0.3
-check "middle click goes back to desktop 1" desktop_is 1
-xdo click 2; sleep 0.3
-check "middle click goes back to desktop 0" desktop_is 0
+xdo click 2
+check "middle click goes back to desktop 1" wait_for 100 desktop_is 1
+sleep 2
+xdo click 2
+check "middle click goes back to desktop 0" wait_for 100 desktop_is 0
+sleep 2
 
 # --- 5. ExtraMouseButtons: Button10 via config ------------------------------
 note "configure ExtraMouseButtons for Button10"
@@ -174,19 +182,23 @@ wdwrite WindowMaker ExtraMouseButtons '("10 MoveToNextWorkspace")'
 msg -q reconfigure || fail "reconfigure rejected"
 sleep 0.3
 
-xdo click 10; sleep 0.3
-check "Button10 advances to desktop 1" desktop_is 1
-xdo click 10; sleep 0.3
-check "Button10 advances to desktop 2" desktop_is 2
+xdo click 10
+check "Button10 advances to desktop 1" wait_for 100 desktop_is 1
+sleep 2
+xdo click 10
+check "Button10 advances to desktop 2" wait_for 100 desktop_is 2
+sleep 2
 
 wdwrite WindowMaker ExtraMouseButtons '("10 MoveToPrevWorkspace")'
 msg -q reconfigure || fail "reconfigure rejected"
 sleep 0.3
 
-xdo click 10; sleep 0.3
-check "Button10 goes back to desktop 1" desktop_is 1
-xdo click 10; sleep 0.3
-check "Button10 goes back to desktop 0" desktop_is 0
+xdo click 10
+check "Button10 goes back to desktop 1" wait_for 100 desktop_is 1
+sleep 2
+xdo click 10
+check "Button10 goes back to desktop 0" wait_for 100 desktop_is 0
+sleep 2
 
 # --- teardown ----------------------------------------------------------------
 note "mouse-button drive summary"

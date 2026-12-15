@@ -136,7 +136,7 @@ tree_has_icon() {
 
 single_64_child() {
 	[ "$(DISPLAY=$DPY xwininfo -id "$1" -tree 2>/dev/null \
-		| awk '/^     0x/ && /64x64/' | wc -l)" = "1" ]
+		| awk '/^     0x/ && /64x64/' | wc -l | tr -d ' ')" = "1" ]
 }
 
 log_clean() { ! grep -qF "Drawable invalid, skip reparenting dock app to icon." "$LOG"; }
@@ -235,7 +235,7 @@ done
 [ -x "$ROOT/src/.libs/wmaker" ] || skip_all "src/.libs/wmaker not built"
 [ -x "$WMAKERMSG" ] || skip_all "util/.libs/wmakermsg not built"
 
-${CC:-cc} -std=gnu11 "$ROOT/test/dockapp-client.c" -o "$HELPER" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/dockapp-client.c" -o "$HELPER" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
 	|| skip_all "could not build test/dockapp-client.c"
 
 mkdir -p "$WMHOME/Defaults" "$WMHOME/Library/WindowMaker"
@@ -273,7 +273,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 fi
 
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${W}x${H}x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${W}x${H}x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {
@@ -458,7 +458,7 @@ if [ -n "${DOCKAPP_BIN:-}" ] && command -v "$DOCKAPP_BIN" >/dev/null 2>&1; then
 		real_swallowed() {
 			[ -n "$REAL_ICONWIN" ] || return 1
 			[ "$(DISPLAY=$DPY xwininfo -tree -id "$1" 2>/dev/null \
-				| awk '/^     0x/' | wc -l)" = "1" ] || return 1
+				| awk '/^     0x/' | wc -l | tr -d ' ')" = "1" ] || return 1
 			DISPLAY=$DPY xwininfo -tree -id "$1" 2>/dev/null \
 				| grep -qE "$REAL_ICONWIN( |$|\()"
 		}

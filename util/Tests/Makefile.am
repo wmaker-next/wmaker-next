@@ -28,7 +28,7 @@ DRIVE_TESTS += wmclipd-clipboard.sh wmclipd-ttl.sh wmclipd-persist.sh wmiv-clipb
 	wxcopy-wxpaste.sh \
 	wmctrld-drive.sh
 
-AM_CPPFLAGS = $(DFLAGS) -I$(top_srcdir)/WINGs -I$(top_srcdir)/util -I$(top_srcdir)/test @HEADER_SEARCH_PATH@
+AM_CPPFLAGS = $(DFLAGS) -I$(top_srcdir)/WINGs -I$(top_srcdir)/wrlib -I$(top_srcdir)/util -I$(top_srcdir)/test @HEADER_SEARCH_PATH@
 
 wmclipd_cliptest_SOURCES = wmclipd_cliptest.c ../clip_common.c ../clip_geom.c ../xcconn.c
 wmclipd_cliptest_CFLAGS = @XCB_CFLAGS@

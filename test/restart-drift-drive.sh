@@ -125,7 +125,7 @@ unset WMAKER_IPC_SOCKET WMAKER_USER_XDG
 
 # --- build the synthetic south-gravity client ------------------------------
 note "build ewmh-client"
-if ! ${CC:-cc} -std=c99 "$ROOT/test/ewmh-client.c" -o "$EWMH_CLIENT" -lX11 >>"$LOG" 2>&1; then
+if ! ${CC:-cc} -std=c99 "$ROOT/test/ewmh-client.c" -o "$EWMH_CLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1; then
 	skip_all "could not build test/ewmh-client.c"
 fi
 
@@ -135,7 +135,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 	exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${W}x${H}x24 -bs -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${W}x${H}x24 -bs -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {
@@ -175,7 +175,7 @@ msg() {
 # window stacking level from the get_window_tree reply (JSON, id as 0x%lx)
 win_layer() {
 	wl_id=$(printf '0x%x' "$1")
-	msg get_window_tree 2>/dev/null | sed 's/{"class"/\n{"class"/g' \
+	msg get_window_tree 2>/dev/null | awk '{gsub(/\{"class"/, "\n{\"class\""); print}' \
 		| grep -F "\"id\":\"$wl_id\"" \
 		| sed -n 's/.*"layer":"\([0-9-]*\)".*/\1/p'
 }

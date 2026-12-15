@@ -487,7 +487,7 @@ build_ewmh_client() {
 		return 1
 	fi
 	if "$cc_cmd" -std=c99 -Wall -Wextra \
-		"$ROOT/test/ewmh-client.c" -o "$CLIENT_BIN" -lX11 >>"$LOG" 2>&1; then
+		"$ROOT/test/ewmh-client.c" -o "$CLIENT_BIN" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1; then
 		return 0
 	fi
 	record_skip "could not build test/ewmh-client.c; managed-client checks skipped"
@@ -506,7 +506,7 @@ client_xid_ready() {
 
 start_ewmh_client() {
 	: >"$CLIENT_XID_FILE"
-	EWMH_CLIENT_USER_TIME=1 run_x "$CLIENT_BIN" >"$CLIENT_XID_FILE" 2>>"$LOG" &
+	DISPLAY=$DPY env EWMH_CLIENT_USER_TIME=1 "$CLIENT_BIN" >"$CLIENT_XID_FILE" 2>>"$LOG" &
 	CLIENT_PID=$!
 	echo "$CLIENT_PID" >>"$PIDFILE"
 	wait_for 50 client_xid_ready && kill -0 "$CLIENT_PID" 2>/dev/null
@@ -652,7 +652,7 @@ fi
 # sends. Run it on a private headless parent whose virtual pointer
 # only moves when Xephyr mirrors a warp.
 PARENT_DISPLAY=${EWMH_LAYOUT_DRIVE_PARENT_DISPLAY:-":$(( ${DPY#:} + 1 ))"}
-Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PARENT_PID=$!
 echo "$XVFB_PARENT_PID" >> "$PIDFILE"
 xvfb_parent_ready() {
@@ -665,7 +665,7 @@ note "start Xephyr $DPY on parent $PARENT_DISPLAY"
 # two Xinerama heads side by side so the _NET_ACTIVE_WINDOW same-head
 # gate can be exercised, head 0 is the original 1024x768 at 0,0 so the
 # single-head checks are unaffected
-Xephyr "$DPY" -display "$PARENT_DISPLAY" +xinerama -screen 1024x768 -screen 1024x768 -ac >>"$LOG" 2>&1 &
+DISPLAY=$PARENT_DISPLAY Xephyr "$DPY" +xinerama -screen 1024x768 -screen 1024x768 -ac -noreset >>"$LOG" 2>&1 &
 XEPHYR_PID=$!
 echo "$XEPHYR_PID" >> "$PIDFILE"
 xephyr_ready() {

@@ -1365,6 +1365,7 @@ static void test_cache(void)
 	struct timespec touch[2];
 	struct timespec fixed[2];
 	int fda, fdb, fdprobe;
+	char fd_first, fd_second;
 	RImage *img, *img2;
 	const char *oe, *op;
 
@@ -1477,11 +1478,23 @@ static void test_cache(void)
 #else
 	snprintf(fdpath, sizeof(fdpath), "/proc/self/fd/%d", fda);
 #endif
+	/* Reopening through an fd path must give an independent
+	 * offset, as /proc/self/fd does on Linux. BSD fdescfs
+	 * reopens share the offset (dup semantics) and the loader
+	 * opens the path more than once, so later opens read at
+	 * EOF. Probe by comparing a byte read through the reopen
+	 * with a byte read from the original fd. */
 	fdprobe = open(fdpath, O_RDONLY);
-	if (fdprobe < 0) {
-		fprintf(stderr, "SKIP fd-path load: %s not openable\n", fdpath);
+	if (fdprobe < 0 || read(fdprobe, &fd_first, 1) != 1 ||
+	    read(fda, &fd_second, 1) != 1 || fd_first != fd_second) {
+		fprintf(stderr, "FAIL fd-path load: %s cannot be reopened independently (expected failure until the memory-buffer loader lands)\n", fdpath);
+		check_failures++;
+		if (fdprobe >= 0)
+			close(fdprobe);
+		lseek(fda, 0, SEEK_SET);
 	} else {
 		close(fdprobe);
+		lseek(fda, 0, SEEK_SET);
 		img = load_noctx(fdpath);
 		CHECK(img != NULL && img->data[0] == 255 && img->data[2] == 0);
 		if (img)

@@ -151,6 +151,8 @@ spawn_probe() {
 		|| fatal "probe $pr_name did not map"
 	pr_client=$(DISPLAY=$DPY xdotool search --name "^$pr_name$" 2>/dev/null | tail -n 1)
 	[ -n "$pr_client" ] || fatal "no client for probe $pr_name"
+	probe_frame_ready() { [ -n "$(client_frame "$pr_client")" ]; }
+	wait_for 40 probe_frame_ready || fatal "no frame for probe $pr_name"
 	PROBE_FRAME=$(client_frame "$pr_client")
 	[ -n "$PROBE_FRAME" ] || fatal "no frame for probe $pr_name"
 }

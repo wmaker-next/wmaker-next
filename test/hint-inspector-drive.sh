@@ -31,7 +31,7 @@ LOG=/tmp/hint-inspector-drive.log
 WMLIBS="$ROOT/WINGs/.libs:$ROOT/wrlib/.libs"
 WMAKERMSG="$ROOT/util/.libs/wmakermsg"
 CLIENT="$RUNTIME/wmstate-client"
-DOMAIN="$WMHOME/WMWindowAttributes"
+DOMAIN="$WMHOME/Defaults/WMWindowAttributes"
 WMCLASS=WmstateTest
 PASSED=0
 FAILED=0
@@ -84,7 +84,7 @@ done
 [ -x "$ROOT/src/.libs/wmaker" ] || skip_all "wmaker not built"
 [ -x "$WMAKERMSG" ] || skip_all "util/.libs/wmakermsg not built"
 
-${CC:-cc} -std=gnu11 "$ROOT/test/wmstate-client.c" -o "$CLIENT" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/wmstate-client.c" -o "$CLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
 	|| skip_all "could not build test/wmstate-client.c (needs libX11 headers)"
 
 msg() {
@@ -205,10 +205,10 @@ EOF
 
 export WMAKER_USER_ROOT="$WMHOME"
 export XDG_RUNTIME_DIR="$RUNTIME"
-unset WMAKER_IPC_SOCKET
+unset WMAKER_USER_XDG WMAKER_USER_DATA WMAKER_USER_CACHE WMAKER_IPC_SOCKET
 
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {

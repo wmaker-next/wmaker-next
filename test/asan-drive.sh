@@ -77,11 +77,11 @@ xdo()  {
 
 # poll until "$@" succeeds or N tenths of a second pass
 wait_for() {
-    local n=$1; shift
-    while [ "$n" -gt 0 ]; do
+    wf_n=$1; shift
+    while [ "$wf_n" -gt 0 ]; do
         "$@" && return 0
         sleep 0.1
-        n=$((n - 1))
+        wf_n=$((wf_n - 1))
     done
     return 1
 }
@@ -93,7 +93,6 @@ pid_gone() { ! kill -0 "$1" 2>/dev/null; }
 # origin from xwininfo and step half the _NET_FRAME_EXTENTS top into
 # the titlebar
 titlebar_of() {
-    local w cx cy ft
     w=$1
     set -- $(DISPLAY=$DPY xwininfo -id "$w" \
         | awk '/Absolute upper-left X/{x=$NF} /Absolute upper-left Y/{y=$NF} END{print x,y}')
@@ -107,7 +106,6 @@ titlebar_of() {
 # client window in root coordinates, same xwininfo + _NET_FRAME_EXTENTS
 # approach as titlebar_of so the click lands inside the bottom extent
 resizebar_of() {
-    local w cx cy cw ch fb
     w=$1
     set -- $(DISPLAY=$DPY xwininfo -id "$w" | awk \
         '/Absolute upper-left X/{x=$NF} /Absolute upper-left Y/{y=$NF}
@@ -131,7 +129,7 @@ shot() {
 # launch a libWINGs GUI under ASan, wait for its window, optionally drive
 # it with extra xdotool commands, then close it cleanly so LSan reports
 run_gui() {
-    local bin=$1 search=$2; shift 2
+    bin=$1 search=$2; shift 2
     note "  $bin $*"
     LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     ASAN_OPTIONS="detect_leaks=1:abort_on_error=0:halt_on_error=0:symbolize=1:fast_unwind_on_malloc=0" \
@@ -139,9 +137,9 @@ run_gui() {
     LSAN_OPTIONS="suppressions=$ROOT/test/lsan-suppressions.txt:print_suppressions=0" \
     WMAKER_BIN_NAME="$ROOT/src/.libs/wmaker" \
     DISPLAY=$DPY "$bin" "$@" >>"$LOG" 2>&1 &
-    local gpid=$!
+    gpid=$!
     echo "$gpid" >> "$PIDFILE"
-    local gw="" n=40
+    gw="" n=40
     while [ "$n" -gt 0 ]; do
         gw=$(DISPLAY=$DPY xdotool search --name "$search" 2>/dev/null | head -n 1)
         [ -n "$gw" ] && break
@@ -177,7 +175,7 @@ fi
 # sends. Run it on a private headless parent whose virtual pointer
 # only moves when Xephyr mirrors a warp.
 PARENT_DISPLAY=${ASAN_DRIVE_PARENT_DISPLAY:-":$(( ${DPY#:} + 1 ))"}
-Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac >/dev/null 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac -noreset >/dev/null 2>&1 &
 XVFB_PARENT_PID=$!
 echo "$XVFB_PARENT_PID" >> "$PIDFILE"
 xvfb_parent_ready() {
@@ -189,7 +187,7 @@ wait_for 40 xvfb_parent_ready || { echo "parent Xvfb failed to start" >&2; exit 
 note "start Xephyr $DPY on parent $PARENT_DISPLAY"
 # -noreset: like Xvfb, Xephyr resets when the last client disconnects and
 # every property write and root background vanishes
-Xephyr "$DPY" -display "$PARENT_DISPLAY" -screen 1280x800 -ac -noreset >/tmp/xephyr93.log 2>&1 &
+DISPLAY=$PARENT_DISPLAY Xephyr "$DPY" -screen 1280x800 -ac -noreset >/tmp/xephyr93.log 2>&1 &
 XEPHYR_PID=$!
 echo "$XEPHYR_PID" >> "$PIDFILE"
 xephyr_ready() {
@@ -293,7 +291,7 @@ shot xterm-focused
 # above the server clock, see ewmh-layout-drive.sh for the timestamp-faked
 # exemption checks.
 EWMH_CLIENT="$WMHOME/ewmh-client"
-if ${CC:-cc} -std=c99 "$ROOT/test/ewmh-client.c" -o "$EWMH_CLIENT" -lX11 \
+if ${CC:-cc} -std=c99 "$ROOT/test/ewmh-client.c" -o "$EWMH_CLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) \
         >>"$LOG" 2>&1; then
     note "move/resize ButtonRelease bumps net_last_user_time"
     active_is() {
@@ -674,10 +672,10 @@ util_env_exec() {
 }
 
 run_util() {
-    local name=$1; shift
+    name=$1; shift
     note "  $name $*"
     util_env "$ROOT/util/.libs/$name" "$@" >>"$LOG" 2>&1
-    local rc=$?
+    rc=$?
     [ "$rc" -eq 0 ] || printf '  -> exit %d\n' "$rc" | tee -a "$LOG"
     return "$rc"
 }
@@ -685,10 +683,10 @@ run_util() {
 # Start a long-running util, then SIGTERM it so LSan sees the
 # steady-state heap.
 run_daemon() {
-    local name=$1 settle=$2; shift 2
+    name=$1 settle=$2; shift 2
     note "  $name $*"
     util_env_exec "$ROOT/util/.libs/$name" "$@" >>"$LOG" 2>&1 &
-    local dpid=$!
+    dpid=$!
     echo "$dpid" >> "$PIDFILE"
     sleep "$settle"
     kill -TERM "$dpid" 2>/dev/null

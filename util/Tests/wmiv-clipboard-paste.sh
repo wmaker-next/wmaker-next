@@ -107,7 +107,7 @@ P3
 0 0 255   255 255 255
 PPM
 
-Xvfb "$DPY" -screen 0 800x600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 800x600x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 xvfb_ready || fail "Xvfb failed to start"

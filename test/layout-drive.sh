@@ -55,7 +55,7 @@ command -v xterm   >/dev/null || { echo "SKIP: xterm not found"; exit 77; }
 [ -x "$ROOT/src/.libs/wmaker" ] || { echo "SKIP: wmaker not built"; exit 77; }
 [ -x "$WMAKERMSG" ] || { echo "SKIP: wmakermsg not built"; exit 77; }
 HERDCLIENT="$RUNTIME/tinywin-client"
-${CC:-cc} -std=gnu11 "$ROOT/test/tinywin-client.c" -o "$HERDCLIENT" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/tinywin-client.c" -o "$HERDCLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
     || { echo "SKIP: could not build tinywin-client.c (needs libX11 headers)"; exit 77; }
 
 msg() {
@@ -83,7 +83,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${W}x${H}x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${W}x${H}x24 -ac -noreset -maxclients 512 >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {
@@ -305,18 +305,24 @@ sleep 0.3
 # --- herd past the former 128-window collection cap -------------------------
 note "spawn 131-window herd"
 HERD=131
+herd_at_least() {
+    [ "$(DISPLAY=$DPY xdotool search --name '^lxherd$' 2>/dev/null | wc -l)" \
+        -ge "$1" ]
+}
+# Each client puts a batch of windows on one X connection so the herd
+# stays under X servers that cap clients at 128 regardless of
+# -maxclients; this still exercises the >128 managed-window collection.
 hi=0
 while [ "$hi" -lt "$HERD" ]; do
+    batch_end=$((hi + 16))
+    [ "$batch_end" -gt "$HERD" ] && batch_end=$HERD
     TINYWIN_NAME=lxherd TINYWIN_GEOM=120x80+90+90 TINYWIN_DELAY=0 \
+        TINYWIN_COUNT=$((batch_end - hi)) \
         DISPLAY=$DPY "$HERDCLIENT" >>"$LOG" 2>&1 &
     echo "$!" >> "$PIDFILE"
-    hi=$((hi + 1))
+    hi=$batch_end
+    wait_for 200 herd_at_least "$hi" || fail "herd did not map"
 done
-herd_ready() {
-    [ "$(DISPLAY=$DPY xdotool search --name '^lxherd$' 2>/dev/null | wc -l)" \
-        -ge "$HERD" ]
-}
-wait_for 600 herd_ready || fail "herd did not map"
 sleep 1
 
 note "set-layout tile over the herd"

@@ -49,7 +49,7 @@ command -v xwininfo >/dev/null || { echo "SKIP: xwininfo not found"; exit 77; }
 [ -x "$ROOT/src/.libs/wmaker" ] || { echo "SKIP: wmaker not built"; exit 77; }
 [ -x "$WMAKERMSG" ] || { echo "SKIP: wmakermsg not built"; exit 77; }
 CLIENT="$RUNTIME/selreply-client"
-${CC:-cc} -std=gnu11 "$ROOT/test/selreply-client.c" -o "$CLIENT" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/selreply-client.c" -o "$CLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
     || { echo "SKIP: could not build test/selreply-client.c (needs libX11 headers)"; exit 77; }
 
 msg() {
@@ -79,7 +79,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${W}x${H}x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${W}x${H}x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {

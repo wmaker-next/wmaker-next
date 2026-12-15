@@ -38,12 +38,12 @@ SKIPPED=0
 owned_pid() {
     opid=$1
     grep -Fx "$opid" "$PIDFILE" >/dev/null || return 1
-    entry=$(pgrep -a -P "$$" | awk -v pid="$opid" '$1 == pid') || return 1
+    entry=$(ps -o args= -p "$opid" 2>/dev/null) || return 1
     [ -n "$entry" ] || return 1
     case "$entry" in
         *"Xvfb $PARENT_DISPLAY "*|*"Xephyr $DPY "*) return 0 ;;
     esac
-    tr '\0' '\n' < "/proc/$opid/environ" 2>/dev/null | grep -Fx "DISPLAY=$DPY" >/dev/null
+    ps eww -p "$opid" 2>/dev/null | grep -Fq "DISPLAY=$DPY"
 }
 
 cleanup() {
@@ -203,7 +203,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     exit 77
 fi
 PARENT_DISPLAY=${SWITCHPANEL_HEADS_PARENT_DISPLAY:-":$(( ${DPY#:} + 1 ))"}
-Xvfb "$PARENT_DISPLAY" -screen 0 2048x1536x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 2048x1536x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PARENT_PID=$!
 echo "$XVFB_PARENT_PID" >> "$PIDFILE"
 xvfb_parent_ready() {
@@ -213,8 +213,8 @@ xvfb_parent_ready() {
 wait_for 40 xvfb_parent_ready || fatal "parent Xvfb failed to start"
 
 note "start Xephyr $DPY with +xinerama, two ${HEAD_W}x${H} heads"
-Xephyr "$DPY" -display "$PARENT_DISPLAY" +xinerama \
-    -screen ${HEAD_W}x${H} -screen ${HEAD_W}x${H} -ac >>"$LOG" 2>&1 &
+DISPLAY=$PARENT_DISPLAY Xephyr "$DPY" +xinerama \
+    -screen ${HEAD_W}x${H} -screen ${HEAD_W}x${H} -ac -noreset >>"$LOG" 2>&1 &
 XEPHYR_PID=$!
 echo "$XEPHYR_PID" >> "$PIDFILE"
 xephyr_ready() {
@@ -231,6 +231,15 @@ xinerama_heads() {
 heads_ready() { [ "$(xinerama_heads)" -ge 2 ]; }
 wait_for 20 heads_ready \
     || skip_all "Xephyr did not publish two Xinerama heads"
+# Some Xephyr builds clip synthetic warps at the first head boundary.
+# Probe a warp onto head 1 now so an incapable host skips here instead
+# of failing inside the first placement case.
+head1_warp() {
+    xdo mousemove $((HEAD_W + 128)) 200 >/dev/null 2>&1
+    xdo getmouselocation 2>/dev/null | grep -q "^x:$((HEAD_W + 128)) "
+}
+wait_for 20 head1_warp \
+    || skip_all "Xephyr pointer warp does not reach head 1 on this host"
 
 # --- wmaker ----------------------------------------------------------------
 printf 'Xft.dpi: 96\n' | DISPLAY=$DPY xrdb -merge >>"$LOG" 2>&1

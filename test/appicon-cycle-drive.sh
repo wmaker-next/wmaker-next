@@ -146,12 +146,17 @@ unset WMAKER_USER_XDG
 export XDG_RUNTIME_DIR="$RUNTIME"
 unset WMAKER_IPC_SOCKET
 mkdir -p "$WMHOME/Defaults" "$WMHOME/Library/WindowMaker"
+cat >"$WMHOME/Defaults/WMWindowAttributes" <<'EOF'
+{
+  "*" = { SharedAppIcon = Yes; };
+}
+EOF
 
 if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 	echo "display $DPY is already in use" >&2; exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${SCR_W}x${SCR_H}x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${SCR_W}x${SCR_H}x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \
@@ -164,6 +169,7 @@ cat >"$WMHOME/Defaults/WindowMaker" <<'EOF'
   DisableClip = YES;
   DisableDrawers = YES;
   DisableAnimations = YES;
+  DoubleClickTime = 1000;
 }
 EOF
 cat >"$WMHOME/Defaults/WMState" <<'EOF'
@@ -179,7 +185,7 @@ cat >"$WMHOME/Defaults/WMState" <<'EOF'
         Lock = Yes;
       },
       {
-        Command = "/usr/bin/xterm -title ac-1 -geometry 60x4+200+200 -e sleep 600";
+        Command = "xterm -title ac-1 -geometry 60x4+200+200 -e sleep 600";
         Name = xterm.XTerm;
         AutoLaunch = Yes;
         Forced = No;
@@ -204,8 +210,8 @@ W1=$(client_win ac-1)
 # window of the same application
 AC1_PID=$(DISPLAY=$DPY xdotool getwindowpid "$W1" 2>/dev/null)
 [ -n "$AC1_PID" ] || fatal "could not resolve the ac-1 client pid"
-case "$(ps -o args= -p "$AC1_PID" 2>/dev/null)" in
-	*ac-1*) echo "$AC1_PID" >> "$PIDFILE" ;;
+case "$(ps -o comm= -p "$AC1_PID" 2>/dev/null)" in
+	*xterm*) echo "$AC1_PID" >> "$PIDFILE" ;;
 	*) fatal "pid $AC1_PID is not the ac-1 test client" ;;
 esac
 
@@ -275,6 +281,7 @@ cat >"$WMHOME/Defaults/WindowMaker" <<'EOF'
   DisableClip = YES;
   DisableDrawers = YES;
   DisableAnimations = YES;
+  DoubleClickTime = 1000;
 }
 EOF
 
@@ -293,9 +300,10 @@ wait_for 60 mapped_named ac-2 || fatal "ac-2 did not map"
 W2=$(client_win ac-2)
 sleep 0.5
 
+single_appicon() { [ "$(viewable_icons | wc -l | tr -d ' ')" = "1" ]; }
+wait_for 40 single_appicon || fatal "expected a single shared appicon"
 ICON1=$(viewable_icons | head -n 1)
 [ -n "$ICON1" ] || fatal "could not locate the shared appicon"
-[ "$(viewable_icons | wc -l)" = "1" ] || fatal "expected a single shared appicon"
 note "shared appicon: $ICON1"
 
 DISPLAY=$DPY wmctrl -i -a "$W2" >>"$LOG" 2>&1

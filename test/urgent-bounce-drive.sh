@@ -25,10 +25,12 @@ cleanup() {
         [ -n "$pid" ] || continue
         case "$kind" in
             xvfb)
-                pgrep -a Xvfb | grep -E "^$pid Xvfb $DPY " >/dev/null || continue
+                ps -p "$pid" -o args= 2>/dev/null | awk -v d="$DPY" \
+                    '{ for (i = 1; i <= NF; i++) if ($i == d) { found = 1; exit } } END { exit !found }' \
+                    || continue
                 ;;
             wmaker|xterm)
-                pgrep -a "$kind" | grep -E "^$pid " >/dev/null || continue
+                [ "$(ps -p "$pid" -o comm= 2>/dev/null | tr -d ' ')" = "$kind" ] || continue
                 [ -r "/proc/$pid/environ" ] || continue
                 tr '\000' '\n' < "/proc/$pid/environ" | grep -Fx "DISPLAY=$DPY" >/dev/null || continue
                 ;;
@@ -107,7 +109,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     exit 77
 fi
 
-cc -std=gnu11 "$ROOT/test/urgent-req.c" -o "$UREQ" -lX11 >>"$LOG" 2>&1 \
+cc -std=gnu11 "$ROOT/test/urgent-req.c" -o "$UREQ" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
     || fail "could not build urgency request helper"
 mkdir -p "$WMHOME/Defaults" "$WMHOME/Library/WindowMaker"
 printf '{ DisableDock = YES; DisableClip = YES; DisableDrawers = YES; BounceAppIconsWhenUrgent = NO; BlinkTitlebarWhenUrgent = NO; }\n' \
@@ -116,7 +118,7 @@ printf '("Test", ("XTerm", EXEC, "xterm"))\n' > "$WMHOME/Defaults/WMRootMenu"
 
 unset WMAKER_USER_XDG WMAKER_IPC_SOCKET
 export WMAKER_USER_ROOT="$WMHOME" XDG_RUNTIME_DIR="$RUNTIME" DISPLAY="$DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 echo "$! xvfb" >> "$PIDFILE"
 wait_for 40 xdpyinfo >/dev/null 2>&1 || fail "Xvfb did not start"
 

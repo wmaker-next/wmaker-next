@@ -33,3 +33,27 @@ drive_asan_options() {
 # its private Xvfb and wmaker instead of leaking them into the next run.
 trap 'exit 143' TERM
 trap 'exit 130' INT
+
+# -ldl is a separate library on Linux and FreeBSD, but dlopen and
+# dlsym live in libc on OpenBSD, where there is no libdl to link.
+drive_ldl() {
+	case "$(uname -s)" in
+	OpenBSD) printf '' ;;
+	*) printf '%s' "-ldl" ;;
+	esac
+}
+
+# Count mapped top-level windows from xwininfo. Used as a fallback
+# where xdotool search --onlyvisible returns nothing (see e.g.
+# FreeBSD, where it reports zero windows regardless).
+visible_window_count() {
+	_vn=0
+	for _vwid in $(DISPLAY=$DPY xwininfo -root -children 2>/dev/null \
+		| awk '/^ *0x/{print $1}'); do
+		if DISPLAY=$DPY xwininfo -id "$_vwid" 2>/dev/null \
+			| grep -q "Map State: IsViewable"; then
+			_vn=$((_vn + 1))
+		fi
+	done
+	echo "$_vn"
+}

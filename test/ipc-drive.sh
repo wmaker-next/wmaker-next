@@ -412,6 +412,8 @@ assert len(m[0]["title"]) == 1024, len(m[0]["title"])
 		sleep 0.1
 		wt_i=$((wt_i + 1))
 	done
+	# some xterm builds ignore SIGTERM while their -e child runs
+	kill -9 "$WT_PID" 2>/dev/null
 	wait_for 50 pid_gone "$WT_PID"
 
 	tree_without() { ! msg get_window_tree 2>/dev/null | grep -qF "$WT_HEX"; }
@@ -755,7 +757,8 @@ cat > "$WMHOME/Defaults/WindowMaker" <<'WMEOD'
 }
 WMEOD
 
-PATH="$ROOT/util/.libs:$PATH" start_wmaker \
+PATH="$ROOT/util/.libs:$PATH"; export PATH
+start_wmaker \
 	|| fatal "could not relaunch wmaker for death-handler rows"
 start_monitor child_exit dialog tick \
 	|| record_fail "could not subscribe for death-handler rows"

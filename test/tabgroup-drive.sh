@@ -201,7 +201,7 @@ EOF
 # pointer happened to be. Run it on a private headless parent instead,
 # whose virtual pointer only moves when Xephyr itself mirrors a warp.
 PARENT_DISPLAY=":$(( ${DPY#:} + 1 ))"
-Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PARENT_PID=$!
 echo "$XVFB_PARENT_PID" >> "$PIDFILE"
 xvfb_parent_ready() {
@@ -215,7 +215,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     exit 77
 fi
 note "start Xephyr $DPY on parent $PARENT_DISPLAY"
-Xephyr "$DPY" -display "$PARENT_DISPLAY" -screen ${W}x${H} -ac >>"$LOG" 2>&1 &
+DISPLAY=$PARENT_DISPLAY Xephyr "$DPY" -screen ${W}x${H} -ac -noreset >>"$LOG" 2>&1 &
 XEPHYR_PID=$!
 echo "$XEPHYR_PID" >> "$PIDFILE"
 xephyr_ready() {
@@ -417,7 +417,7 @@ ok "peer position follows active member ($NX,$NY)"
 
 note "state: send group to workspace 2 and back"
 DISPLAY=$DPY wmctrl -n 2
-wait_for 20 sh -c "DISPLAY=$DPY wmctrl -d 2>/dev/null | wc -l | grep -q '^2\$'" \
+wait_for 100 sh -c "DISPLAY=$DPY wmctrl -d 2>/dev/null | wc -l | tr -d ' ' | grep -q '^2\$'" \
     || fail "could not create second workspace"
 DISPLAY=$DPY wmctrl -i -r "$TE" -t 1
 wait_for 30 not_viewable "$TE" || fail "termE still visible after workspace move"

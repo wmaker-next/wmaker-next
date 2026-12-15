@@ -93,8 +93,15 @@ wm_class_of() {
         | sed -n 's/.*WM_CLASS(STRING) = "[^"]*", "\([^"]*\)".*/\1/p'
 }
 panel_window() {
-    DISPLAY=$DPY xdotool search --name '^Window Maker Switch Panel$' 2>/dev/null \
-        | tail -n 1
+    p=$(DISPLAY=$DPY xdotool search --name '^Window Maker Switch Panel$' 2>/dev/null \
+        | tail -n 1)
+    if [ -z "$p" ]; then
+        # some xdotool builds only match _NET_WM_NAME, which the panel
+        # does not set, so fall back to scanning the window tree
+        p=$(DISPLAY=$DPY xwininfo -root -tree 2>/dev/null \
+            | grep 'Window Maker Switch Panel' | awk '{print $1}' | head -n 1)
+    fi
+    echo "$p"
 }
 panel_width() {
     panel=$(panel_window)
@@ -153,7 +160,7 @@ fi
 # sends. Run it on a private headless parent whose virtual pointer
 # only moves when Xephyr mirrors a warp.
 PARENT_DISPLAY=${SWITCHPANEL_DRIVE_PARENT_DISPLAY:-":$(( ${DPY#:} + 1 ))"}
-Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PARENT_PID=$!
 echo "$XVFB_PARENT_PID" >> "$PIDFILE"
 xvfb_parent_ready() {
@@ -163,7 +170,7 @@ xvfb_parent_ready() {
 wait_for 40 xvfb_parent_ready || fatal "parent Xvfb failed to start"
 
 note "start Xephyr $DPY on parent $PARENT_DISPLAY"
-Xephyr "$DPY" -display "$PARENT_DISPLAY" -screen ${W}x${H} -ac >>"$LOG" 2>&1 &
+DISPLAY=$PARENT_DISPLAY Xephyr "$DPY" -screen ${W}x${H} -ac -noreset >>"$LOG" 2>&1 &
 XEPHYR_PID=$!
 echo "$XEPHYR_PID" >> "$PIDFILE"
 xephyr_ready() {
@@ -627,13 +634,13 @@ check "wmaker alive after closing five xterms" ipc_ready
 # -class keeps each in its own WApplication so tab-groups and the group
 # dedup stay out of the way.
 spawn_term ordA OA 80x24+50+450
-wait_for 40 sh -c "DISPLAY=$DPY xdotool search --name '^ordA\$' 2>/dev/null | grep -q ." \
+wait_for 40 sh -c "DISPLAY=$DPY xdotool search --onlyvisible --name '^ordA\$' 2>/dev/null | grep -q ." \
     || fatal "ordA did not map"
 spawn_term ordB OB 80x24+250+450
-wait_for 40 sh -c "DISPLAY=$DPY xdotool search --name '^ordB\$' 2>/dev/null | grep -q ." \
+wait_for 40 sh -c "DISPLAY=$DPY xdotool search --onlyvisible --name '^ordB\$' 2>/dev/null | grep -q ." \
     || fatal "ordB did not map"
 spawn_term ordC OC 80x24+450+450
-wait_for 40 sh -c "DISPLAY=$DPY xdotool search --name '^ordC\$' 2>/dev/null | grep -q ." \
+wait_for 40 sh -c "DISPLAY=$DPY xdotool search --onlyvisible --name '^ordC\$' 2>/dev/null | grep -q ." \
     || fatal "ordC did not map"
 sleep 0.3
 # active_window() reports hex, xdotool reports decimal: normalize to hex.
@@ -868,8 +875,13 @@ wait_for 40 sh -c "DISPLAY=$DPY xdotool search --name '^iconapp\$' 2>/dev/null |
     || fatal "iconapp did not map"
 IA=$(find_client iconapp)
 note "iconapp=$IA base tiles=$t0"
-xdo windowminimize "$IA"; sleep 0.5
-check "app icon and miniwindow present while minimized" [ "$(icon_tiles_count)" -ge "$((t0 + 2))" ]
+iconapp_managed() { [ "$(icon_tiles_count)" -ge "$((t0 + 1))" ]; }
+wait_for 40 iconapp_managed || fail "app icon did not appear for the mapped window"
+xdo windowminimize "$IA"
+iconapp_minimized() { [ "$(icon_tiles_count)" -ge "$((t0 + 2))" ]; }
+check "app icon and miniwindow present while minimized" \
+    wait_for 40 iconapp_minimized
+sleep 0.5
 xdo keydown alt; sleep 0.1
 xdo key Tab; sleep 0.2
 # letter lookup jumps to the minimized window (title iconapp)
@@ -936,7 +948,7 @@ mws_ws_count() {
     msg get_workspaces 2>/dev/null | grep -o 'index = ' | wc -l | tr -d ' '
 }
 mws_win_mask() {
-    msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' | grep -F "id = $1;" \
+    msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' | grep -F "id = $1;" \
         | sed -n 's/.*workspaces = (\([^)]*\));.*/\1/p' | tr -d ' '
 }
 mws_mask_is() { [ "$(mws_win_mask "$1")" = "$2" ]; }

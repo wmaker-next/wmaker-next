@@ -29,14 +29,14 @@ stop_owned()
 	pid=$1
 	[ -n "$pid" ] || return 0
 	grep -qx "$pid" "$PIDFILE" || return 1
-	name=$(ps -p "$pid" -o comm= | tr -d ' ')
+	name=$(ps -p "$pid" -o comm= 2>/dev/null | tr -d ' ')
 	[ -n "$name" ] || return 0
-	pgrep -a -x "$name" | awk -v pid="$pid" '$1 == pid { found=1 } END { exit !found }' || return 0
+	[ "$(ps -p "$pid" -o comm= 2>/dev/null | tr -d ' ')" = "$name" ] || return 0
 	if [ "$name" = Xvfb ]; then
-		pgrep -a -x "$name" | awk -v pid="$pid" -v display="$DPY" \
-			'$1 == pid && $3 == display { found=1 } END { exit !found }' || return 1
+		ps -p "$pid" -o args= 2>/dev/null | awk -v display="$DPY" \
+			'{ for (i = 1; i <= NF; i++) if ($i == display) { found = 1; exit } } END { exit !found }' || return 1
 	else
-		tr '\0' '\n' < "/proc/$pid/environ" | grep -qx "DISPLAY=$DPY" || return 1
+		ps eww -p "$pid" 2>/dev/null | grep -Fq "DISPLAY=$DPY" || return 1
 	fi
 	kill "$pid" 2>/dev/null || return 0
 	wait "$pid" 2>/dev/null || true
@@ -111,7 +111,7 @@ fi
 
 mkdir "$RUNTIME/config" || fail "cannot create configuration directory"
 printf '{ ClipboardFilenameTemplate = export; }\n' > "$RUNTIME/config/WindowMaker"
-Xvfb "$DPY" -screen 0 800x600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 800x600x24 -ac -noreset >>"$LOG" 2>&1 &
 XSVR=$!
 echo "$XSVR" >> "$PIDFILE"
 n=0
@@ -605,7 +605,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 fi
 rm -f "$SOCKET"
 : > "$LOG"
-Xvfb "$DPY" -screen 0 800x600x24 -ac -extension XTEST >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 800x600x24 -ac -extension XTEST -noreset >>"$LOG" 2>&1 &
 XSVR=$!
 echo "$XSVR" >> "$PIDFILE"
 n=0

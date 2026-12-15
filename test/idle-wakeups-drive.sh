@@ -71,7 +71,7 @@ printf '{\n}\n' > "$WMHOME/Defaults/WindowMaker"
 # would skew both samples if the pointer landed on it
 printf '("Test", ("XTerm", EXEC, "xterm"))\n' > "$WMHOME/Defaults/WMRootMenu"
 
-Xvfb "$DPY" -screen 0 1280x800x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1280x800x24 -ac -noreset >>"$LOG" 2>&1 &
 echo $! >> "$PIDFILE"
 wait_for 40 sh -c "DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" || fail "Xvfb failed to start"
 

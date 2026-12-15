@@ -103,7 +103,7 @@ cp "$SOURCE_PNG" "$RUNTIME/dropped/with space.png"
 cp "$SOURCE_PNG" "$RUNTIME/incrdir/incr a.png"
 cp "$SOURCE_PNG" "$RUNTIME/incrdir/incr b.png"
 
-Xvfb "$DPY" -screen 0 800x600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 800x600x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 xvfb_ready || fail "Xvfb failed to start"

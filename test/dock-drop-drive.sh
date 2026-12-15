@@ -83,7 +83,7 @@ done
 locale -a 2>/dev/null | grep -qi '^en_' \
 	|| skip_all "no en_* locale installed (locale-gen en_US.UTF-8)"
 
-${CC:-cc} -std=gnu11 "$ROOT/test/xdnd-source.c" -o "$XDNDSRC" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/xdnd-source.c" -o "$XDNDSRC" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
 	|| skip_all "could not build test/xdnd-source.c"
 
 mkdir -p "$WMHOME/Defaults" "$WMHOME/Library/WindowMaker"
@@ -109,7 +109,7 @@ Type=Application
 Name=Scratch Term
 Name[en]=Scratch Terminal
 Comment=A throwaway terminal for the test
-Exec=/usr/bin/xterm -class ScratchTerm %F
+Exec=xterm -class ScratchTerm %F
 Icon=scratch-term
 StartupWMClass=ScratchTerm
 EOD
@@ -128,7 +128,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 fi
 
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 ${W}x${H}x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 ${W}x${H}x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {
@@ -196,7 +196,7 @@ WMSTATE="$WMHOME/Defaults/WMState"
 state_has() { grep -qF "$1" "$WMSTATE"; }
 attrs_has() { grep -qF "$1" "$WMHOME/Defaults/WMWindowAttributes"; }
 check "Command stripped of %F field code" \
-	state_has 'Command = "/usr/bin/xterm -class ScratchTerm";'
+	state_has 'Command = "xterm -class ScratchTerm";'
 check "Name derived from Exec basename and StartupWMClass" \
 	state_has "Name = xterm.ScratchTerm;"
 check "DisplayName picked the localized Name[en] over Name" \

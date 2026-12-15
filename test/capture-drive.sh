@@ -164,12 +164,12 @@ if DISPLAY=$PARENT_DISPLAY xdpyinfo >/dev/null 2>&1; then
     echo "parent display $PARENT_DISPLAY is already in use" >&2; exit 77
 fi
 note "start Xvfb $PARENT_DISPLAY and Xephyr $DPY"
-Xvfb "$PARENT_DISPLAY" -screen 0 1600x1200x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 1600x1200x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$PARENT_DISPLAY xdpyinfo >/dev/null 2>&1" \
     || fatal "Xvfb failed to start"
-Xephyr "$DPY" -screen 1024x768 -ac -noreset >>"$LOG" 2>&1 &
+DISPLAY=$PARENT_DISPLAY Xephyr "$DPY" -screen 1024x768 -ac -noreset >>"$LOG" 2>&1 &
 XEPHYR_PID=$!
 echo "$XEPHYR_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XEPHYR_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \

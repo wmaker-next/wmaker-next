@@ -113,7 +113,7 @@ for tool in Xvfb xdpyinfo xprop xdotool; do
 done
 [ -x "$ROOT/src/.libs/wmaker" ] || skip_all "wmaker not built"
 [ -x "$WMAKERMSG" ] || skip_all "util/.libs/wmakermsg not built"
-${CC:-cc} -std=gnu11 "$ROOT/test/xsettings-client.c" -o "$CLIENT" -lX11 >>"$LOG" 2>&1 \
+${CC:-cc} -std=gnu11 "$ROOT/test/xsettings-client.c" -o "$CLIENT" $(pkg-config --cflags --libs x11 2>/dev/null || echo -lX11) >>"$LOG" 2>&1 \
     || skip_all "could not build xsettings-client (needs libX11 headers)"
 
 export WMAKER_USER_ROOT="$WMHOME"

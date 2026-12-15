@@ -36,11 +36,11 @@ xdo()  {
 }
 
 wait_for() {
-    local n=$1; shift
-    while [ "$n" -gt 0 ]; do
+    wf_n=$1; shift
+    while [ "$wf_n" -gt 0 ]; do
         "$@" && return 0
         sleep 0.1
-        n=$((n - 1))
+        wf_n=$((wf_n - 1))
     done
     return 1
 }
@@ -49,7 +49,7 @@ pid_gone() { ! kill -0 "$1" 2>/dev/null; }
 # move pointer well away from any corner, then into the target corner,
 # wait past HotCornerDelay and check the action ran
 hit_corner() {
-    local x=$1 y=$2 marker=$3 what=$4
+    x=$1 y=$2 marker=$3 what=$4
     rm -f "$MARK/$marker"
     xdo mousemove $((W/2)) $((H/2)); sleep 0.1
     xdo mousemove "$x" "$y"
@@ -82,6 +82,7 @@ export WMAKER_USER_ROOT="$WMHOME"
 unset WMAKER_USER_XDG
 
 # --- Xephyr -----------------------------------------------------------------
+command -v Xephyr >/dev/null 2>&1 || { echo "SKIP: Xephyr not found"; exit 77; }
 if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     echo "display $DPY is already in use, set HOTCORNER_DRIVE_DISPLAY to a free one" >&2
     exit 77
@@ -91,7 +92,7 @@ fi
 # sends. Run it on a private headless parent whose virtual pointer
 # only moves when Xephyr mirrors a warp.
 PARENT_DISPLAY=${HOTCORNER_DRIVE_PARENT_DISPLAY:-":$(( ${DPY#:} + 1 ))"}
-Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$PARENT_DISPLAY" -screen 0 2400x1600x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PARENT_PID=$!
 echo "$XVFB_PARENT_PID" >> "$PIDFILE"
 xvfb_parent_ready() {
@@ -101,7 +102,7 @@ xvfb_parent_ready() {
 wait_for 40 xvfb_parent_ready || fail "parent Xvfb failed to start"
 
 note "start Xephyr $DPY on parent $PARENT_DISPLAY"
-Xephyr "$DPY" -display "$PARENT_DISPLAY" -screen ${W}x${H} -ac >>"$LOG" 2>&1 &
+DISPLAY=$PARENT_DISPLAY Xephyr "$DPY" -screen ${W}x${H} -ac -noreset >>"$LOG" 2>&1 &
 XEPHYR_PID=$!
 echo "$XEPHYR_PID" >> "$PIDFILE"
 xephyr_ready() {
@@ -250,8 +251,7 @@ LD_LIBRARY_PATH="$WMLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     DISPLAY=$DPY "$ROOT/util/.libs/wmakermsg" -q reconfigure >>"$LOG" 2>&1 \
     || fail "reconfigure for the repeat test failed"
 hotcorner_repeat_count() {
-    local n=0
-    local w
+    n=0
     for w in $(DISPLAY=$DPY xdotool search --class HotCornerRepeat 2>/dev/null); do
         DISPLAY=$DPY xprop -id "$w" WM_STATE 2>/dev/null | grep -q Normal && n=$((n + 1))
     done

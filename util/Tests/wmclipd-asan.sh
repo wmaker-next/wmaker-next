@@ -173,7 +173,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
 	skip_all "display $DPY is already in use"
 fi
 
-Xvfb "$DPY" -screen 0 800x600x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 800x600x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 

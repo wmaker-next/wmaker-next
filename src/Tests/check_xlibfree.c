@@ -31,6 +31,7 @@
  * stays green, like wrlib's check_xside.
  */
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +48,46 @@ static const char *artifacts[] = {
 
 static const char *top;
 static const char *src;
+
+/* OpenBSD libtool installs only the versioned library file
+ * (libWINGs.so.7.0) where GNU libtool also makes the plain
+ * .so symlink. Accept a "<name>.so." versioned sibling.
+ * Returns 0 with buf holding the resolved path, or -1. */
+static int resolve_artifact(char *buf, size_t bufsize, const char *rel)
+{
+	const char *slash;
+	DIR *dir;
+	struct dirent *ent;
+	size_t baselen, rellen;
+	char dirbuf[8192];
+
+	if (snprintf(buf, bufsize, "%s/%s", top, rel) >= (int)bufsize)
+		return -1;
+	if (access(buf, F_OK) == 0)
+		return 0;
+	rellen = strlen(rel);
+	slash = strrchr(rel, '/');
+	if (!slash || rellen < 3 || strcmp(rel + rellen - 3, ".so") != 0)
+		return -1;
+	if (snprintf(dirbuf, sizeof(dirbuf), "%s/%.*s", top,
+		     (int)(slash - rel), rel) >= (int)sizeof(dirbuf))
+		return -1;
+	dir = opendir(dirbuf);
+	if (!dir)
+		return -1;
+	baselen = strlen(slash + 1);
+	while ((ent = readdir(dir)) != NULL) {
+		if (strncmp(ent->d_name, slash + 1, baselen) == 0 &&
+		    ent->d_name[baselen] == '.' &&
+		    snprintf(buf, bufsize, "%s/%s", dirbuf,
+			     ent->d_name) < (int)bufsize) {
+			closedir(dir);
+			return 0;
+		}
+	}
+	closedir(dir);
+	return -1;
+}
 
 /* Every hit the awk/grep pipelines report is one failure. */
 
@@ -140,7 +181,7 @@ static int check_pcs(void)
 		if (access(buf, F_OK) != 0)
 			continue;
 		snprintf(cmd, sizeof(cmd),
-			 "grep -nE 'X11|libXext' '%.4000s' 2>/dev/null", buf);
+			 "grep -nE 'libX11|libXext|-lX11|-lXext|/X11/' '%.4000s' 2>/dev/null", buf);
 		f = popen(cmd, "r");
 		if (!f)
 			continue;
@@ -156,7 +197,7 @@ static int check_pcs(void)
 
 int main(void)
 {
-	char buf[8192];
+	char resolved[5][8192];
 	int i, bad = 0;
 
 	top = getenv("CHECK_XLIBFREE_TOP");
@@ -172,17 +213,16 @@ int main(void)
 	}
 
 	for (i = 0; artifacts[i]; i++) {
-		snprintf(buf, sizeof(buf), "%s/%s", top, artifacts[i]);
-		if (access(buf, F_OK) != 0) {
+		if (resolve_artifact(resolved[i], sizeof(resolved[i]),
+				     artifacts[i]) != 0) {
 			printf("SKIP: %s not built\n", artifacts[i]);
 			return 77;
 		}
 	}
 
 	for (i = 0; artifacts[i]; i++) {
-		snprintf(buf, sizeof(buf), "%s/%s", top, artifacts[i]);
-		bad += check_und(buf);
-		bad += check_needed(buf);
+		bad += check_und(resolved[i]);
+		bad += check_needed(resolved[i]);
 	}
 	bad += check_includes();
 	bad += check_pcs();

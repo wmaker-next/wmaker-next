@@ -368,10 +368,11 @@ AS_CASE(["$host"],
     dnl _XOPEN_SOURCE on the BSDs clears __BSD_VISIBLE and so hides accept4,
     dnl SOCK_CLOEXEC, SOCK_NONBLOCK, asprintf and other BSD extensions, all
     dnl of which are visible by default when no feature-test macro is set,
-    dnl so none of the BSD arms below set it
+    dnl so none of the BSD arms below set it. OpenBSD links also need
+    dnl --as-needed, without it unused libraries stay as DT_NEEDED.
     [*-*-freebsd*|*-k*bsd-gnu*],     [WM_OSDEP="bsd"   ; CPPFLAGS="$CPPFLAGS -DFREEBSD"],
     [*-*-netbsd*],                   [WM_OSDEP="bsd"   ; CPPFLAGS="$CPPFLAGS -DNETBSD"],
-    [*-*-openbsd*],                  [WM_OSDEP="bsd"   ; CPPFLAGS="$CPPFLAGS -DOPENBSD"],
+    [*-*-openbsd*],                  [WM_OSDEP="bsd"   ; CPPFLAGS="$CPPFLAGS -DOPENBSD" ; LDFLAGS="$LDFLAGS -Wl,--as-needed"],
     [*-*-dragonfly*],                [WM_OSDEP="bsd"   ; CPPFLAGS="$CPPFLAGS -DDRAGONFLYBSD"],
     [*-apple-darwin*],               [WM_OSDEP="darwin"],
     [*-*-solaris*],                  [WM_OSDEP="stub"],  dnl  solaris.c when done

@@ -78,7 +78,7 @@ msg() {
 ipc_ready() { msg -q get_version >/dev/null 2>&1; }
 
 xterm_xid() {
-	msg get_windows 2>/dev/null | sed 's/}, *{/}\n{/g' \
+	msg get_windows 2>/dev/null | awk '{gsub(/\}, *\{/, "\n{"); print}' \
 		| sed -n '/class = XTerm/{s/.*id = \(0x[0-9a-fA-F]*\);.*/\1/p;}' \
 		| head -1
 }
@@ -169,7 +169,7 @@ export XDG_RUNTIME_DIR="$RUNTIME"
 unset WMAKER_IPC_SOCKET
 
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 xvfb_ready() {

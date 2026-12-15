@@ -74,10 +74,25 @@ desktop_is() { [ "$(current_desktop)" = "$1" ]; }
 # at idle there are none (dock/clip disabled). When a menu is mapped the
 # count increases by at least 1.
 visible_or_count() {
-    DISPLAY=$DPY xdotool search --onlyvisible --name "" 2>/dev/null \
-        | while read -r wid; do
-            DISPLAY=$DPY xprop -id "$wid" _NET_WM_STATE 2>/dev/null | head -1
-        done | wc -l
+    visible_window_count
+}
+
+count_gt() { [ "$(visible_or_count)" -gt "$1" ]; }
+count_lt() { [ "$(visible_or_count)" -lt "$1" ]; }
+
+# Button3 opens the root menu; on slow hosts the press can be
+# processed after the release or dropped while wmaker is busy,
+# so retry until the OR count actually rises.
+open_root_menu() {
+	_idle=$(visible_or_count)
+	_i=0
+	while [ "$_i" -lt 10 ]; do
+		xdo mousemove 512 384; sleep 0.1
+		xdo click 3
+		wait_for 20 count_gt "$_idle" && return 0
+		_i=$((_i + 1))
+	done
+	return 1
 }
 
 for tool in Xvfb xdpyinfo xdotool xprop xterm; do
@@ -111,7 +126,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     echo "display $DPY is already in use" >&2; exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \
@@ -171,18 +186,16 @@ msg -q reconfigure || fail "reconfigure rejected"
 sleep 0.3
 
 # Open the root menu with Button3
-xdo mousemove 512 384; sleep 0.1
-xdo click 3; sleep 0.5
+open_root_menu || true
 before=$(visible_or_count)
 note "visible OR count with menu open: $before"
 check "root menu opened (visible OR count > 0)" [ "$before" -gt 0 ]
 
 # Button1 on root should close the menu with the flag
 xdo mousemove 900 600; sleep 0.1
-xdo click 1; sleep 0.5
-after=$(visible_or_count)
-note "visible OR count after Button1: $after"
-check "Button1 closes root menu with CloseRootMenu flag" [ "$after" -lt "$before" ]
+xdo click 1
+check "Button1 closes root menu with CloseRootMenu flag" \
+	wait_for 50 count_lt "$before"
 
 # --- 3. Without the flag, Button1 does not close ---------------------------
 note "restore CloseRootMenuByLeftOrRightMouseClick=NO"
@@ -191,8 +204,7 @@ msg -q reconfigure || fail "reconfigure rejected"
 sleep 0.3
 
 # Reopen the root menu
-xdo mousemove 512 384; sleep 0.1
-xdo click 3; sleep 0.5
+open_root_menu || true
 before2=$(visible_or_count)
 note "visible OR count with menu re-opened: $before2"
 check "root menu re-opened" [ "$before2" -gt 0 ]

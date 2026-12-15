@@ -119,7 +119,7 @@ start_probe() {
     rm -f "$ri_fifo"
     mkfifo "$ri_fifo"
     : > "$XIDFILE"
-    ICONIC_DRIVE_FIFO="$ri_fifo" DISPLAY=$DPY python3 "$PROBE" \
+    ICONIC_DRIVE_MODE="$2" ICONIC_DRIVE_FIFO="$ri_fifo" DISPLAY=$DPY python3 "$PROBE" \
         >"$XIDFILE" 2>>"$LOG" &
     PROBE_PID=$!
     echo "$PROBE_PID" >> "$PIDFILE"
@@ -206,7 +206,7 @@ if DISPLAY=$DPY xdpyinfo >/dev/null 2>&1; then
     exit 77
 fi
 note "start Xvfb $DPY"
-Xvfb "$DPY" -screen 0 1024x768x24 -ac >>"$LOG" 2>&1 &
+Xvfb "$DPY" -screen 0 1024x768x24 -ac -noreset >>"$LOG" 2>&1 &
 XVFB_PID=$!
 echo "$XVFB_PID" >> "$PIDFILE"
 wait_for 40 sh -c "kill -0 $XVFB_PID 2>/dev/null && DISPLAY=$DPY xdpyinfo >/dev/null 2>&1" \
@@ -231,7 +231,7 @@ EOF
 # --- 1. initially-iconic client can map itself out of iconic state ----------
 note "leg 1: WM_HINTS iconic client re-map"
 start_wmaker "$WMHOME_A"
-ICONIC_DRIVE_MODE=initial start_probe "$FIFO"
+start_probe "$FIFO" initial
 
 check "initially-iconic client is iconic" \
     wait_for 50 window_state_is "$PROBE_XID" Iconic
@@ -248,7 +248,7 @@ wait_for 20 pid_gone "$PROBE_PID" || kill -9 "$PROBE_PID" 2>/dev/null
 # --- 2. session-restored iconic window keeps its lock ------------------------
 note "leg 2: session-adopted iconic window"
 start_wmaker "$WMHOME_B"
-ICONIC_DRIVE_MODE=normal start_probe "$FIFO"
+start_probe "$FIFO" normal
 
 check "normal client maps normal" \
     wait_for 50 window_state_is "$PROBE_XID" Normal
