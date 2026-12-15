@@ -505,12 +505,12 @@ AC_FUNC_VPRINTF
 WM_FUNC_SECURE_GETENV
 AC_CHECK_FUNCS(gethostname strcasecmp strncasecmp \
 	       setsid mallinfo2 mkstemp sysconf fmemopen accept4 \
-	       memfd_create shm_mkstemp newlocale strtod_l)
+	       memfd_create shm_mkstemp newlocale uselocale strtod_l)
 dnl wstrtod() pins '.' as the decimal separator with a C locale, which
-dnl needs the POSIX.1-2008 *_l conversion pair.
-AS_IF([test "x$ac_cv_func_newlocale" = xno ||
-       test "x$ac_cv_func_strtod_l" = xno],
-      [AC_MSG_ERROR([newlocale and strtod_l are required for locale-independent parsing])])
+dnl needs newlocale. It prefers strtod_l and falls back to uselocale
+dnl plus strtod, since OpenBSD 8.0 removed strtod_l.
+AS_IF([test "x$ac_cv_func_newlocale" = xno],
+      [AC_MSG_ERROR([newlocale is required for locale-independent parsing])])
 AC_CHECK_DECLS([SHM_ANON], [], [], [[#include <sys/mman.h>]])
 AC_SEARCH_LIBS([strerror], [cposix])
 
@@ -1242,6 +1242,7 @@ WM_OPTIONAL_DEP([WSOUND], [libpipewire-0.3 sndfile], [have_pipewire],
      supported_sound="$supported_sound wmsoundd"],
     [wmsoundd],
     [BUILD_WSOUND])
+AM_CONDITIONAL([BUILD_WSOUND], [test "x$have_pipewire" = "xyes"])
 
 
 dnl ==============================================
@@ -1259,6 +1260,7 @@ WM_OPTIONAL_DEP([WTOUCH], [libinput >= 1.19 libudev], [have_libinput],
      supported_input="$supported_input wmtouchd"],
     [wmtouchd],
     [BUILD_WTOUCH])
+AM_CONDITIONAL([BUILD_WTOUCH], [test "x$have_libinput" = "xyes"])
 
 
 dnl ==============================================
@@ -1281,6 +1283,7 @@ WM_OPTIONAL_DEP([WMCOMP], [xcb-composite xcb-damage xcb-render], [have_wmcomp],
          XCB_PRESENT_LIBS=])],
     [wmcompd],
     [BUILD_WMCOMPD])
+AM_CONDITIONAL([BUILD_WMCOMPD], [test "x$have_wmcomp" = "xyes"])
 AC_SUBST(XCB_PRESENT_CFLAGS)
 AC_SUBST(XCB_PRESENT_LIBS)
 

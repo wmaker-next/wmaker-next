@@ -479,9 +479,13 @@ char *wshellquote(const char *s)
  * receives the first unconsumed character. */
 double wstrtod(const char *s, char **end)
 {
-#if defined(HAVE_STRTOD_L) && defined(HAVE_NEWLOCALE)
+#if defined(HAVE_NEWLOCALE)
 	static _Atomic(locale_t) cloc;
 	locale_t loc = atomic_load_explicit(&cloc, memory_order_acquire);
+#if defined(HAVE_USELOCALE) && !defined(HAVE_STRTOD_L)
+	locale_t previous;
+	double value;
+#endif
 
 	if (!loc) {
 		locale_t fresh = newlocale(LC_NUMERIC_MASK, "C", NULL);
@@ -496,7 +500,16 @@ double wstrtod(const char *s, char **end)
 			loc = expected;
 		}
 	}
+#if defined(HAVE_STRTOD_L)
 	return strtod_l(s, end, loc);
+#elif defined(HAVE_USELOCALE)
+	previous = uselocale(loc);
+	value = strtod(s, end);
+	uselocale(previous);
+	return value;
+#else
+	return strtod(s, end);
+#endif
 #else
 	return strtod(s, end);
 #endif
