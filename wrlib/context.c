@@ -332,9 +332,12 @@ RContext *RCreateContextXCB(xcb_connection_t *xc, int screen_number, const RCont
 
 	context->flags.use_shared_pixmap = 0;
 	if (context->attribs->use_shared_memory) {
-		xcb_shm_query_version_reply_t *r;
+		const xcb_query_extension_reply_t *ext =
+			xcb_get_extension_data(xc, &xcb_shm_id);
+		xcb_shm_query_version_reply_t *r = NULL;
 
-		r = xcb_shm_query_version_reply(xc, xcb_shm_query_version(xc), NULL);
+		if (ext && ext->present)
+			r = xcb_shm_query_version_reply(xc, xcb_shm_query_version(xc), NULL);
 		if (!r)
 			context->attribs->use_shared_memory = 0;
 		free(r);
