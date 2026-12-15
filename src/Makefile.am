@@ -235,6 +235,9 @@ endif
 if WM_OSDEP_LINUX
 wmaker_SOURCES += osdep_linux.c
 endif
+if WM_OSDEP_SUNOS
+wmaker_SOURCES += osdep_sunos.c
+endif
 if WM_OSDEP_GENERIC
 wmaker_SOURCES += osdep_stub.c
 endif

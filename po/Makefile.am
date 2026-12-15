@@ -69,6 +69,7 @@ POTFILES  = \
 	$(top_srcdir)/src/osdep_darwin.c \
 	$(top_srcdir)/src/osdep_linux.c \
 	$(top_srcdir)/src/osdep_stub.c \
+	$(top_srcdir)/src/osdep_sunos.c \
 	$(top_srcdir)/src/pixmap.c \
 	$(top_srcdir)/src/placecompute.c \
 	$(top_srcdir)/src/placement.c \

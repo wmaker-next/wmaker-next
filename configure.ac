@@ -375,11 +375,12 @@ AS_CASE(["$host"],
     [*-*-openbsd*],                  [WM_OSDEP="bsd"   ; CPPFLAGS="$CPPFLAGS -DOPENBSD" ; LDFLAGS="$LDFLAGS -Wl,--as-needed"],
     [*-*-dragonfly*],                [WM_OSDEP="bsd"   ; CPPFLAGS="$CPPFLAGS -DDRAGONFLYBSD"],
     [*-apple-darwin*],               [WM_OSDEP="darwin"],
-    [*-*-solaris*],                  [WM_OSDEP="stub"],  dnl  solaris.c when done
+    [*-*-solaris*],                  [WM_OSDEP="sunos"],
     [WM_OSDEP="stub"])
 AM_CONDITIONAL([WM_OSDEP_LINUX],   [test "x$WM_OSDEP" = "xlinux"])
 AM_CONDITIONAL([WM_OSDEP_BSD],     [test "x$WM_OSDEP" = "xbsd"])
 AM_CONDITIONAL([WM_OSDEP_DARWIN],  [test "x$WM_OSDEP" = "xdarwin"])
+AM_CONDITIONAL([WM_OSDEP_SUNOS],   [test "x$WM_OSDEP" = "xsunos"])
 AM_CONDITIONAL([WM_OSDEP_GENERIC], [test "x$WM_OSDEP" = "xstub"])
 
 
