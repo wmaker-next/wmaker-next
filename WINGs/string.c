@@ -36,6 +36,9 @@
 #include <assert.h>
 #include <ctype.h>
 #include <locale.h>
+#if defined(FREEBSD)
+#include <xlocale.h>
+#endif
 #include <stdatomic.h>
 #ifdef HAVE_BSD_STRING_H
 #include <bsd/string.h>
