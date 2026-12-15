@@ -96,6 +96,7 @@ typedef struct RCachedImage {
 	int index;
 	dev_t st_dev;
 	ino_t st_ino;
+	off_t st_size;
 	int has_id;
 } RCachedImage;
 
@@ -368,7 +369,8 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 				    && st.st_dev == RImageCache[i].st_dev
 				    && st.st_ino == RImageCache[i].st_ino
 				    && st.st_mtim.tv_sec == RImageCache[i].last_modif.tv_sec
-				    && st.st_mtim.tv_nsec == RImageCache[i].last_modif.tv_nsec) {
+				    && st.st_mtim.tv_nsec == RImageCache[i].last_modif.tv_nsec
+				    && st.st_size == RImageCache[i].st_size) {
 					RImageCache[i].last_use = time(NULL);
 					image = RCloneImage(RImageCache[i].image);
 					pthread_mutex_unlock(&RImageCacheLock);
@@ -506,6 +508,7 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 				RImageCache[i].index = index;
 				RImageCache[i].st_dev = st.st_dev;
 				RImageCache[i].st_ino = st.st_ino;
+				RImageCache[i].st_size = st.st_size;
 				RImageCache[i].has_id = has_id;
 				done = 1;
 				break;
@@ -542,6 +545,7 @@ RImage *RLoadImageAtSize(RContext *context, const char *file, int index,
 			RImageCache[oldest_idx].index = index;
 			RImageCache[oldest_idx].st_dev = st.st_dev;
 			RImageCache[oldest_idx].st_ino = st.st_ino;
+			RImageCache[oldest_idx].st_size = st.st_size;
 			RImageCache[oldest_idx].has_id = has_id;
 		}
 	}

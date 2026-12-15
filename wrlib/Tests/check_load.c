@@ -1324,27 +1324,41 @@ static void test_jxr(void)
 #endif
 }
 
-/* 8x8 solid P6, write_sample() returns a shared static buffer */
-static void write_ppm(char *path, size_t pathlen, const char *name,
-		      unsigned char r, unsigned char g, unsigned char b)
+static void write_ppm_wh(char *path, size_t pathlen, const char *name,
+			 unsigned int w, unsigned int h,
+			 unsigned char r, unsigned char g, unsigned char b)
 {
-	unsigned char blob[16 + 8 * 8 * 3];
-	size_t n, i;
+	unsigned char *blob;
+	size_t n, i, cap;
 
-	n = (size_t)snprintf((char *)blob, sizeof(blob), "P6\n8 8\n255\n");
-	for (i = 0; i < 8 * 8; i++) {
+	cap = 32 + (size_t)w * h * 3;
+	blob = malloc(cap);
+	if (!blob) {
+		perror("malloc");
+		exit(2);
+	}
+	n = (size_t)snprintf((char *)blob, cap, "P6\n%u %u\n255\n", w, h);
+	for (i = 0; i < (size_t)w * h; i++) {
 		blob[n++] = r;
 		blob[n++] = g;
 		blob[n++] = b;
 	}
 	snprintf(path, pathlen, "%s", write_sample(name, blob, n));
+	free(blob);
+}
+
+/* 8x8 solid P6, write_sample() returns a shared static buffer */
+static void write_ppm(char *path, size_t pathlen, const char *name,
+		      unsigned char r, unsigned char g, unsigned char b)
+{
+	write_ppm_wh(path, pathlen, name, 8, 8, r, g, b);
 }
 
 /* Decode cache tests. RReleaseCache() forces init_cache() to re-read
  * the pinned environment (it snapshots lazily) */
 static void test_cache(void)
 {
-	char pa[256], pb[256], pc[256], pd[256];
+	char pa[256], pb[256], pc[256], pd[256], pe[256];
 	char oe_buf[32], op_buf[32];
 	char fdpath[64];
 	struct stat st;
@@ -1399,6 +1413,21 @@ static void test_cache(void)
 	img = load_noctx(pb);
 	CHECK(img != NULL);
 	CHECK(img && img->data[0] == 0 && img->data[1] == 0 && img->data[2] == 255);
+	RReleaseImage(img);
+
+	write_ppm_wh(pe, sizeof(pe), "cache-e.ppm", 8, 8, 255, 255, 0);
+	img = load_noctx(pe);
+	CHECK(img != NULL && img->width == 8 && img->height == 8);
+	CHECK(img && img->data[0] == 255 && img->data[1] == 255 && img->data[2] == 0);
+	RReleaseImage(img);
+	CHECK(stat(pe, &st) == 0);
+	write_ppm_wh(pe, sizeof(pe), "cache-e.ppm", 4, 4, 0, 255, 255);
+	touch[0] = st.st_mtim;
+	touch[1] = touch[0];
+	CHECK(utimensat(AT_FDCWD, pe, touch, 0) == 0);
+	img = load_noctx(pe);
+	CHECK(img != NULL && img->width == 4 && img->height == 4);
+	CHECK(img && img->data[0] == 0 && img->data[1] == 255 && img->data[2] == 255);
 	RReleaseImage(img);
 
 	/* cycle the LRU past the three-entry bound, then re-verify each
