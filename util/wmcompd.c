@@ -5861,9 +5861,11 @@ int main(int argc, char **argv)
 	g.present_major_opcode = -1;
 	g.xfixes_event_base = -1;
 	g.randr_event_base = -1;
+#ifdef HAVE_INOTIFY
 	g.inotify_fd = -1;
 	g.inotify_wd_user = -1;
 	g.inotify_wd_global = -1;
+#endif
 	wmc_shadow_cache_init(&g.shadow_cache);
 	wmc_config_defaults(&g.cfg);
 
