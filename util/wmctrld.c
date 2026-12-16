@@ -1881,20 +1881,24 @@ static int dbusReadMetadata(DBusConnection *conn, const char *dest, MediaState *
 					const char *text;
 
 					dbus_message_iter_get_basic(&value, &text);
+					wfree(state->title);
 					state->title = wstrdup(text);
 				} else if (strcmp(key, "xesam:album") == 0 &&
 					   dbus_message_iter_get_arg_type(&value) == DBUS_TYPE_STRING) {
 					const char *text;
 
 					dbus_message_iter_get_basic(&value, &text);
+					wfree(state->album);
 					state->album = wstrdup(text);
 				} else if (strcmp(key, "xesam:artist") == 0) {
+					wfree(state->artist);
 					state->artist = readArtistValue(&value);
 				} else if (strcmp(key, "mpris:artUrl") == 0 &&
 					   dbus_message_iter_get_arg_type(&value) == DBUS_TYPE_STRING) {
 					const char *text;
 
 					dbus_message_iter_get_basic(&value, &text);
+					wfree(state->art_url);
 					state->art_url = wstrdup(text);
 				}
 				dbus_message_iter_next(&array);
