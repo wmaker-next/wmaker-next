@@ -33,7 +33,7 @@ typedef void (WDeathHandler)(pid_t pid, unsigned int status, void *cdata);
 
 noreturn void EventLoop(void);
 void DispatchEvent(xcb_generic_event_t *event);
-bool wEventIsSyntheticKeyButton(const xcb_generic_event_t *event);
+bool wEventIsSyntheticInput(const xcb_generic_event_t *event);
 void ProcessPendingEvents(void);
 WMagicNumber wAddDeathHandler(pid_t pid, WDeathHandler *callback, void *cdata,
 			      const char *source, int slot);

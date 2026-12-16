@@ -2018,7 +2018,7 @@ void wMenuScroll(WMenu *menu)
 		WMNextEvent(wdisp->conn, &ev);
 		if (!ev)
 			break;
-		if (wEventIsSyntheticKeyButton(ev))
+		if (wEventIsSyntheticInput(ev))
 			continue;
 		switch ((ev->response_type & 0x7f)) {
 		case XCB_ENTER_NOTIFY:

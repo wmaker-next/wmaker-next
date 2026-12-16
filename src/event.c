@@ -408,13 +408,14 @@ void wRefreshKeybindings(void)
 	wRereadKeybindings();
 }
 
-bool wEventIsSyntheticKeyButton(const xcb_generic_event_t *event)
+bool wEventIsSyntheticInput(const xcb_generic_event_t *event)
 {
 	unsigned int type = event->response_type & 0x7f;
 
 	return (event->response_type & 0x80) &&
 	       (type == XCB_KEY_PRESS || type == XCB_KEY_RELEASE ||
-		type == XCB_BUTTON_PRESS || type == XCB_BUTTON_RELEASE);
+		type == XCB_BUTTON_PRESS || type == XCB_BUTTON_RELEASE ||
+		type == XCB_MOTION_NOTIFY);
 }
 
 void DispatchEvent(xcb_generic_event_t *event)
@@ -455,7 +456,7 @@ void DispatchEvent(xcb_generic_event_t *event)
 
 	/* XSendEvent forgeries must not drive bindings or button
 	 * actions. Legitimately synthetic protocol traffic passes */
-	if (wEventIsSyntheticKeyButton(event))
+	if (wEventIsSyntheticInput(event))
 		return;
 
 	wSaveTimestamp(event);

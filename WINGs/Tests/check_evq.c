@@ -566,14 +566,14 @@ static void test_synthetic_take_skip(void)
 	      && e->full_sequence == 3);
 	free(e);
 	e = NULL;
-	CHECK(WXEvqTakeMask(NULL, XCB_EVENT_MASK_BUTTON_MOTION, XCB_NONE, &e)
-	      && e->full_sequence == 4);
-	free(e);
-	e = NULL;
+	CHECK(!WXEvqTakeMask(NULL, XCB_EVENT_MASK_BUTTON_MOTION, XCB_NONE, &e));
 	CHECK(WXEvqNext(NULL, &e) && e->full_sequence == 1);
 	free(e);
 	e = NULL;
 	CHECK(WXEvqNext(NULL, &e) && e->full_sequence == 2);
+	free(e);
+	e = NULL;
+	CHECK(WXEvqNext(NULL, &e) && e->full_sequence == 4);
 	free(e);
 	e = NULL;
 	CHECK(!WXEvqPending(NULL));

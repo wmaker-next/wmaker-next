@@ -335,13 +335,14 @@ void WXEvqPutBack(xcb_generic_event_t *event)
 		evq_tail = n;
 }
 
-static bool syntheticKeyOrButton(const xcb_generic_event_t *e)
+static bool syntheticInput(const xcb_generic_event_t *e)
 {
 	unsigned int type = e->response_type & 0x7f;
 
 	return (e->response_type & 0x80) &&
 	       (type == XCB_KEY_PRESS || type == XCB_KEY_RELEASE ||
-		type == XCB_BUTTON_PRESS || type == XCB_BUTTON_RELEASE);
+		type == XCB_BUTTON_PRESS || type == XCB_BUTTON_RELEASE ||
+		type == XCB_MOTION_NOTIFY);
 }
 
 static bool takeMatching(WXEvqNode **pp, xcb_generic_event_t **event_ret)
@@ -377,7 +378,7 @@ bool WXEvqTakeMask(xcb_connection_t *dpy, uint32_t mask, xcb_window_t window,
 
 	for (pp = &evq_head; *pp; pp = &(*pp)->next) {
 		xcb_generic_event_t *e = (*pp)->xe;
-		if (syntheticKeyOrButton(e))
+		if (syntheticInput(e))
 			continue;
 		if ((W_MaskForEventType(e->response_type & 0x7f) & mask) == 0)
 			continue;
@@ -401,7 +402,7 @@ bool WXEvqTakeTyped(xcb_connection_t *dpy, int type, xcb_window_t window,
 
 	for (pp = &evq_head; *pp; pp = &(*pp)->next) {
 		xcb_generic_event_t *e = (*pp)->xe;
-		if (syntheticKeyOrButton(e))
+		if (syntheticInput(e))
 			continue;
 		if ((e->response_type & 0x7f) != type)
 			continue;
