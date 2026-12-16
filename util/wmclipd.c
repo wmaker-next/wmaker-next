@@ -1296,6 +1296,16 @@ static xcb_window_t selection_owner(xcb_atom_t selection)
 	return owner;
 }
 
+static int same_x_client(xcb_window_t a, xcb_window_t b)
+{
+	uint32_t mask;
+
+	if (a == b)
+		return 1;
+	mask = xcb_get_setup(xc)->resource_id_mask;
+	return ((uint32_t)a & ~mask) == ((uint32_t)b & ~mask);
+}
+
 static int claim_selection(xcb_atom_t selection, ClipBuffer *buf,
 			   xcb_timestamp_t timestamp)
 {
@@ -3051,6 +3061,10 @@ static void execute_save_targets(const xcb_selection_request_event_t *req,
 		deferred_clipboard_time = ts;
 		goto finish;
 	}
+	/* a daemon owned clipboard has nothing left to snapshot */
+	if (source_owner != owner_window &&
+	    !same_x_client(req->requestor, source_owner))
+		goto finish;
 	if (req->property != XCB_ATOM_NONE) {
 		ck = xcb_get_property(xc, 0, req->requestor, req->property,
 				      XCB_ATOM_ATOM, 0,

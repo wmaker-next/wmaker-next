@@ -438,6 +438,7 @@ static int saver_overlong;
 static int saver_trickle_delay_ms;
 static int saver_block_png;
 static const char *saver_block_file;
+static const char *saver_trigger_path;
 static int saver_block_done;
 static int saver_reacquire;
 static int saver_reacquired;
@@ -946,6 +947,9 @@ static void serve_saver_request(xcb_selection_request_event_t *req)
 	fflush(stdout);
 }
 
+static void saver_poll_trigger(void);
+static void saver_save_notify(const xcb_selection_notify_event_t *ev);
+
 static int serve_saver(const char *mode, const char *block_file)
 {
 	xcb_generic_event_t *ev;
@@ -953,6 +957,7 @@ static int serve_saver(const char *mode, const char *block_file)
 
 	saver_configure(mode);
 	saver_block_file = block_file;
+	saver_trigger_path = getenv("CLIPTEST_SAVE_TRIGGER");
 	xcb_set_selection_owner(xc, win, atom_clipboard,
 				XCB_TIME_CURRENT_TIME);
 	if (saver_reacquire)
@@ -966,9 +971,15 @@ static int serve_saver(const char *mode, const char *block_file)
 	printf("saver ready win=0x%x\n", (unsigned int)win);
 	fflush(stdout);
 	for (;;) {
-		ev = xcb_wait_for_event(xc);
-		if (!ev)
-			return 4;
+		ev = xcb_poll_for_event(xc);
+		if (!ev) {
+			if (xcb_connection_has_error(xc))
+				return 4;
+			xcb_flush(xc);
+			saver_poll_trigger();
+			usleep(20000);
+			continue;
+		}
 		if ((ev->response_type & 0x7f) == XCB_SELECTION_REQUEST) {
 			serve_saver_request(
 				(xcb_selection_request_event_t *)ev);
@@ -997,6 +1008,10 @@ static int serve_saver(const char *mode, const char *block_file)
 					fflush(stdout);
 				}
 			}
+		} else if ((ev->response_type & 0x7f) ==
+			   XCB_SELECTION_NOTIFY) {
+			saver_save_notify(
+				(const xcb_selection_notify_event_t *)ev);
 		} else if ((ev->response_type & 0x7f) ==
 			   XCB_DESTROY_NOTIFY) {
 			if (meta_transfer.active &&
@@ -1340,6 +1355,189 @@ static int request_save_duplicate_overflow(void)
 	printf("duplicate overflow refused count=%d\n", refused);
 	fflush(stdout);
 	return 0;
+}
+
+#define SAVER_SAVE_MAX 16
+
+typedef struct {
+	char tag[64];
+	xcb_timestamp_t time;
+} SaverPendingSave;
+
+static SaverPendingSave saver_pending[SAVER_SAVE_MAX];
+static int saver_pending_count;
+
+static void saver_pending_add(const char *tag, xcb_timestamp_t ts)
+{
+	if (saver_pending_count >= SAVER_SAVE_MAX)
+		return;
+	snprintf(saver_pending[saver_pending_count].tag,
+		 sizeof(saver_pending[saver_pending_count].tag), "%s", tag);
+	saver_pending[saver_pending_count].time = ts;
+	saver_pending_count++;
+}
+
+static void saver_send_convert(const char *tag, xcb_atom_t property,
+			       xcb_timestamp_t ts)
+{
+	saver_pending_add(tag, ts);
+	xcb_convert_selection(xc, win, atom_clipboard_manager,
+			      atom_save_targets, property, ts);
+	xcb_flush(xc);
+	printf("saver save %s sent\n", tag);
+	fflush(stdout);
+}
+
+static void saver_send_synthetic(const char *tag, xcb_atom_t property)
+{
+	union {
+		xcb_selection_request_event_t event;
+		char bytes[32];
+	} message;
+	xcb_window_t mgr;
+	xcb_generic_error_t *error;
+
+	mgr = selection_owner(atom_clipboard_manager);
+	if (!mgr) {
+		printf("saver save %s rc=10\n", tag);
+		fflush(stdout);
+		return;
+	}
+	memset(&message, 0, sizeof(message));
+	message.event.response_type = XCB_SELECTION_REQUEST | 0x80;
+	message.event.owner = mgr;
+	message.event.requestor = win;
+	message.event.selection = atom_clipboard_manager;
+	message.event.target = atom_save_targets;
+	message.event.property = property;
+	message.event.time = XCB_TIME_CURRENT_TIME;
+	saver_pending_add(tag, XCB_TIME_CURRENT_TIME);
+	error = xcb_request_check(xc,
+		xcb_send_event_checked(xc, 0, mgr, 0, message.bytes));
+	free(error);
+	xcb_flush(xc);
+	printf("saver save %s sent\n", tag);
+	fflush(stdout);
+}
+
+static void saver_save_notify(const xcb_selection_notify_event_t *ev)
+{
+	int i, idx, rc;
+
+	if (ev->selection != atom_clipboard_manager ||
+	    ev->target != atom_save_targets || saver_pending_count == 0)
+		return;
+	idx = 0;
+	for (i = 0; i < saver_pending_count; i++) {
+		if (saver_pending[i].time == ev->time) {
+			idx = i;
+			break;
+		}
+	}
+	if (ev->property == XCB_ATOM_NONE)
+		rc = 10;
+	else
+		rc = verify_null_property(ev->property) ? 0 : 11;
+	printf("saver save %s rc=%d\n", saver_pending[idx].tag, rc);
+	fflush(stdout);
+	for (i = idx + 1; i < saver_pending_count; i++)
+		saver_pending[i - 1] = saver_pending[i];
+	saver_pending_count--;
+}
+
+static void saver_poll_trigger(void)
+{
+	char buf[2048];
+	char tagbuf[64];
+	char *saveptr, *tag, *kind, *arg, *extra;
+	FILE *f;
+	uint32_t bytes32[1];
+	char t2[80];
+	xcb_timestamp_t ts[6];
+	int i, j, bad_kind, seen;
+
+	if (!saver_trigger_path)
+		return;
+	f = fopen(saver_trigger_path, "r");
+	if (!f)
+		return;
+	if (!fgets(buf, sizeof(buf), f)) {
+		fclose(f);
+		unlink(saver_trigger_path);
+		return;
+	}
+	fclose(f);
+	unlink(saver_trigger_path);
+	tag = strtok_r(buf, " \t\r\n", &saveptr);
+	kind = strtok_r(NULL, " \t\r\n", &saveptr);
+	arg = strtok_r(NULL, " \t\r\n", &saveptr);
+	extra = strtok_r(NULL, " \t\r\n", &saveptr);
+	if (!tag || !kind)
+		return;
+	snprintf(tagbuf, sizeof(tagbuf), "%s", tag);
+	tag = tagbuf;
+	if (strcmp(kind, "prop") == 0 && arg) {
+		set_save_property(arg);
+		saver_send_convert(tag, atom_property, XCB_TIME_CURRENT_TIME);
+	} else if (strcmp(kind, "none") == 0) {
+		saver_send_convert(tag, XCB_ATOM_NONE, XCB_TIME_CURRENT_TIME);
+	} else if (strcmp(kind, "badprop") == 0 && arg) {
+		bad_kind = strcmp(arg, "string") == 0 ? 1 :
+			   strcmp(arg, "atom8") == 0 ? 2 : 3;
+		if (bad_kind == 1) {
+			xcb_change_property(xc, XCB_PROP_MODE_REPLACE, win,
+					    atom_property, XCB_ATOM_STRING, 8, 1,
+					    "x");
+		} else if (bad_kind == 2) {
+			bytes32[0] = atom_utf8;
+			xcb_change_property(xc, XCB_PROP_MODE_REPLACE, win,
+					    atom_property, XCB_ATOM_ATOM, 8, 4,
+					    bytes32);
+		} else {
+			xcb_change_property(xc, XCB_PROP_MODE_REPLACE, win,
+					    atom_property, XCB_ATOM_ATOM, 32, 0,
+					    NULL);
+		}
+		xcb_flush(xc);
+		saver_send_convert(tag, atom_property, XCB_TIME_CURRENT_TIME);
+	} else if (strcmp(kind, "synthetic") == 0 && arg) {
+		set_save_property(arg);
+		saver_send_synthetic(tag, atom_property);
+	} else if (strcmp(kind, "duplicate") == 0 && arg) {
+		set_save_property(arg);
+		for (i = 0; i < 6; i++) {
+			snprintf(t2, sizeof(t2), "%s%d", tag, i);
+			saver_send_convert(t2, atom_property,
+					   XCB_TIME_CURRENT_TIME);
+		}
+	} else if (strcmp(kind, "burst") == 0 && arg && extra) {
+		for (i = 0; i < 6; i++) {
+			ts[i] = acquire_test_timestamp();
+			for (;;) {
+				seen = 0;
+				for (j = 0; j < i; j++) {
+					if (ts[j] == ts[i])
+						seen = 1;
+				}
+				if (!seen)
+					break;
+				usleep(3000);
+				ts[i] = acquire_test_timestamp();
+			}
+		}
+		set_save_property(arg);
+		saver_send_convert(tag, atom_property, ts[0]);
+		snprintf(t2, sizeof(t2), "%s-f1", tag);
+		saver_send_convert(t2, XCB_ATOM_NONE, ts[1]);
+		snprintf(t2, sizeof(t2), "%s-f2", tag);
+		saver_send_convert(t2, XCB_ATOM_NONE, ts[2]);
+		snprintf(t2, sizeof(t2), "%s-f3", tag);
+		saver_send_convert(t2, XCB_ATOM_NONE, ts[3]);
+		snprintf(t2, sizeof(t2), "%s-f4", tag);
+		saver_send_convert(t2, XCB_ATOM_NONE, ts[4]);
+		snprintf(t2, sizeof(t2), "%s-over", tag);
+		saver_send_convert(t2, XCB_ATOM_NONE, ts[5]);
+	}
 }
 
 static int read_selection_to_file(const char *sel_name,

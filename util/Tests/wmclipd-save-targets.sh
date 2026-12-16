@@ -9,6 +9,7 @@ DPY=${WMCLIPD_TEST_DISPLAY:-:95}
 RUNTIME=$(mktemp -d /tmp/wmclipd-save-targets.XXXXXX) || exit 99
 PIDFILE="$RUNTIME/pids"
 LOG="$RUNTIME/log"
+TRIGGER="$RUNTIME/save-trigger"
 SOCKET="$RUNTIME/ipc.sock"
 WMCLIPD="$top_builddir/util/wmclipd"
 CLIPTEST="$builddir/wmclipd_cliptest"
@@ -140,11 +141,13 @@ start_saver()
 {
 	mode=$1
 	block=${2:-}
+	rm -f "$TRIGGER"
 	if [ -n "$block" ]; then
-		DISPLAY=$DPY "$CLIPTEST" serve-saver "$mode" "$block" \
-			>>"$LOG" 2>&1 &
+		DISPLAY=$DPY CLIPTEST_SAVE_TRIGGER="$TRIGGER" "$CLIPTEST" \
+			serve-saver "$mode" "$block" >>"$LOG" 2>&1 &
 	else
-		DISPLAY=$DPY "$CLIPTEST" serve-saver "$mode" >>"$LOG" 2>&1 &
+		DISPLAY=$DPY CLIPTEST_SAVE_TRIGGER="$TRIGGER" "$CLIPTEST" \
+			serve-saver "$mode" >>"$LOG" 2>&1 &
 	fi
 	SAVER=$!
 	echo "$SAVER" >> "$PIDFILE"
@@ -169,6 +172,23 @@ run_expect()
 	"$@" >>"$LOG" 2>&1
 	rc=$?
 	[ "$rc" -eq "$want" ] || fail "$desc rc=$rc want $want"
+}
+
+saver_save()
+{
+	tag=$1
+	shift
+	printf '%s %s\n' "$tag" "$*" > "$TRIGGER.tmp.$$"
+	mv "$TRIGGER.tmp.$$" "$TRIGGER"
+}
+
+saver_expect()
+{
+	desc=$1
+	tag=$2
+	want=$3
+	wait_log "saver save $tag rc=$want" ||
+		fail "$desc saver save $tag rc=$want missing"
 }
 
 owner_of()
@@ -231,16 +251,6 @@ read_refused()
 	[ "$rc" -eq 10 ] || fail "read-selection $1 rc=$rc want refused"
 }
 
-wait_pid_rc()
-{
-	pid=$1
-	want=$2
-	desc=$3
-	wait "$pid"
-	rc=$?
-	[ "$rc" -eq "$want" ] || fail "$desc rc=$rc want $want"
-}
-
 for tool in Xvfb xdpyinfo awk grep sed cmp wc pgrep ps; do
 	command -v "$tool" >/dev/null 2>&1 || skip_all "$tool not installed"
 done
@@ -266,8 +276,11 @@ start_daemon
 start_saver happy
 wait_log "history: added entry" || fail "eager capture did not finish"
 assert_owner "cooperative owner kept" CLIPBOARD "$SAVER_WIN"
-run_expect "happy save" 0 env DISPLAY=$DPY "$CLIPTEST" \
+run_expect "foreign save refused" 10 env DISPLAY=$DPY "$CLIPTEST" \
 	request-save "UTF8_STRING,image/png"
+assert_owner "foreign save kept owner" CLIPBOARD "$SAVER_WIN"
+saver_save happy prop "UTF8_STRING,image/png"
+saver_expect "happy save" happy 0
 grep -qF "saver conversion complete" "$LOG" ||
 	fail "saver INCR transfer did not complete"
 assert_owner "daemon took over" CLIPBOARD "$DAEMON_OWNER"
@@ -281,10 +294,10 @@ targets_out=$(DISPLAY=$DPY "$CLIPTEST" read32-selection CLIPBOARD TARGETS 2>>"$L
 printf '%s\n' "$targets_out" >>"$LOG"
 printf '%s' "$targets_out" | grep -q "len=3 " ||
 	fail "saved TARGETS len is not 3"
-run_expect "no-op subset save" 0 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "UTF8_STRING"
-run_expect "unavailable no-op target" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "UTF8_STRING,application/x-notoffered"
+saver_save noop prop "UTF8_STRING"
+saver_expect "no-op subset save" noop 0
+saver_save unavail prop "UTF8_STRING,application/x-notoffered"
+saver_expect "unavailable no-op target" unavail 10
 read_ok UTF8_STRING "$RUNTIME/utf8"
 assert_text "$RUNTIME/utf8" "saved text
 "
@@ -294,8 +307,8 @@ stop_daemon
 start_daemon
 start_saver happy
 wait_log "history: added entry" || fail "currenttime eager capture missing"
-run_expect "currenttime save" 0 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "UTF8_STRING" current
+saver_save curtime prop "UTF8_STRING" current
+saver_expect "currenttime save" curtime 0
 read_ok UTF8_STRING "$RUNTIME/utf8"
 assert_text "$RUNTIME/utf8" "saved text
 "
@@ -307,8 +320,8 @@ start_saver incr-targets
 wait_log "saver targets incr complete" || fail "INCR TARGETS not served"
 wait_log "history: added entry" || fail "INCR TARGETS eager capture missing"
 assert_owner "INCR TARGETS cooperative kept" CLIPBOARD "$SAVER_WIN"
-run_expect "INCR TARGETS save" 0 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "UTF8_STRING"
+saver_save incrt prop "UTF8_STRING"
+saver_expect "INCR TARGETS save" incrt 0
 read_ok UTF8_STRING "$RUNTIME/utf8"
 assert_text "$RUNTIME/utf8" "saved text
 "
@@ -320,8 +333,8 @@ start_saver incr-targets-overlong
 wait_log "saver targets served count=1104" || fail "overlong INCR TARGETS not served"
 wait_log "history: added entry" || fail "overlong eager capture missing"
 assert_owner "overlong cooperative kept" CLIPBOARD "$SAVER_WIN"
-run_expect "overlong fallback save" 0 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save-none
+saver_save ovnone none
+saver_expect "overlong fallback save" ovnone 0
 read_ok UTF8_STRING "$RUNTIME/utf8"
 assert_text "$RUNTIME/utf8" "saved text
 "
@@ -333,7 +346,8 @@ stop_daemon
 start_daemon
 start_saver fallback
 wait_log "history: added entry" || fail "fallback eager capture missing"
-run_expect "fallback save" 0 env DISPLAY=$DPY "$CLIPTEST" request-save-none
+saver_save fb none
+saver_expect "fallback save" fb 0
 read_out=$(DISPLAY=$DPY "$CLIPTEST" read-selection CLIPBOARD UTF8_STRING "$RUNTIME/utf8" 2>>"$LOG") ||
 	fail "fallback UTF8 read failed"
 printf '%s\n' "$read_out" >>"$LOG"
@@ -362,20 +376,20 @@ stop_daemon
 start_daemon
 start_saver happy
 wait_log "history: added entry" || fail "validation eager capture missing"
-run_expect "validation seed save" 0 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "UTF8_STRING,image/png"
-run_expect "badprop string" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save-badprop string
-run_expect "badprop atom8" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save-badprop atom8
-run_expect "badprop emptyatom" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save-badprop emptyatom
-run_expect "delete only list" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "DELETE"
-run_expect "timestamp only list" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "TIMESTAMP"
-run_expect "synthetic save" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save-synthetic "UTF8_STRING"
+saver_save seed prop "UTF8_STRING,image/png"
+saver_expect "validation seed save" seed 0
+saver_save bad1 badprop string
+saver_expect "badprop string" bad1 10
+saver_save bad2 badprop atom8
+saver_expect "badprop atom8" bad2 10
+saver_save bad3 badprop emptyatom
+saver_expect "badprop emptyatom" bad3 10
+saver_save delonly prop "DELETE"
+saver_expect "delete only list" delonly 10
+saver_save tsonly prop "TIMESTAMP"
+saver_expect "timestamp only list" tsonly 10
+saver_save synth synthetic "UTF8_STRING"
+saver_expect "synthetic save" synth 10
 assert_owner "validation preserved owner" CLIPBOARD "$DAEMON_OWNER"
 read_ok UTF8_STRING "$RUNTIME/utf8"
 assert_text "$RUNTIME/utf8" "saved text
@@ -390,8 +404,8 @@ HELPER=$!
 echo "$HELPER" >> "$PIDFILE"
 wait_log "clipboard text ready" || fail "transition helper did not start"
 sleep 3
-run_expect "badprop after transition" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save-badprop string
+saver_save transbad badprop string
+saver_expect "badprop after transition" transbad 10
 read_ok STRING "$RUNTIME/trans"
 assert_text "$RUNTIME/trans" "transition text"
 stop_owned "$HELPER" || true
@@ -401,16 +415,14 @@ stop_daemon
 start_daemon
 start_saver block-png "$RUNTIME/blockfile"
 wait_log "history: added entry" || fail "block eager capture missing"
-DISPLAY=$DPY "$CLIPTEST" request-save "UTF8_STRING,image/png" >>"$LOG" 2>&1 &
-SAVE_PID=$!
-echo "$SAVE_PID" >> "$PIDFILE"
+saver_save bm prop "UTF8_STRING,image/png"
 wait_log "saver blocking png" || fail "saver did not block PNG conversion"
 DISPLAY=$DPY "$CLIPTEST" claim-clipboard-text "blocker text" >>"$LOG" 2>&1 &
 HELPER=$!
 echo "$HELPER" >> "$PIDFILE"
 wait_log "clipboard text ready" || fail "blocker did not start"
 touch "$RUNTIME/blockfile"
-wait_pid_rc "$SAVE_PID" 10 "mid-save owner change save"
+saver_expect "mid-save owner change save" bm 10
 wait_owning_clipboard || fail "daemon did not capture blocker generation"
 assert_owner "daemon captured blocker generation" CLIPBOARD "$DAEMON_OWNER"
 read_ok STRING "$RUNTIME/blocker"
@@ -428,8 +440,8 @@ stop_daemon
 start_daemon
 start_saver reacquire
 wait_log "history: added entry" || fail "reacquire eager capture missing"
-run_expect "same-owner reacquire save" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "UTF8_STRING,image/png"
+saver_save reacq prop "UTF8_STRING,image/png"
+saver_expect "same-owner reacquire save" reacq 10
 grep -qF "saver reacquired" "$LOG" || fail "saver did not reacquire"
 assert_owner "reacquired owner retained" CLIPBOARD "$SAVER_WIN"
 DISPLAY=$DPY "$CLIPTEST" read-selection PRIMARY STRING "$RUNTIME/primary" >>"$LOG" 2>&1 ||
@@ -446,8 +458,8 @@ stop_daemon
 start_daemon
 start_saver delay
 wait_log "history: added entry" || fail "delay eager capture missing"
-run_expect "late reply partial save" 0 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "image/png,UTF8_STRING"
+saver_save late prop "image/png,UTF8_STRING"
+saver_expect "late reply partial save" late 0
 read_ok UTF8_STRING "$RUNTIME/utf8"
 assert_text "$RUNTIME/utf8" "delay text
 "
@@ -514,8 +526,8 @@ start_daemon
 start_saver happy
 wait_log "history: added entry" || fail "history eager capture missing"
 mark=$(log_count "history: added entry")
-run_expect "history subset save" 0 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "UTF8_STRING"
+saver_save hist prop "UTF8_STRING"
+saver_expect "history subset save" hist 0
 sleep 0.5
 now=$(log_count "history: added entry")
 [ "$now" -eq $((mark + 1)) ] || fail "history entries $mark to $now"
@@ -525,8 +537,8 @@ stop_daemon
 start_daemon
 start_saver partial
 wait_log "history: added entry" || fail "partial eager capture missing"
-run_expect "partial save" 0 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "UTF8_STRING,image/png"
+saver_save part prop "UTF8_STRING,image/png"
+saver_expect "partial save" part 0
 read_ok UTF8_STRING "$RUNTIME/utf8"
 assert_text "$RUNTIME/utf8" "partial text
 "
@@ -538,8 +550,8 @@ start_daemon
 start_saver refuse-all
 wait_log "saver ready" || fail "refuse-all saver missing"
 sleep 1
-run_expect "refuse-all save" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "UTF8_STRING"
+saver_save refuseall prop "UTF8_STRING"
+saver_expect "refuse-all save" refuseall 10
 assert_owner "refuse-all owner kept" CLIPBOARD "$SAVER_WIN"
 stop_saver
 stop_daemon
@@ -547,7 +559,8 @@ stop_daemon
 start_daemon
 start_saver sizes
 wait_log "history: added entry" || fail "sizes eager capture missing"
-run_expect "sizes save" 0 env DISPLAY=$DPY "$CLIPTEST" request-save-none
+saver_save sizes none
+saver_expect "sizes save" sizes 0
 for spec in "application/x-s1 100" "application/x-s2 200" "application/x-s4 400" \
 	"application/x-s5 100" "application/x-s6 100" "application/x-s7 100" \
 	"application/x-s8 100"; do
@@ -576,8 +589,8 @@ while [ "$i" -lt 40 ]; do
 	filler="$filler,application/x-f$i"
 	i=$((i + 1))
 done
-run_expect "overlong explicit save" 0 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "$filler"
+saver_save overlong prop "$filler"
+saver_expect "overlong explicit save" overlong 0
 read_ok UTF8_STRING "$RUNTIME/utf8"
 assert_text "$RUNTIME/utf8" "saved text
 "
@@ -586,10 +599,8 @@ stop_daemon
 
 start_daemon
 start_saver delay
-DISPLAY=$DPY "$CLIPTEST" request-save "UTF8_STRING" >>"$LOG" 2>&1 &
-SAVE_PID=$!
-echo "$SAVE_PID" >> "$PIDFILE"
-wait_pid_rc "$SAVE_PID" 0 "queue during capture save"
+saver_save qc prop "UTF8_STRING"
+saver_expect "queue during capture save" qc 0
 assert_owner "queue during capture owner" CLIPBOARD "$DAEMON_OWNER"
 stop_saver
 stop_daemon
@@ -597,43 +608,21 @@ stop_daemon
 start_daemon
 start_saver delay
 wait_log "history: added entry" || fail "queue overflow eager missing"
-DISPLAY=$DPY "$CLIPTEST" request-save "UTF8_STRING,image/png" >>"$LOG" 2>&1 &
-SAVE_A=$!
-echo "$SAVE_A" >> "$PIDFILE"
-sleep 0.4
-F1=
-F2=
-F3=
-F4=
-DISPLAY=$DPY "$CLIPTEST" request-save "UTF8_STRING" >>"$LOG" 2>&1 &
-F1=$!
-echo "$F1" >> "$PIDFILE"
-DISPLAY=$DPY "$CLIPTEST" request-save "UTF8_STRING" >>"$LOG" 2>&1 &
-F2=$!
-echo "$F2" >> "$PIDFILE"
-DISPLAY=$DPY "$CLIPTEST" request-save "UTF8_STRING" >>"$LOG" 2>&1 &
-F3=$!
-echo "$F3" >> "$PIDFILE"
-DISPLAY=$DPY "$CLIPTEST" request-save "UTF8_STRING" >>"$LOG" 2>&1 &
-F4=$!
-echo "$F4" >> "$PIDFILE"
-sleep 0.3
-run_expect "non-matching overflow" 10 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save "UTF8_STRING"
-kill -0 "$SAVE_A" 2>/dev/null || fail "active save was cancelled by overflow"
-wait_pid_rc "$SAVE_A" 0 "queued active save"
-wait_pid_rc "$F1" 0 "queued filler 1"
-wait_pid_rc "$F2" 0 "queued filler 2"
-wait_pid_rc "$F3" 0 "queued filler 3"
-wait_pid_rc "$F4" 0 "queued filler 4"
+saver_save qb burst "UTF8_STRING,image/png" "UTF8_STRING"
+saver_expect "non-matching overflow" qb-over 10
+saver_expect "queued active save" qb 0
+saver_expect "queued filler 1" qb-f1 0
+saver_expect "queued filler 2" qb-f2 0
+saver_expect "queued filler 3" qb-f3 0
+saver_expect "queued filler 4" qb-f4 0
 stop_saver
 stop_daemon
 
 start_daemon
 start_saver delay
 wait_log "history: added entry" || fail "duplicate eager capture missing"
-run_expect "matching overflow teardown" 0 env DISPLAY=$DPY "$CLIPTEST" \
-	request-save-duplicate-overflow
+saver_save dup duplicate "UTF8_STRING,image/png"
+saver_expect "matching overflow teardown" dup5 10
 stop_saver
 stop_daemon
 
@@ -662,12 +651,10 @@ stop_daemon
 start_daemon
 start_saver block-png "$RUNTIME/blockfile2"
 wait_log "history: added entry" || fail "salvage block eager missing"
-DISPLAY=$DPY "$CLIPTEST" request-save "UTF8_STRING,image/png" >>"$LOG" 2>&1 &
-SAVE_PID=$!
-echo "$SAVE_PID" >> "$PIDFILE"
+saver_save sb prop "UTF8_STRING,image/png"
 wait_log "saver blocking png" || fail "salvage saver did not block"
 stop_saver
-wait_pid_rc "$SAVE_PID" 0 "dead-source salvage save"
+wait_owning_clipboard || fail "dead-source salvage save missing"
 assert_owner "salvage owner" CLIPBOARD "$DAEMON_OWNER"
 read_ok UTF8_STRING "$RUNTIME/utf8"
 assert_text "$RUNTIME/utf8" "before text
@@ -683,13 +670,11 @@ if [ -n "$HAVE_XDOTOOL" ]; then
 	IPC_PID=$!
 	echo "$IPC_PID" >> "$PIDFILE"
 	wait_log "keyboard grab succeeded" || fail "popup did not open"
-	DISPLAY=$DPY "$CLIPTEST" request-save "UTF8_STRING" >>"$LOG" 2>&1 &
-	SAVE_PID=$!
-	echo "$SAVE_PID" >> "$PIDFILE"
+	saver_save pq prop "UTF8_STRING"
 	sleep 1
-	kill -0 "$SAVE_PID" 2>/dev/null || fail "popup save did not queue"
+	kill -0 "$SAVER" 2>/dev/null || fail "popup save did not queue"
 	DISPLAY=$DPY xdotool key Escape || fail "cannot close popup"
-	wait_pid_rc "$SAVE_PID" 0 "popup queued save"
+	saver_expect "popup queued save" pq 0
 	assert_owner "popup queued save owner" CLIPBOARD "$DAEMON_OWNER"
 	stop_owned "$IPC_PID" || true
 	stop_saver

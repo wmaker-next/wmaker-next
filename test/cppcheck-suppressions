@@ -122,5 +122,5 @@ redundantInitialization:src/stacklist.c:61
 unsignedLessThanZero:src/Tests/fuzz_appmenu.c:64
 # done is set before break to document the exit reason; the loop
 # condition is its only reader
-unreadVariable:util/wmclipd.c:5572
 unreadVariable:util/wmclipd.c:5586
+unreadVariable:util/wmclipd.c:5600
