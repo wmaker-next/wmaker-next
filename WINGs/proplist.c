@@ -2206,7 +2206,7 @@ int wmkdirhier(const char *path)
 
 	/* the loop below copies up to plen+1 bytes into buf, so refuse paths
 	 * that would not fit instead of overrunning the stack buffer */
-	if (plen >= sizeof(buf)) {
+	if (plen + 1 >= sizeof(buf)) {
 		werror(_("path too long for wmkdirhier: %s"), path);
 		wfree(thePath);
 		return 0;

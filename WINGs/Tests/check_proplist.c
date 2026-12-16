@@ -358,6 +358,30 @@ static void test_wmkdirhier_confinement(const char *root)
 	CHECK(rmdir(buf) == 0);
 	snprintf(buf, sizeof(buf), "%s/Library/WindowMaker/wmk-check-tmp", root);
 	CHECK(rmdir(buf) == 0);
+
+	/* parent lengths at and past the stack buffer bound are refused */
+	{
+		char big[PATH_MAX];
+		size_t len;
+		int target;
+
+		for (target = 1023; target <= 1024; target++) {
+			snprintf(big, sizeof(big), "%s", root);
+			len = strlen(big);
+			while (len + 101 < (size_t)target) {
+				big[len++] = '/';
+				memset(big + len, 'a', 100);
+				len += 100;
+				big[len] = '\0';
+			}
+			big[len++] = '/';
+			while (len < (size_t)target)
+				big[len++] = 'a';
+			big[len] = '\0';
+			snprintf(buf, sizeof(buf), "%s/file", big);
+			CHECK(wmkdirhier(buf) == 0);
+		}
+	}
 }
 
 static void test_utf8_roundtrip(void)
