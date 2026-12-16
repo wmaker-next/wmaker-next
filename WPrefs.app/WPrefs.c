@@ -728,7 +728,8 @@ void CreateImages(WMScreen *scr, RContext *rc, RImage *xis, const char *file,
 {
 	RImage *icon;
 	char *path;
-	RColor gray = { 0xae, 0xaa, 0xae, 0 };
+	RColor gray;
+	WMColor *sysgray;
 
 	path = LocateImage(file);
 	if (!path)
@@ -763,6 +764,9 @@ void CreateImages(WMScreen *scr, RContext *rc, RImage *xis, const char *file,
 		wfree(path);
 		return;
 	}
+	sysgray = WMGrayColor(scr);
+	gray = WMGetRColorFromColor(sysgray);
+	WMReleaseColor(sysgray);
 	RCombineImageWithColor(icon, &gray);
 	if (xis)
 	{
@@ -806,13 +810,13 @@ void SetButtonAlphaImage(WMScreen *scr, WMButton *bPtr, const char *file)
 	WMPixmap *icon;
 	RColor color;
 	char *iconPath;
+	WMColor *gray;
 
 	iconPath = LocateImage(file);
 
-	color.red = 0xae;
-	color.green = 0xaa;
-	color.blue = 0xae;
-	color.alpha = 0;
+	gray = WMGrayColor(scr);
+	color = WMGetRColorFromColor(gray);
+	WMReleaseColor(gray);
 	if (iconPath) {
 		icon = WMCreateBlendedPixmapFromFile(scr, iconPath, &color);
 		if (!icon)

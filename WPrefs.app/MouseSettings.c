@@ -456,9 +456,9 @@ static void createPanel(Panel * p)
 	WMFont *font;
 	WMColor *gray;
 
-	color.red = 0xae;
-	color.green = 0xaa;
-	color.blue = 0xae;
+	gray = WMGrayColor(scr);
+	color = WMGetRColorFromColor(gray);
+	WMReleaseColor(gray);
 
 	panel->box = WMCreateBox(panel->parent);
 	WMSetViewExpandsToParent(WMWidgetView(panel->box), 2, 2, 2, 2);

@@ -148,12 +148,12 @@ static void setViewedImage(IconPanel *panel, const char *file)
 {
 	WMPixmap *pixmap;
 	RColor color;
+	WMColor *gray;
 	int iwidth, iheight;
 
-	color.red = 0xae;
-	color.green = 0xaa;
-	color.blue = 0xae;
-	color.alpha = 0;
+	gray = WMGrayColor(WMWidgetScreen(panel->win));
+	color = WMGetRColorFromColor(gray);
+	WMReleaseColor(gray);
 	iwidth = WMWidgetWidth(panel->iconView);
 	iheight = WMWidgetHeight(panel->iconView);
 	pixmap = WMCreateScaledBlendedPixmapFromFile(WMWidgetScreen(panel->win), file, &color, iwidth, iheight);

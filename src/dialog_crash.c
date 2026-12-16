@@ -113,11 +113,11 @@ static WMPixmap *getWindowMakerIconImage(WMScreen *scr)
 
 	if (path) {
 		RColor gray;
+		WMColor *sysgray;
 
-		gray.red = 0xae;
-		gray.green = 0xaa;
-		gray.blue = 0xae;
-		gray.alpha = 0;
+		sysgray = WMGrayColor(scr);
+		gray = WMGetRColorFromColor(sysgray);
+		WMReleaseColor(sysgray);
 
 		pix = WMCreateBlendedPixmapFromFile(scr, path, &gray);
 		wfree(path);

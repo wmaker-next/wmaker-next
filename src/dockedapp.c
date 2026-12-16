@@ -69,11 +69,11 @@ static void updateSettingsPanelIcon(AppSettingsPanel * panel)
 		} else {
 			WMPixmap *pixmap;
 			RColor color;
+			WMColor *gray;
 
-			color.red = 0xae;
-			color.green = 0xaa;
-			color.blue = 0xae;
-			color.alpha = 0;
+			gray = WMGrayColor(WMWidgetScreen(panel->win));
+			color = WMGetRColorFromColor(gray);
+			WMReleaseColor(gray);
 			size = w_global.config->icon_size;
 			pixmap = WMCreateScaledBlendedPixmapFromFile(WMWidgetScreen(panel->win), path, &color, size, size);
 			if (!pixmap) {

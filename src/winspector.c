@@ -505,6 +505,7 @@ static int showIconFor(WMScreen *scrPtr, InspectorPanel *panel, const char *wm_i
 	char *file = NULL, *path = NULL;
 	RColor color;
 	RImage *net_icon;
+	WMColor *gray;
 
 	if ((flags & USE_TEXT_FIELD) != 0) {
 		file = WMGetTextFieldText(panel->fileText);
@@ -553,10 +554,9 @@ static int showIconFor(WMScreen *scrPtr, InspectorPanel *panel, const char *wm_i
 	}
 
 	if (path) {
-		color.red = 0xae;
-		color.green = 0xaa;
-		color.blue = 0xae;
-		color.alpha = 0;
+		gray = WMGrayColor(scrPtr);
+		color = WMGetRColorFromColor(gray);
+		WMReleaseColor(gray);
 		pixmap = WMCreateScaledBlendedPixmapFromFile(scrPtr, path, &color,
 							     ICON_PREVIEW_SIZE, ICON_PREVIEW_SIZE);
 
