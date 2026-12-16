@@ -126,6 +126,7 @@ WINGs/Tests/check_wtext
 WINGs/Tests/check_application
 WINGs/Tests/check_filepanel
 WINGs/Tests/check_tabview
+WINGs/Tests/check_button
 WINGs/Tests/check_xbm
 WINGs/Extras/tableview
 src/Tests/check_calc

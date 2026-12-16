@@ -296,6 +296,8 @@ void WMInsertItemInTabView(WMTabView * tPtr, int index, WMTabViewItem * item)
 {
 	wassertr(W_TabViewItemView(item) != NULL);
 
+	W_RetainView(tPtr->view);
+
 	if (tPtr->maxItems == tPtr->itemCount) {
 		WMTabViewItem **items;
 
@@ -350,8 +352,10 @@ void WMInsertItemInTabView(WMTabView * tPtr, int index, WMTabViewItem * item)
 	if (tPtr->delegate && tPtr->delegate->didChangeNumberOfItems)
 		(*tPtr->delegate->didChangeNumberOfItems) (tPtr->delegate, tPtr);
 
-	if (W_VIEW_REALIZED(tPtr->view))
+	if (!tPtr->view->flags.alreadyDead && !tPtr->view->flags.parentDying
+	    && W_VIEW_MAPPED(tPtr->view) && W_VIEW_REALIZED(tPtr->view))
 		paintTabView(tPtr);
+	W_ReleaseView(tPtr->view);
 }
 
 void WMRemoveTabViewItem(WMTabView * tPtr, WMTabViewItem * item)
@@ -395,8 +399,8 @@ void WMRemoveTabViewItem(WMTabView * tPtr, WMTabViewItem * item)
 	if (!tPtr->view->flags.alreadyDead
 	    && tPtr->delegate && tPtr->delegate->didChangeNumberOfItems)
 		(*tPtr->delegate->didChangeNumberOfItems) (tPtr->delegate, tPtr);
-	if (!tPtr->view->flags.alreadyDead
-	    && W_VIEW_REALIZED(tPtr->view))
+	if (!tPtr->view->flags.alreadyDead && !tPtr->view->flags.parentDying
+	    && W_VIEW_MAPPED(tPtr->view) && W_VIEW_REALIZED(tPtr->view))
 		paintTabView(tPtr);
 	W_ReleaseView(tPtr->view);
 }
@@ -561,7 +565,8 @@ void WMSelectTabViewItemAtIndex(WMTabView * tPtr, int index)
 	if (tPtr->delegate && tPtr->delegate->didSelectItem)
 		(*tPtr->delegate->didSelectItem) (tPtr->delegate, tPtr, tPtr->items[index]);
 
-	if (!tPtr->view->flags.alreadyDead)
+	if (!tPtr->view->flags.alreadyDead && !tPtr->view->flags.parentDying
+	    && W_VIEW_MAPPED(tPtr->view))
 		paintTabView(tPtr);
 	W_ReleaseView(tPtr->view);
 }

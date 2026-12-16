@@ -38,6 +38,14 @@ static void didSelectDestroy(WMTabViewDelegate *self, WMTabView *tabView, WMTabV
 	WMDestroyWidget(tabView);
 }
 
+static void didChangeDestroy(WMTabViewDelegate *self, WMTabView *tabView)
+{
+	struct destroy_ctx *ctx = self->data;
+
+	ctx->calls++;
+	WMDestroyWidget(tabView);
+}
+
 static WMTabViewItem *make_item(WMWindow *window, WMTabView *tabv, int identifier, const char *label)
 {
 	WMFrame *frame;
@@ -122,6 +130,42 @@ static void test_explicit_select_destroys(WMScreen *screen)
 	WMDestroyWidget(window);
 }
 
+static void test_add_destroys(WMScreen *screen)
+{
+	WMWindow *window;
+	WMTabView *tabv;
+	WMFrame *frame;
+	WMTabViewItem *item;
+	WMTabViewDelegate delegate;
+	struct destroy_ctx ctx;
+
+	memset(&delegate, 0, sizeof(delegate));
+	memset(&ctx, 0, sizeof(ctx));
+	delegate.didChangeNumberOfItems = didChangeDestroy;
+	delegate.data = &ctx;
+
+	window = WMCreateWindow(screen, "check-tabview-add");
+	WMResizeWidget(window, 400, 300);
+	tabv = WMCreateTabView(window);
+	WMResizeWidget(tabv, 350, 250);
+	WMSetTabViewDelegate(tabv, &delegate);
+	WMRealizeWidget(window);
+
+	frame = WMCreateFrame(window);
+	WMSetFrameRelief(frame, WRFlat);
+	WMResizeWidget(frame, 200, 150);
+	item = WMCreateTabViewItemWithIdentifier(1);
+	WMSetTabViewItemView(item, WMWidgetView(frame));
+	WMSetTabViewItemLabel(item, "first");
+	WMAddItemInTabView(tabv, item);
+
+	CHECK(ctx.calls == 1);
+
+	/* the tab view destructor freed the item with the tab view */
+	(void)item;
+	WMDestroyWidget(window);
+}
+
 int main(int argc, char **argv)
 {
 	xcb_connection_t *connection;
@@ -144,6 +188,7 @@ int main(int argc, char **argv)
 
 	test_remove_selected_destroys(screen);
 	test_explicit_select_destroys(screen);
+	test_add_destroys(screen);
 
 	WMShutdownScreen(screen);
 	WMShutdownFonts();

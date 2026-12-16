@@ -540,7 +540,8 @@ void WMPerformButtonClick(WMButton * bPtr)
 	if (bPtr->action)
 		(*bPtr->action) (bPtr, bPtr->clientData);
 
-	if (bPtr->view->flags.mapped)
+	if (bPtr->view->flags.mapped && !bPtr->view->flags.alreadyDead
+	    && !bPtr->view->flags.parentDying)
 		paintButton(bPtr);
 
 	W_ReleaseView(bPtr->view);

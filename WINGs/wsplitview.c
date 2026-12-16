@@ -466,6 +466,9 @@ static void drawDragingRectangle(WMSplitView * sPtr, int pos)
 	cairo_t *cr;
 	int x, y, w, h;
 
+	if (!sPtr->view->flags.mapped)
+		return;
+
 	if (sPtr->flags.vertical) {
 		x = pos;
 		y = 0;
@@ -593,7 +596,8 @@ static void dragDivider(WMSplitView * sPtr, int clickX, int clickY)
 	/* the view was retained above, so even if a handler marked it
 	 * alreadyDead it is still allocated; bail out before touching the
 	 * subview array if a destroy is pending */
-	if (sPtr->view->flags.alreadyDead) {
+	if (sPtr->view->flags.alreadyDead || sPtr->view->flags.parentDying
+	    || !sPtr->view->flags.mapped) {
 		W_ReleaseView(sPtr->view);
 		return;
 	}

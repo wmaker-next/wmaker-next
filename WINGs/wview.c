@@ -504,12 +504,28 @@ static void destroyView(W_View * view)
 	wfree(view);
 }
 
+static void markViewTreeUnmapped(W_View *view)
+{
+	W_View *child;
+
+	view->flags.mapped = 0;
+	child = view->childrenList;
+	while (child) {
+		markViewTreeUnmapped(child);
+		child = child->nextSister;
+	}
+}
+
 void W_DestroyView(W_View * view)
 {
 	view->refCount--;
 
 	if (view->refCount < 1) {
 		destroyView(view);
+	} else {
+		/* a retained holder keeps the memory, but the destroyed
+		 * subtree is already unmapped on the server */
+		markViewTreeUnmapped(view);
 	}
 }
 
@@ -639,8 +655,12 @@ void W_SetViewCursor(W_View * view, xcb_cursor_t cursor)
 
 W_View *W_FocusedViewOfToplevel(W_View * view)
 {
-	WMScreen *scr = view->screen;
+	WMScreen *scr;
 	W_FocusInfo *info;
+
+	if (!view)
+		return NULL;
+	scr = view->screen;
 
 	for (info = scr->focusInfo; info != NULL; info = info->next)
 		if (view == info->toplevel)
