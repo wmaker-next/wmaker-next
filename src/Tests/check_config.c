@@ -2861,6 +2861,50 @@ static void test_switch_panel_icon_size_bounds(void)
 	}
 }
 
+/* IconSize bounds with invalid values adopting the default */
+static void test_icon_size_bounds(void)
+{
+	static const char * const accepted[] = {
+		"{ IconSize = 1; }", "{ IconSize = 64; }", "{ IconSize = 4096; }",
+	};
+	static const int want_accepted[] = { 1, 64, 4096 };
+	static const char * const rejected[] = {
+		"{ IconSize = 0; }", "{ IconSize = 4097; }",
+		"{ IconSize = 2147483647; }", "{ IconSize = \"bad\"; }",
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(accepted) / sizeof(accepted[0]); i++) {
+		WMPropList *dict = dict_from_desc(accepted[i]);
+		WConfig *config;
+
+		if (!dict)
+			continue;
+		config = wConfigReadWindowMaker(dict);
+		CHECK(config != NULL);
+		if (config) {
+			CHECK(config->icon_size == want_accepted[i]);
+			wConfigDestroy(config);
+		}
+		WMReleasePropList(dict);
+	}
+
+	for (i = 0; i < sizeof(rejected) / sizeof(rejected[0]); i++) {
+		WMPropList *dict = dict_from_desc(rejected[i]);
+		WConfig *config;
+
+		if (!dict)
+			continue;
+		config = wConfigReadWindowMaker(dict);
+		CHECK(config != NULL);
+		if (config) {
+			CHECK(config->icon_size == 64);
+			wConfigDestroy(config);
+		}
+		WMReleasePropList(dict);
+	}
+}
+
 /* both keys reload at runtime. Reset keys explicitly: removing a
  * runtime key keeps the adopted value */
 static void test_switch_panel_placement_live_apply(void)
@@ -3875,6 +3919,7 @@ int main(void)
 	test_switch_panel_placement_values();
 	test_switch_panel_monitor_strings();
 	test_switch_panel_icon_size_bounds();
+	test_icon_size_bounds();
 	test_switch_panel_placement_live_apply();
 	test_switch_panel_label_formats_live_apply();
 	test_pixmap_path_live_apply();

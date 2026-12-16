@@ -590,9 +590,12 @@ static RImage *makeRImageFromARGBData(const uint32_t *data)
 static RImage *findBestIcon(const uint32_t *data, size_t items)
 {
 	int wanted;
-	int dx, dy, d;
+	int dx, dy;
+	long long d;
 	int sx, sy, size;
-	int best_d, largest;
+	long long best_d;
+	int largest;
+	int nw, nh;
 	size_t i;
 	const uint32_t *icon;
 	RImage *src_image, *ret_image;
@@ -602,7 +605,7 @@ static RImage *findBestIcon(const uint32_t *data, size_t items)
 
 	/* try to find an icon which is close to the wanted size, but not larger */
 	icon = NULL;
-	best_d = wanted * wanted * 2;
+	best_d = (long long)wanted * wanted * 2;
 	for (i = 0L; i < items - 1;) {
 
 		/* get the current icon's size */
@@ -618,7 +621,7 @@ static RImage *findBestIcon(const uint32_t *data, size_t items)
 		if ((sx <= wanted) && (sy <= wanted)) {
 			dx = wanted - sx;
 			dy = wanted - sy;
-			d = (dx * dx) + (dy * dy);
+			d = (long long)dx * dx + (long long)dy * dy;
 			if (d < best_d) {
 				icon = &data[i];
 				best_d = d;
@@ -659,11 +662,18 @@ static RImage *findBestIcon(const uint32_t *data, size_t items)
 	src_image = makeRImageFromARGBData(icon);
 	if (src_image->width > src_image->height) {
 		f = (double)wanted / (double)src_image->width;
-		ret_image = RScaleImage(src_image, wanted, (int)(f * (double)(src_image->height)));
+		nw = wanted;
+		nh = (int)(f * (double)(src_image->height));
 	} else {
 		f = (double)wanted / (double)src_image->height;
-		ret_image = RScaleImage(src_image, (int)(f * (double)src_image->width), wanted);
+		nw = (int)(f * (double)(src_image->width));
+		nh = wanted;
 	}
+	if (nw < 1)
+		nw = 1;
+	if (nh < 1)
+		nh = 1;
+	ret_image = RScaleImage(src_image, nw, nh);
 	RReleaseImage(src_image);
 	return ret_image;
 }
