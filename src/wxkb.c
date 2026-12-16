@@ -681,13 +681,13 @@ static bool keyDown(const char *keys, xcb_keycode_t kc)
 	return (keys[kc >> 3] & (1 << (kc & 7))) != 0;
 }
 
-static bool capsLocked(void)
+static bool modLocked(const char *name)
 {
 	xkb_mod_index_t lock_idx;
 	xcb_xkb_get_state_reply_t *rep;
 	bool locked;
 
-	lock_idx = xkb_keymap_mod_get_index(keymap, XKB_MOD_NAME_CAPS);
+	lock_idx = xkb_keymap_mod_get_index(keymap, name);
 	if (lock_idx == XKB_MOD_INVALID)
 		return false;
 	if (device_id >= 0) {
@@ -699,8 +699,14 @@ static bool capsLocked(void)
 			return locked;
 		}
 	}
-	return state && xkb_state_mod_name_is_active(state, XKB_MOD_NAME_CAPS,
+	return state && xkb_state_mod_name_is_active(state, name,
 						     XKB_STATE_MODS_LOCKED);
+}
+
+static bool isKeypadKeysym(xkb_keysym_t ks)
+{
+	return (ks >= XKB_KEY_KP_Space && ks <= XKB_KEY_KP_Delete) ||
+	       (ks >= XKB_KEY_KP_Multiply && ks <= XKB_KEY_KP_Equal);
 }
 
 static bool typeKeysym(xkb_keysym_t ks)
@@ -725,7 +731,9 @@ static bool typeKeysym(xkb_keysym_t ks)
 	 * injected through the spare-keycode remap instead. */
 	if (state && xkb_state_key_get_layout(state, kc) != layout)
 		return false;
-	if (capsLocked())
+	if (modLocked(XKB_MOD_NAME_CAPS))
+		return false;
+	if (modLocked("NumLock") && isKeypadKeysym(ks))
 		return false;
 
 	shift_idx = xkb_keymap_mod_get_index(keymap, "Shift");
