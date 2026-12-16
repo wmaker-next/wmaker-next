@@ -159,7 +159,7 @@ static unsigned char *receive_incr(xcb_connection_t *xc, xcb_window_t win,
 {
 	unsigned char *data, *grown, *chunk;
 	long long chunk_deadline = 0, now, wait_ll;
-	size_t size, chunk_len;
+	size_t size, chunk_len, capacity, needed, grown_cap;
 	xcb_atom_t chunk_type;
 	xcb_generic_event_t *ev;
 	int wait_ms;
@@ -172,6 +172,7 @@ static unsigned char *receive_incr(xcb_connection_t *xc, xcb_window_t win,
 		return NULL;
 	data[0] = '\0';
 	size = 0;
+	capacity = 1;
 
 	xcb_delete_property(xc, win, property);
 	xcb_flush(xc);
@@ -271,13 +272,25 @@ static unsigned char *receive_incr(xcb_connection_t *xc, xcb_window_t win,
 			return NULL;
 		}
 
-		grown = realloc(data, size + chunk_len + 1);
-		if (!grown) {
-			free(chunk);
-			free(data);
-			return NULL;
+		needed = size + chunk_len + 1;
+		if (needed > capacity) {
+			grown_cap = capacity;
+			while (grown_cap < needed) {
+				if (grown_cap > needed / 2) {
+					grown_cap = needed;
+					break;
+				}
+				grown_cap *= 2;
+			}
+			grown = realloc(data, grown_cap);
+			if (!grown) {
+				free(chunk);
+				free(data);
+				return NULL;
+			}
+			data = grown;
+			capacity = grown_cap;
 		}
-		data = grown;
 		memcpy(data + size, chunk, chunk_len);
 		size += chunk_len;
 		data[size] = '\0';
