@@ -1753,7 +1753,7 @@ static void showMiniScreenshot(WScreen *scr, RImage *img, int head)
 	int x;
 	int y;
 
-	if (pos == WD_NONE)
+	if (pos == WD_NONE || !img)
 		return;
 	scr->mini_screenshot_position = pos;
 	p = wGetPointToPlaceRect(headRect, pos, img->width, img->height, 20);
@@ -1762,6 +1762,8 @@ static void showMiniScreenshot(WScreen *scr, RImage *img, int head)
 	x = p.x;
 	y = p.y;
 
+	if (!RConvertImage(scr->rcontext, img, &pix))
+		return;
 	if (!scr->mini_screenshot_timeout) {
 		xcb_window_t win;
 
@@ -1772,7 +1774,6 @@ static void showMiniScreenshot(WScreen *scr, RImage *img, int head)
 		scr->mini_screenshot = win;
 		scr->mini_screenshot_timer = WMAddTimerHandler(WORKSPACE_NAME_FADE_DELAY, hideMiniScreenshot, scr);
 	}
-	RConvertImage(scr->rcontext, img, &pix);
 	xcb_change_window_attributes(wdisp->conn, scr->mini_screenshot, XCB_CW_BACK_PIXMAP, (const uint32_t[]){ pix });
 	xcb_free_pixmap(wdisp->conn, pix);
 	xcb_clear_area(wdisp->conn, 0, scr->mini_screenshot, 0, 0, 0, 0);
