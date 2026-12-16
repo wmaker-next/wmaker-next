@@ -22,8 +22,11 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/test/drive-common.sh"
 DPY=${MEMCHECK_DRIVE_DISPLAY:-:$(drive_default_display)}
-LOG=${MEMCHECK_DRIVE_LOG:-/tmp/wmaker-memcheck.valgrind.log}
-DLOGDIR=${MEMCHECK_DAEMON_LOGDIR:-/tmp/wmaker-memcheck-daemons}
+DLOGDIR=${MEMCHECK_DAEMON_LOGDIR:-}
+if [ -z "$DLOGDIR" ]; then
+    DLOGDIR=$(mktemp -d /tmp/wmaker-memcheck-daemons.XXXXXX) || exit 1
+fi
+LOG=${MEMCHECK_DRIVE_LOG:-"$DLOGDIR/wmaker.valgrind.log"}
 PIDFILE=$(mktemp /tmp/memcheck-drive-pids.XXXXXX) || exit 1
 SUPPRESSIONS="$ROOT/test/memcheck-suppressions.txt"
 DSUPPRESSIONS="$ROOT/test/memcheck-daemon-suppressions.txt"
