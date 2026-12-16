@@ -8,6 +8,10 @@
   MouseWheelUp = Button4;
   MouseWheelDown = Button5;
 
+  /* EmacsKeyBindings picks the Ctrl+A meaning in text fields and
+   * lists. Yes (the default) is start of line, No selects all. */
+  EmacsKeyBindings = Yes;
+
   /* WINGs chrome colors, X11 color names or #rrggbb. Commented out,
    * the values shown are the built-in fallbacks. DefaultBackColor and
    * DarkGrayColor restyle nearly every widget surface and relief line.

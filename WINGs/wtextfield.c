@@ -1353,10 +1353,28 @@ static void handleTextFieldKeyPress(TextField * tPtr, xcb_generic_event_t * even
 		break;
 
 	case WM_EMACSKEY_HOME:
+	case XKB_KEY_A:
 		if (!control_pressed)
 			goto normal_key;
-		else
-			controlled = false;
+		if (!WINGsConfiguration.emacsKeyBindings) {
+			if (!tPtr->flags.secure) {
+				tPtr->selection.position = 0;
+				tPtr->selection.count = tPtr->textLen;
+				tPtr->cursorPosition = tPtr->textLen;
+				tPtr->viewPosition = 0;
+				incrToFit(tPtr);
+				if (!tPtr->flags.ownsSelection)
+					tPtr->flags.ownsSelection =
+					    WMCreateSelectionHandler(tPtr->view, XCB_ATOM_PRIMARY,
+									     ((xcb_key_press_event_t *)event)->time,
+									     &selectionHandler, NULL);
+				refresh = 1;
+			}
+			cancelSelection = 0;
+			relay = false;
+			break;
+		}
+		controlled = false;
 
 		/* FALLTHRU */
 	case XKB_KEY_KP_Home:

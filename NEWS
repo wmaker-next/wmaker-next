@@ -3,6 +3,22 @@ NEWS for veteran Window Maker users
 
 -- next
 
+CUA key bindings for text fields and lists
+------------------------------------------
+
+The WMGLOBAL key EmacsKeyBindings chooses what Ctrl+A does in
+WMTextField and WMList widgets. The default Yes keeps the
+traditional Emacs meaning, start of line in a text field and
+first item in a list, with Ctrl+E going to the end. No gives
+Ctrl+A the usual desktop meaning of selecting all text or all
+items in a multi-select list. Other shortcuts such as Ctrl+B,
+Ctrl+F and Ctrl+C, Ctrl+X and Ctrl+V for copy, cut and paste
+work the same in both modes. The setting applies to WINGs
+widgets only and takes effect in running wmaker processes when
+the WMGLOBAL file changes. WMList also gains keypad Home, End,
+Prior and Next support alongside the existing arrow and page
+keys.
+
 Softimage PIC image support
 ---------------------------
 

@@ -50,6 +50,7 @@ typedef struct _WINGsConfiguration {
     char *gridColor;
     char *textFieldBackColor;
     char *selectedBackColor;
+    bool emacsKeyBindings;
 } _WINGsConfiguration;
 
 extern const char *_WINGS_progname;

@@ -60,6 +60,7 @@ void W_ReadConfigurations(void)
 {
 	WMUserDefaults *defaults;
 	bool aaIsSet = false;
+	bool emacsIsSet = false;
 
 	memset(&WINGsConfiguration, 0, sizeof(_WINGsConfiguration));
 
@@ -86,6 +87,11 @@ void W_ReadConfigurations(void)
 			WINGsConfiguration.antialiasedText =
 				WMGetUDBoolForKey(defaults, "AntialiasedText");
 		}
+
+		val = WMGetUDObjectForKey(defaults, "EmacsKeyBindings");
+		if (val && WMIsPLString(val) && WMGetFromPLString(val))
+			emacsIsSet = WMParseBoolString(WMGetFromPLString(val),
+						       &WINGsConfiguration.emacsKeyBindings);
 
 		WINGsConfiguration.doubleClickDelay = WMGetUDIntegerForKey(defaults, "DoubleClickTime");
 
@@ -151,6 +157,9 @@ void W_ReadConfigurations(void)
 	}
 	if (!aaIsSet) {
 		WINGsConfiguration.antialiasedText = true;
+	}
+	if (!emacsIsSet) {
+		WINGsConfiguration.emacsKeyBindings = true;
 	}
 	if (!WINGsConfiguration.floppyPath) {
 		WINGsConfiguration.floppyPath = wstrdup(FLOPPY_PATH);

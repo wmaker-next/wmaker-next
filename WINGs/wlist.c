@@ -1264,8 +1264,18 @@ static void handleActionEvents(xcb_generic_event_t * event, void *data)
 		break;
 
 	case XCB_KEY_PRESS:
-		if (((xcb_key_press_event_t *)event)->state & (XCB_MOD_MASK_CONTROL | scr->altModifierMask))
-			break;
+		if (((xcb_key_press_event_t *)event)->state & (XCB_MOD_MASK_CONTROL | scr->altModifierMask)) {
+			bool ctrl_ae = false;
+
+			if ((((xcb_key_press_event_t *)event)->state & XCB_MOD_MASK_CONTROL)
+			    && !(((xcb_key_press_event_t *)event)->state & scr->altModifierMask)) {
+				ksym = W_EventKeysym(scr, (const xcb_key_press_event_t *)event);
+				ctrl_ae = (ksym == XKB_KEY_a || ksym == XKB_KEY_A
+					   || ksym == XKB_KEY_e || ksym == XKB_KEY_E);
+			}
+			if (!ctrl_ae)
+				break;
+		}
 
 		if (!isViewable(lPtr->view))
 			break;
@@ -1396,6 +1406,8 @@ static void handleActionEvents(xcb_generic_event_t * event, void *data)
 			}
 			break;
 		}
+		case XKB_KEY_KP_Prior:
+			/* FALLTHRU */
 		case XKB_KEY_Page_Up: {
 			int newRow;
 			int page = lPtr->fullFitLines > 0 ? lPtr->fullFitLines : 1;
@@ -1442,6 +1454,8 @@ static void handleActionEvents(xcb_generic_event_t * event, void *data)
 			}
 			break;
 		}
+		case XKB_KEY_KP_Next:
+			/* FALLTHRU */
 		case XKB_KEY_Page_Down: {
 			int newRow;
 			int page = lPtr->fullFitLines > 0 ? lPtr->fullFitLines : 1;
@@ -1499,6 +1513,17 @@ static void handleActionEvents(xcb_generic_event_t * event, void *data)
 			}
 			break;
 		}
+		case XKB_KEY_a:
+		case XKB_KEY_A:
+			if (!(((xcb_key_press_event_t *)event)->state & XCB_MOD_MASK_CONTROL))
+				break;
+			if (!WINGsConfiguration.emacsKeyBindings) {
+				WMSelectAllListItems(lPtr);
+				break;
+			}
+			/* FALLTHRU */
+		case XKB_KEY_KP_Home:
+			/* FALLTHRU */
 		case XKB_KEY_Home: {
 			int itemCount = WMGetArrayItemCount(lPtr->items);
 			if (itemCount > 0) {
@@ -1537,6 +1562,15 @@ static void handleActionEvents(xcb_generic_event_t * event, void *data)
 			}
 			break;
 		}
+		case XKB_KEY_e:
+		case XKB_KEY_E:
+			if (!(((xcb_key_press_event_t *)event)->state & XCB_MOD_MASK_CONTROL))
+				break;
+			if (!WINGsConfiguration.emacsKeyBindings)
+				break;
+			/* FALLTHRU */
+		case XKB_KEY_KP_End:
+			/* FALLTHRU */
 		case XKB_KEY_End: {
 			int itemCount = WMGetArrayItemCount(lPtr->items);
 			if (itemCount > 0) {
@@ -1583,7 +1617,13 @@ static void handleActionEvents(xcb_generic_event_t * event, void *data)
 		}
 
 		/* If we handled a navigation keysym, avoid falling through to typeahead logic */
-		if (ksym == XKB_KEY_Up || ksym == XKB_KEY_Down || ksym == XKB_KEY_Page_Up || ksym == XKB_KEY_Page_Down || ksym == XKB_KEY_Home || ksym == XKB_KEY_End)
+		if (ksym == XKB_KEY_Up || ksym == XKB_KEY_Down || ksym == XKB_KEY_Page_Up || ksym == XKB_KEY_Page_Down
+		    || ksym == XKB_KEY_KP_Prior || ksym == XKB_KEY_KP_Next
+		    || ksym == XKB_KEY_Home || ksym == XKB_KEY_End
+		    || ksym == XKB_KEY_KP_Home || ksym == XKB_KEY_KP_End
+		    || ((ksym == XKB_KEY_a || ksym == XKB_KEY_A || ksym == XKB_KEY_e || ksym == XKB_KEY_E)
+			&& (((xcb_key_press_event_t *)event)->state & XCB_MOD_MASK_CONTROL)
+			&& !(((xcb_key_press_event_t *)event)->state & scr->altModifierMask)))
 			break;
 
 		if (len <= 0)
