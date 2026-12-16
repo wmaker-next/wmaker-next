@@ -2038,6 +2038,8 @@ bool WMWritePropListToFile(WMPropList * plist, const char *path)
 	FILE *theFile;
 #ifdef	HAVE_MKSTEMP
 	int fd, mask;
+	mode_t file_mode;
+	struct stat st;
 #endif
 
 	if (!wmkdirhier(path))
@@ -2059,13 +2061,16 @@ bool WMWritePropListToFile(WMPropList * plist, const char *path)
 	 * complain, even if we do not really care in the present use case.
 	 */
 	mask = umask(S_IRWXG | S_IRWXO);
+	file_mode = 0666 & ~mask;
+	if (stat(path, &st) == 0)
+		file_mode = st.st_mode & 0777;
 	if ((fd = mkstemp(thePath)) < 0) {
 		werror(_("mkstemp (%s) failed"), thePath);
 		umask(mask);
 		goto failure;
 	}
 	umask(mask);
-	fchmod(fd, 0666 & ~mask);
+	fchmod(fd, file_mode);
 	if ((theFile = fdopen(fd, "wb")) == NULL) {
 		close(fd);
 	}

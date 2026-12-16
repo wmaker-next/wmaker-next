@@ -934,6 +934,37 @@ static void test_proplist_umask(void)
 	wspawnvp_wait((char *[]){ "rm", "-rf", dir, NULL });
 }
 
+static void test_proplist_mode(void)
+{
+	char tmpl[] = "/tmp/check_wutil_mode_XXXXXX";
+	char path[1024];
+	char *dir;
+	struct stat st;
+	WMPropList *key, *value, *dict;
+
+	dir = mkdtemp(tmpl);
+	CHECK(dir != NULL);
+	if (!dir)
+		return;
+	snprintf(path, sizeof(path), "%s/domain", dir);
+
+	key = WMCreatePLString("Key");
+	value = WMCreatePLString("Value");
+	dict = WMCreatePLDictionary(key, value, NULL);
+	CHECK(dict != NULL);
+
+	CHECK(WMWritePropListToFile(dict, path));
+	CHECK(chmod(path, 0600) == 0);
+	CHECK(WMWritePropListToFile(dict, path));
+	CHECK(stat(path, &st) == 0);
+	CHECK((st.st_mode & 0777) == 0600);
+
+	WMReleasePropList(dict);
+	WMReleasePropList(key);
+	WMReleasePropList(value);
+	wspawnvp_wait((char *[]){ "rm", "-rf", dir, NULL });
+}
+
 static int child_exit_status(pid_t pid)
 {
 	int status;
@@ -1177,6 +1208,7 @@ int main(void)
 	test_data_self_append();
 	test_data_nocopy();
 	test_proplist_umask();
+	test_proplist_mode();
 	test_spawn();
 	test_spawn_descendant();
 
