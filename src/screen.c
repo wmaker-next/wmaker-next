@@ -1842,7 +1842,11 @@ void ScreenCapture(WScreen *scr, int mode)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
 	/* the template is user configuration, intentionally not a literal */
-	strftime(filename_date_part, sizeof(filename_date_part), w_global.config->screenshot_filename_template, tm_info);
+	if (strftime(filename_date_part, sizeof(filename_date_part), w_global.config->screenshot_filename_template, tm_info) == 0) {
+		wfree(screenshot_dir);
+		werror(_("Screenshot filename template is too long"));
+		return;
+	}
 #pragma GCC diagnostic pop
 
 	if (strchr(filename_date_part, '/') != NULL) {

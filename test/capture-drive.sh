@@ -8,7 +8,8 @@
 # stays fully inside a small capturing head. The final sections drive
 # ScreenshotThumbnailPosition through wdwrite + reconfigure and assert
 # topleft placement, disappearance after the hide timeout, and that
-# none saves without showing a thumbnail.
+# none saves without showing a thumbnail. The last section asserts that
+# an overlong filename template is refused without writing a file.
 #
 # Runs against an isolated WMAKER_USER_ROOT and XDG_RUNTIME_DIR, tracks
 # every PID it spawns, the live desktop is untouched. Xephyr is used
@@ -494,6 +495,27 @@ wait_for 50 shot_at_least $((BEFORE + 1)) || fail "none capture wrote no $SHOT_E
 sleep 0.5
 check "no thumbnail window after none capture" thumb_destroyed
 check "wmaker alive after none capture" ipc_ready
+
+# --- 8. overlong ScreenshotFilenameTemplate ----------------------------------
+note "overlong filename template expands past the date buffer and is refused"
+LONG=
+i=0
+while [ "$i" -lt 80 ]; do
+    LONG="${LONG}a"
+    i=$((i + 1))
+done
+wdwrite WindowMaker ScreenshotFilenameTemplate "$LONG" >>"$LOG" 2>&1 \
+    || fail "could not write overlong ScreenshotFilenameTemplate"
+msg -q reconfigure >>"$LOG" 2>&1 || fail "reconfigure rejected"
+sleep 0.5
+check "wmaker alive after overlong template reconfigure" ipc_ready
+BEFORE=$(shot_count)
+xdo key ctrl+shift+s >>"$LOG" 2>&1
+sleep 1
+check "overlong template wrote no $SHOT_EXT file" [ "$(shot_count)" -eq "$BEFORE" ]
+check "overlong template error was logged" \
+    grep -qF "Screenshot filename template is too long" "$LOG"
+check "wmaker alive after overlong template capture" ipc_ready
 
 # --- teardown --------------------------------------------------------------
 note "capture drive summary"
