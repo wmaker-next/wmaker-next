@@ -2870,7 +2870,7 @@ link_t *connect_dir(char *dirpath, linked_list_t *list)
 		/* maybe it's a file */
 		struct stat stDirInfo;
 
-		if (lstat(dirpath, &stDirInfo) == 0)
+		if (lstat(dirpath, &stDirInfo) == 0 && S_ISREG(stDirInfo.st_mode))
 			linked_list_add(list, strdup(dirpath));
 		return list->first;
 	}
@@ -2886,7 +2886,7 @@ link_t *connect_dir(char *dirpath, linked_list_t *list)
 			free(dir[idx]);
 			if (r < 0 || r >= PATH_MAX)
 				continue;
-			if ((lstat(path, &stDirInfo) == 0) && !S_ISDIR(stDirInfo.st_mode))
+			if ((lstat(path, &stDirInfo) == 0) && S_ISREG(stDirInfo.st_mode))
 				linked_list_add(list, strdup(path));
 	}
 	free(dir);
