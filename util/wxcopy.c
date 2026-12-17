@@ -48,15 +48,18 @@ static void print_help(void)
 	puts("  -v, --version                   output version information and exit");
 }
 
-/* The old ignore-all-errors trap: the requests must not abort the
- * tool, so each one-way is checked and the error discarded. */
-static void checked_discard(xcb_connection_t *c, xcb_void_cookie_t ck)
+static int checked_request(xcb_connection_t *c, xcb_void_cookie_t ck)
 {
 	xcb_generic_error_t *err;
 
 	err = xcb_request_check(c, ck);
-	if (err)
+	if (err) {
+		fprintf(stderr, "%s: X request failed (error %u, opcode %u)\n",
+			prog_name, err->error_code, err->major_code);
 		free(err);
+		return 0;
+	}
+	return 1;
 }
 
 int main(int argc, char **argv)
@@ -135,39 +138,6 @@ int main(int argc, char **argv)
 	/* Xlib's XStoreBuffer always addresses screen 0's root */
 	root = xcconn_root(c, 0);
 
-	if (buffer < 0) {
-		xcb_atom_t cutbufs[8];
-		xcb_list_properties_cookie_t pck;
-		xcb_list_properties_reply_t *prep;
-		int exists[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
-
-		for (i = 0; i < 8; i++)
-			cutbufs[i] = XCB_ATOM_CUT_BUFFER0 + i;
-
-		/* Create missing CUT_BUFFERs */
-		pck = xcb_list_properties(c, root);
-		prep = xcb_list_properties_reply(c, pck, NULL);
-		if (prep) {
-			xcb_atom_t *props = xcb_list_properties_atoms(prep);
-			int count = xcb_list_properties_atoms_length(prep);
-
-			for (i = 0; i < count; i++) {
-				if (props[i] >= XCB_ATOM_CUT_BUFFER0 &&
-				    props[i] <= XCB_ATOM_CUT_BUFFER7)
-					exists[props[i] - XCB_ATOM_CUT_BUFFER0] = 1;
-			}
-			free(prep);
-		}
-		for (i = 0; i < 8; i++) {
-			if (!exists[i])
-				checked_discard(c, xcb_change_property_checked(c, XCB_PROP_MODE_REPLACE,
-						root, cutbufs[i], XCB_ATOM_STRING, 8, 0, ""));
-		}
-
-		checked_discard(c, xcb_rotate_properties_checked(c, root, 8, 1, cutbufs));
-		buffer = 0;
-	}
-
 	while (!feof(file)) {
 		char *nbuf;
 		char tmp[LINESIZE + 2];
@@ -236,21 +206,58 @@ int main(int argc, char **argv)
 		exit(1);
 	}
 
-	if (clear_selection)
-		checked_discard(c, xcb_set_selection_owner_checked(c, XCB_NONE, XCB_ATOM_PRIMARY,
-							XCB_CURRENT_TIME));
-	if (buf) {
-		/* the whole payload rides in one ChangeProperty, so the
-		 * server's maximum request length caps what can be stored */
-		if (l > (size_t)xcb_get_maximum_request_length(c) * 4 - 1024) {
-			fprintf(stderr,
-				"%s: %lu bytes exceed the server's maximum request length\n",
-			        prog_name, (unsigned long)l);
+	if (buf && l > (size_t)xcb_get_maximum_request_length(c) * 4 - 1024) {
+		fprintf(stderr,
+			"%s: %lu bytes exceed the server's maximum request length\n",
+			prog_name, (unsigned long)l);
+		exit(1);
+	}
+
+	if (buffer < 0) {
+		xcb_atom_t cutbufs[8];
+		xcb_list_properties_cookie_t pck;
+		xcb_list_properties_reply_t *prep;
+		xcb_atom_t *props;
+		int count;
+		int exists[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+
+		for (i = 0; i < 8; i++)
+			cutbufs[i] = XCB_ATOM_CUT_BUFFER0 + i;
+
+		pck = xcb_list_properties(c, root);
+		prep = xcb_list_properties_reply(c, pck, NULL);
+		if (!prep) {
+			fprintf(stderr, "%s: connection failed while listing cut buffers\n",
+				prog_name);
 			exit(1);
 		}
-		checked_discard(c, xcb_change_property_checked(c, XCB_PROP_MODE_REPLACE, root,
+		props = xcb_list_properties_atoms(prep);
+		count = xcb_list_properties_atoms_length(prep);
+		for (i = 0; i < count; i++) {
+			if (props[i] >= XCB_ATOM_CUT_BUFFER0 &&
+			    props[i] <= XCB_ATOM_CUT_BUFFER7)
+				exists[props[i] - XCB_ATOM_CUT_BUFFER0] = 1;
+		}
+		free(prep);
+		for (i = 0; i < 8; i++) {
+			if (!exists[i] && !checked_request(c, xcb_change_property_checked(c, XCB_PROP_MODE_REPLACE,
+					root, cutbufs[i], XCB_ATOM_STRING, 8, 0, "")))
+				exit(1);
+		}
+
+		if (!checked_request(c, xcb_rotate_properties_checked(c, root, 8, 1, cutbufs)))
+			exit(1);
+		buffer = 0;
+	}
+
+	if (clear_selection && !checked_request(c, xcb_set_selection_owner_checked(c, XCB_NONE, XCB_ATOM_PRIMARY,
+						XCB_CURRENT_TIME)))
+		exit(1);
+	if (buf) {
+		if (!checked_request(c, xcb_change_property_checked(c, XCB_PROP_MODE_REPLACE, root,
 				XCB_ATOM_CUT_BUFFER0 + buffer, XCB_ATOM_STRING, 8,
-				(uint32_t) l, buf));
+				(uint32_t) l, buf)))
+			exit(1);
 		if (xcb_connection_has_error(c)) {
 			fprintf(stderr, "%s: connection failed while storing the cut buffer\n",
 			        prog_name);
