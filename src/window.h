@@ -404,6 +404,15 @@ typedef struct WWindow {
 	} net_sync;
 #endif
 
+	/* property notifications queued during a burst, applied once per
+	 * event-loop pass */
+	struct {
+		xcb_atom_t *atoms;
+		int count;
+		int cap;
+		unsigned int queued:1;
+	} pending_props;
+
 	FocusMode focus_mode;			/* type of keyboard input focus */
 
 	long event_mask;			/* the event mask thats selected */

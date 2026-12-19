@@ -29,6 +29,9 @@ void wClientGetGravityOffsets(WWindow *wwin, int *ofs_x, int *ofs_y);
 void wClientSendProtocol(WWindow *wwin, xcb_atom_t protocol, xcb_timestamp_t time);
 void wClientKill(WWindow *wwin);
 void wClientCheckProperty(WWindow *wwin, xcb_atom_t atom);
+void wClientDeferProperty(WWindow *wwin, xcb_atom_t atom);
+void wClientFlushPendingProps(void);
+void wClientDiscardPendingProps(WWindow *wwin);
 
 
 void wClientGetNormalHints(WWindow *wwin, WXWindowAttributes *wattribs,

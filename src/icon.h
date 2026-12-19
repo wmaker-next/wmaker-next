@@ -76,6 +76,7 @@ void wIconUpdate(WIcon *icon);
 void wIconResizeAll(WScreen *scr);
 void wIconSelect(WIcon *icon);
 void wIconChangeTitle(WIcon *icon, WWindow *wwin);
+void wIconApplyTitleCk(WWindow *wwin, WXCookie net_ck, WXCookie icon_ck);
 void update_icon_pixmap(WIcon *icon);
 
 int wIconChangeImageFile(WIcon *icon, const char *file);

@@ -466,6 +466,52 @@ void wIconChangeTitle(WIcon *icon, WWindow *wwin)
 				    from_client ? icon->icon_name : NULL);
 }
 
+void wIconApplyTitleCk(WWindow *wwin, WXCookie net_ck, WXCookie icon_ck)
+{
+	WIcon *icon = wwin ? wwin->icon : NULL;
+	char *name;
+	bool from_client = true;
+
+	if (!icon || !wwin) {
+		if (wwin) {
+			WXDiscard(wdisp->conn, net_ck);
+			WXDiscard(wdisp->conn, icon_ck);
+		}
+		return;
+	}
+
+	if (icon->icon_name != NULL)
+		wfree(icon->icon_name);
+	icon->icon_name = NULL;
+
+	if (wwin->fake_group && wwin->fake_group->leader == wwin->client_win) {
+		WXDiscard(wdisp->conn, net_ck);
+		WXDiscard(wdisp->conn, icon_ck);
+		wNETWMUpdateVisibleIconName(wwin, NULL, NULL);
+		wIconPaint(icon);
+		return;
+	}
+
+	name = WXRcvString(wdisp->conn, net_ck, NULL);
+	if (name && name[0] == '\0') {
+		wfree(name);
+		name = NULL;
+	}
+	if (name) {
+		WXDiscard(wdisp->conn, icon_ck);
+	} else {
+		name = WXRcvString(wdisp->conn, icon_ck, NULL);
+		if (!name) {
+			name = wNETWMGetWindowName(wwin->client_win);
+			from_client = false;
+		}
+	}
+	icon->icon_name = name;
+	wNETWMUpdateVisibleIconName(wwin, icon->icon_name,
+				    from_client ? icon->icon_name : NULL);
+	wIconPaint(icon);
+}
+
 int wIconEffectiveSize(void)
 {
 	int size;

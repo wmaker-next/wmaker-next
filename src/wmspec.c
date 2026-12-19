@@ -2003,13 +2003,13 @@ void wNETWMPositionSplash(WWindow *wwin, int *x, int *y, int width, int height)
 	}
 }
 
-static void updateWindowType(WWindow *wwin)
+static void updateWindowTypeCk(WWindow *wwin, WXCookie ck)
 {
 	int layer = INT_MIN; //illegal level
 	size_t i, nitems;
 	xcb_atom_t *type;
 
-	type = WXGetAtomList(wdisp->conn, wwin->client_win, net_wm_window_type, 32, &nitems);
+	type = WXRcvAtomList(wdisp->conn, ck, &nitems);
 	if (type) {
 		for (i = 0; i < nitems; ++i) {
 			if (handleWindowType(wwin, type[i], &layer))
@@ -2026,6 +2026,12 @@ static void updateWindowType(WWindow *wwin)
 		wFrameWindowPaint(wwin->frame);
 		wNETWMUpdateActions(wwin, false);
 	}
+}
+
+static void updateWindowType(WWindow *wwin)
+{
+	updateWindowTypeCk(wwin, WXReqFormat32(wdisp->conn, wwin->client_win,
+					       net_wm_window_type, XCB_ATOM_ATOM, 32));
 }
 
 static void addStrutCk(WScreen *scr, xcb_window_t w, WXCookie strut, WXCookie strut_partial)
@@ -2797,9 +2803,71 @@ bool wNETWMProcessClientMessage(const xcb_client_message_event_t *event)
 	return false;
 }
 
+static void applyNetWindowName(WWindow *wwin, char *name)
+{
+	if (name && name[0] == '\0') {
+		wfree(name);
+		name = NULL;
+	}
+	if (name) {
+		wwin->flags.net_has_title = 1;
+		wWindowUpdateName(wwin, name);
+		wfree(name);
+	} else {
+		/* the UTF-8 title is gone, fall back to the legacy
+		 * title now, a WM_NAME notify may never arrive */
+		char *tmp = NULL;
+
+		wwin->flags.net_has_title = 0;
+		if (!wFetchName(wdisp->conn, wwin->client_win, &tmp))
+			wWindowUpdateName(wwin, NULL);
+		else
+			wWindowUpdateName(wwin, tmp);
+		if (tmp)
+			wfree(tmp);
+	}
+}
+
+bool wNETWMReqHintChange(xcb_window_t window, xcb_atom_t atom, WXCookie *ck)
+{
+	if (atom == net_wm_name) {
+		*ck = WXReqString8(wdisp->conn, window, net_wm_name, utf8_string);
+		return true;
+	}
+	if (atom == net_wm_user_time) {
+		*ck = WXReqFormat32(wdisp->conn, window, net_wm_user_time,
+				    XCB_ATOM_CARDINAL, 1);
+		return true;
+	}
+	if (atom == net_wm_window_type) {
+		*ck = WXReqFormat32(wdisp->conn, window, net_wm_window_type,
+				    XCB_ATOM_ATOM, 32);
+		return true;
+	}
+	return false;
+}
+
+void wNETWMApplyHintChangeCk(WWindow *wwin, xcb_atom_t atom, WXCookie ck)
+{
+	if (atom == net_wm_name)
+		applyNetWindowName(wwin, WXRcvString(wdisp->conn, ck, NULL));
+	else if (atom == net_wm_user_time)
+		readUserTimeCk(wwin, ck);
+	else if (atom == net_wm_window_type)
+		updateWindowTypeCk(wwin, ck);
+	else
+		WXDiscard(wdisp->conn, ck);
+}
+
+bool wNETWMReqIconNameCk(xcb_window_t window, WXCookie *net_ck, WXCookie *icon_ck)
+{
+	*net_ck = WXReqString8(wdisp->conn, window, net_wm_icon_name, utf8_string);
+	*icon_ck = WXReqString8(wdisp->conn, window, XCB_ATOM_WM_ICON_NAME, XCB_ATOM_STRING);
+	return true;
+}
+
 void wNETWMCheckClientHintChange(WWindow *wwin, xcb_atom_t atom)
 {
-	char *name = NULL, *tmp = NULL;
 #ifdef DEBUG_WMSPEC
 	wmessage("clientHintChange type %s", atom_name(atom));
 #endif
@@ -2813,27 +2881,8 @@ void wNETWMCheckClientHintChange(WWindow *wwin, xcb_atom_t atom)
 	} else if (atom == net_wm_window_type) {
 		updateWindowType(wwin);
 	} else if (atom == net_wm_name) {
-		name = wNETWMGetWindowName(wwin->client_win);
 		/* an empty property counts as absent, like the icon name */
-		if (name && name[0] == '\0') {
-			wfree(name);
-			name = NULL;
-		}
-		if (name) {
-			wwin->flags.net_has_title = 1;
-			wWindowUpdateName(wwin, name);
-			wfree(name);
-		} else {
-			/* the UTF-8 title is gone, fall back to the legacy
-			 * title now, a WM_NAME notify may never arrive */
-			wwin->flags.net_has_title = 0;
-			if (!wFetchName(wdisp->conn, wwin->client_win, &tmp))
-				wWindowUpdateName(wwin, NULL);
-			else
-				wWindowUpdateName(wwin, tmp);
-			if (tmp)
-				wfree(tmp);
-		}
+		applyNetWindowName(wwin, wNETWMGetWindowName(wwin->client_win));
 	} else if (atom == net_wm_icon_name) {
 		if (wwin->icon) {
 			wIconChangeTitle(wwin->icon, wwin);

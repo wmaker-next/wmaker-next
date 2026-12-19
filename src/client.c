@@ -328,11 +328,366 @@ void wClientKill(WWindow * wwin)
  * 	Depends on the changed property.
  *----------------------------------------------------------------------
  */
+static struct WWindow **prop_queue;
+static int prop_queue_count;
+static int prop_queue_cap;
+
+static void prop_queue_add(WWindow *wwin)
+{
+	if (wwin->pending_props.queued)
+		return;
+	if (prop_queue_count == prop_queue_cap) {
+		int ncap = prop_queue_cap ? prop_queue_cap * 2 : 8;
+		WWindow **nq = wmalloc(sizeof(WWindow *) * ncap);
+
+		if (prop_queue_count)
+			memcpy(nq, prop_queue, sizeof(WWindow *) * prop_queue_count);
+		wfree(prop_queue);
+		prop_queue = nq;
+		prop_queue_cap = ncap;
+	}
+	prop_queue[prop_queue_count++] = wwin;
+	wwin->pending_props.queued = 1;
+}
+
+void wClientDeferProperty(WWindow *wwin, xcb_atom_t atom)
+{
+	int i;
+
+	if (!wwin)
+		return;
+	for (i = 0; i < wwin->pending_props.count; i++) {
+		if (wwin->pending_props.atoms[i] == atom) {
+			prop_queue_add(wwin);
+			return;
+		}
+	}
+	if (wwin->pending_props.count == wwin->pending_props.cap) {
+		int ncap = wwin->pending_props.cap ? wwin->pending_props.cap * 2 : 4;
+		xcb_atom_t *na = wmalloc(sizeof(xcb_atom_t) * ncap);
+
+		if (wwin->pending_props.count)
+			memcpy(na, wwin->pending_props.atoms,
+			       sizeof(xcb_atom_t) * wwin->pending_props.count);
+		wfree(wwin->pending_props.atoms);
+		wwin->pending_props.atoms = na;
+		wwin->pending_props.cap = ncap;
+	}
+	wwin->pending_props.atoms[wwin->pending_props.count++] = atom;
+	prop_queue_add(wwin);
+}
+
+static void wClientApplyWMHints(WWindow *wwin, WXWMHints *new_hints)
+{
+	int i, g1, g2;
+
+	/* group leader update
+	 *
+	 * This means that the window is setting the leader after
+	 * it was mapped, changing leaders or removing the leader.
+	 *
+	 * Valid state transitions are:
+	 *
+	 *          _1            __2
+	 *         / \           /  \
+	 *         v |           v  |
+	 *         (GC)         (GC')
+	 *        /  ^          /   ^
+	 *       3|  |4        5|   |6
+	 *        |  |          |   |
+	 *        v  /          v   /
+	 *        (G'C)        (G'C')
+	 *
+	 * Where G is the window_group hint, C is CLIENT_LEADER property
+	 * and ' indicates the hint is unset.
+	 *
+	 * 1,2 - change group leader to new value of window_group
+	 * 3 - change leader to value of CLIENT_LEADER
+	 * 4 - change leader to value of window_group
+	 * 5 - destroy application
+	 * 6 - create application
+	 */
+	if (new_hints && (new_hints->flags & XCB_ICCCM_WM_HINT_WINDOW_GROUP)
+	    && new_hints->window_group != XCB_NONE) {
+		g2 = 1;
+	} else {
+		g2 = 0;
+	}
+	if (wwin->wm_hints && (wwin->wm_hints->flags & XCB_ICCCM_WM_HINT_WINDOW_GROUP)
+	    && wwin->wm_hints->window_group != XCB_NONE) {
+		g1 = 1;
+	} else {
+		g1 = 0;
+	}
+
+	if (wwin->client_leader) {
+		if (g1 && g2 && wwin->wm_hints->window_group != new_hints->window_group)
+			i = 1;
+		else if (g1 && !g2)
+			i = 3;
+		else if (!g1 && g2)
+			i = 4;
+		else
+			i = 0;
+	} else {
+		if (g1 && g2 && wwin->wm_hints->window_group != new_hints->window_group)
+			i = 2;
+		else if (g1 && !g2)
+			i = 5;
+		else if (!g1 && g2)
+			i = 6;
+		else
+			i = 0;
+	}
+
+	/* Handling this may require more work. -Dan */
+	if (wwin->fake_group != NULL)
+		i = 7;
+
+	if (wwin->wm_hints)
+		wfree(wwin->wm_hints);
+
+	wwin->wm_hints = new_hints;
+
+	/* drop the decoded icon_pixmap cache so the wIconUpdate
+	 * and titlebar refresh below re-read the new pixmap */
+	if (wwin->wm_hints_icon_image) {
+		RReleaseImage(wwin->wm_hints_icon_image);
+		wwin->wm_hints_icon_image = NULL;
+	}
+
+	if (wwin->frame)
+		wWindowRefreshTitlebarIcon(wwin);
+
+	/* do action according to state transition */
+	switch (i) {
+		/* 3 - change leader to value of CLIENT_LEADER */
+	case 3:
+		wApplicationDestroy(wApplicationOf(wwin->main_window));
+		wwin->main_window = wwin->client_leader;
+		wwin->group_id = XCB_NONE;
+		wApplicationCreate(wwin);
+		break;
+
+		/* 1,2,4 - change leader to new value of window_group */
+	case 1:
+	case 2:
+	case 4:
+		wApplicationDestroy(wApplicationOf(wwin->main_window));
+		wwin->main_window = new_hints->window_group;
+		wwin->group_id = wwin->main_window;
+		wApplicationCreate(wwin);
+		break;
+
+		/* 5 - destroy application */
+	case 5:
+		wApplicationDestroy(wApplicationOf(wwin->main_window));
+		wwin->main_window = XCB_NONE;
+		wwin->group_id = XCB_NONE;
+		break;
+
+		/* 6 - create application */
+	case 6:
+		wwin->main_window = new_hints->window_group;
+		wwin->group_id = wwin->main_window;
+		wApplicationCreate(wwin);
+		break;
+		/* 7 - we have a fake window group id, so just ignore anything else */
+	case 7:
+		break;
+	}
+
+	if (wwin->wm_hints) {
+		/* update icon */
+		if ((wwin->wm_hints->flags & XCB_ICCCM_WM_HINT_ICON_PIXMAP)
+		    || (wwin->wm_hints->flags & XCB_ICCCM_WM_HINT_ICON_WINDOW)) {
+			if (!WFLAGP(wwin, always_user_icon)) {
+				WApplication *wapp;
+
+				if (wwin->flags.miniaturized && wwin->icon)
+					wIconUpdate(wwin->icon);
+
+				wapp = wApplicationOf(wwin->main_window);
+				if (wapp && wapp->app_icon) {
+					wIconUpdate(wapp->app_icon->icon);
+					wAppIconPaint(wapp->app_icon);
+				}
+			}
+		}
+
+		if (wwin->wm_hints->flags & XCB_ICCCM_WM_HINT_X_URGENCY)
+			wwin->flags.urgent = 1;
+		else
+			wwin->flags.urgent = 0;
+		wAppBounceWhileUrgent(wApplicationOf(wwin->main_window));
+		wWindowUrgentBlink(wwin);
+	/*} else if (wwin->fake_group!=NULL) {
+		wwin->group_id = wwin->fake_group->leader; */
+	} else {
+		wwin->group_id = XCB_NONE;
+	}
+}
+
+enum {
+	PP_SYNC = 0,
+	PP_WM_NAME,
+	PP_ICON_NAME,
+	PP_HINTS,
+	PP_NORMAL,
+	PP_PROTOCOLS,
+	PP_WMSYS
+};
+
+static void wClientApplyPrefetched(WWindow *wwin, int kind, xcb_atom_t atom,
+				   WXCookie ck, WXCookie ck2)
+{
+	if (kind == PP_WM_NAME) {
+		if (!wwin->flags.net_has_title) {
+			char *tmp = WXRcvWMName(wdisp->conn, ck);
+
+			if (!tmp)
+				wWindowUpdateName(wwin, NULL);
+			else {
+				wWindowUpdateName(wwin, tmp);
+				wfree(tmp);
+			}
+		} else {
+			WXDiscard(wdisp->conn, ck);
+		}
+	} else if (kind == PP_ICON_NAME) {
+		wIconApplyTitleCk(wwin, ck, ck2);
+	} else if (kind == PP_HINTS) {
+		wClientApplyWMHints(wwin, WXRcvWMHints(wdisp->conn, ck));
+	} else if (kind == PP_NORMAL) {
+		WXGeometry xg;
+		WXWindowAttributes attribs;
+
+		if (WXRcvGeometry(wdisp->conn, ck, &xg)) {
+			int foo;
+			unsigned int bar;
+
+			memset(&attribs, 0, sizeof(attribs));
+			attribs.x = xg.x;
+			attribs.y = xg.y;
+			attribs.width = xg.width;
+			attribs.height = xg.height;
+			wClientGetNormalHints(wwin, &attribs, false, ck2,
+					      &foo, &foo, &bar, &bar);
+		} else {
+			WXDiscard(wdisp->conn, ck2);
+		}
+	} else if (kind == PP_PROTOCOLS) {
+		PropRcvProtocols(ck, &wwin->protocols);
+		wwin->client_flags.kill_close = !wwin->protocols.DELETE_WINDOW;
+		if (wwin->frame)
+			wWindowUpdateButtonImages(wwin);
+	} else if (kind == PP_WMSYS) {
+		wNETWMApplyHintChangeCk(wwin, atom, ck);
+	} else {
+		wClientCheckProperty(wwin, atom);
+	}
+}
+
+void wClientFlushPendingProps(void)
+{
+	int n = prop_queue_count;
+	int i, j;
+	WWindow **wins = prop_queue;
+
+	prop_queue = NULL;
+	prop_queue_count = 0;
+	prop_queue_cap = 0;
+	if (n == 0)
+		return;
+
+	for (i = 0; i < n; i++) {
+		if (wins[i])
+			wretain(wins[i]);
+	}
+
+	for (i = 0; i < n; i++) {
+		WWindow *wwin = wins[i];
+		int cnt;
+		int *kinds;
+		WXCookie *cks, *cks2;
+
+		if (!wwin)
+			continue;
+		wwin->pending_props.queued = 0;
+		if (wwin->flags.destroyed) {
+			wfree(wwin->pending_props.atoms);
+			wwin->pending_props.atoms = NULL;
+			wwin->pending_props.count = 0;
+			wwin->pending_props.cap = 0;
+			continue;
+		}
+		cnt = wwin->pending_props.count;
+		kinds = wmalloc(sizeof(int) * (cnt ? cnt : 1));
+		cks = wmalloc(sizeof(WXCookie) * (cnt ? cnt : 1));
+		cks2 = wmalloc(sizeof(WXCookie) * (cnt ? cnt : 1));
+		for (j = 0; j < cnt; j++) {
+			xcb_atom_t atom = wwin->pending_props.atoms[j];
+
+			if (atom == XCB_ATOM_WM_NAME) {
+				kinds[j] = PP_WM_NAME;
+				cks[j] = WXReqWMName(wdisp->conn, wwin->client_win);
+			} else if (atom == XCB_ATOM_WM_ICON_NAME) {
+				kinds[j] = PP_ICON_NAME;
+				wNETWMReqIconNameCk(wwin->client_win, &cks[j], &cks2[j]);
+			} else if (atom == XCB_ATOM_WM_HINTS) {
+				kinds[j] = PP_HINTS;
+				cks[j] = WXReqWMHints(wdisp->conn, wwin->client_win);
+			} else if (atom == XCB_ATOM_WM_NORMAL_HINTS) {
+				kinds[j] = PP_NORMAL;
+				cks[j] = WXReqGeometry(wdisp->conn, wwin->client_win);
+				cks2[j] = WXReqNormalHints(wdisp->conn, wwin->client_win);
+			} else if (atom == wdisp->atom.wm.protocols) {
+				kinds[j] = PP_PROTOCOLS;
+				cks[j] = WXReqWMProtocols(wdisp->conn, wwin->client_win);
+			} else if (wNETWMReqHintChange(wwin->client_win, atom, &cks[j])) {
+				kinds[j] = PP_WMSYS;
+			} else {
+				kinds[j] = PP_SYNC;
+			}
+		}
+		for (j = 0; j < cnt; j++)
+			wClientApplyPrefetched(wwin, kinds[j],
+					       wwin->pending_props.atoms[j], cks[j], cks2[j]);
+		wfree(kinds);
+		wfree(cks);
+		wfree(cks2);
+		wwin->pending_props.count = 0;
+	}
+
+	for (i = 0; i < n; i++) {
+		if (wins[i])
+			wrelease(wins[i]);
+	}
+	wfree(wins);
+}
+
+void wClientDiscardPendingProps(WWindow *wwin)
+{
+	int i;
+
+	if (!wwin)
+		return;
+	for (i = 0; i < prop_queue_count; i++) {
+		if (prop_queue[i] == wwin) {
+			prop_queue[i] = prop_queue[--prop_queue_count];
+			break;
+		}
+	}
+	wwin->pending_props.queued = 0;
+	wfree(wwin->pending_props.atoms);
+	wwin->pending_props.atoms = NULL;
+	wwin->pending_props.count = 0;
+	wwin->pending_props.cap = 0;
+}
+
 void wClientCheckProperty(WWindow *wwin, xcb_atom_t atom)
 {
 	WXWindowAttributes attribs;
-	WXWMHints *new_hints;
-	int i, g1, g2;
 	char *tmp = NULL;
 
 	switch (atom) {
@@ -377,162 +732,14 @@ void wClientCheckProperty(WWindow *wwin, xcb_atom_t atom)
 	case XCB_ATOM_WM_HINTS:
 		/* WM_HINTS */
 
-		new_hints = WXGetWMHints(wdisp->conn, wwin->client_win);
-
-		/* group leader update
-		 *
-		 * This means that the window is setting the leader after
-		 * it was mapped, changing leaders or removing the leader.
-		 *
-		 * Valid state transitions are:
-		 *
-		 *          _1            __2
-		 *         / \           /  \
-		 *         v |           v  |
-		 *         (GC)         (GC')
-		 *        /  ^          /   ^
-		 *       3|  |4        5|   |6
-		 *        |  |          |   |
-		 *        v  /          v   /
-		 *        (G'C)        (G'C')
-		 *
-		 * Where G is the window_group hint, C is CLIENT_LEADER property
-		 * and ' indicates the hint is unset.
-		 *
-		 * 1,2 - change group leader to new value of window_group
-		 * 3 - change leader to value of CLIENT_LEADER
-		 * 4 - change leader to value of window_group
-		 * 5 - destroy application
-		 * 6 - create application
-		 */
-		if (new_hints && (new_hints->flags & XCB_ICCCM_WM_HINT_WINDOW_GROUP)
-		    && new_hints->window_group != XCB_NONE) {
-			g2 = 1;
-		} else {
-			g2 = 0;
-		}
-		if (wwin->wm_hints && (wwin->wm_hints->flags & XCB_ICCCM_WM_HINT_WINDOW_GROUP)
-		    && wwin->wm_hints->window_group != XCB_NONE) {
-			g1 = 1;
-		} else {
-			g1 = 0;
-		}
-
-		if (wwin->client_leader) {
-			if (g1 && g2 && wwin->wm_hints->window_group != new_hints->window_group) {
-				i = 1;
-			} else if (g1 && !g2) {
-				i = 3;
-			} else if (!g1 && g2) {
-				i = 4;
-			} else {
-				i = 0;
-			}
-		} else {
-			if (g1 && g2 && wwin->wm_hints->window_group != new_hints->window_group) {
-				i = 2;
-			} else if (g1 && !g2) {
-				i = 5;
-			} else if (!g1 && g2) {
-				i = 6;
-			} else {
-				i = 0;
-			}
-		}
-
-		/* Handling this may require more work. -Dan */
-		if (wwin->fake_group != NULL) {
-			i = 7;
-		}
-
-		if (wwin->wm_hints)
-			wfree(wwin->wm_hints);
-
-		wwin->wm_hints = new_hints;
-
-		/* drop the decoded icon_pixmap cache so the wIconUpdate
-		 * and titlebar refresh below re-read the new pixmap */
-		if (wwin->wm_hints_icon_image) {
-			RReleaseImage(wwin->wm_hints_icon_image);
-			wwin->wm_hints_icon_image = NULL;
-		}
-
-		if (wwin->frame)
-			wWindowRefreshTitlebarIcon(wwin);
-
-		/* do action according to state transition */
-		switch (i) {
-			/* 3 - change leader to value of CLIENT_LEADER */
-		case 3:
-			wApplicationDestroy(wApplicationOf(wwin->main_window));
-			wwin->main_window = wwin->client_leader;
-			wwin->group_id = XCB_NONE;
-			wApplicationCreate(wwin);
-			break;
-
-			/* 1,2,4 - change leader to new value of window_group */
-		case 1:
-		case 2:
-		case 4:
-			wApplicationDestroy(wApplicationOf(wwin->main_window));
-			wwin->main_window = new_hints->window_group;
-			wwin->group_id = wwin->main_window;
-			wApplicationCreate(wwin);
-			break;
-
-			/* 5 - destroy application */
-		case 5:
-			wApplicationDestroy(wApplicationOf(wwin->main_window));
-			wwin->main_window = XCB_NONE;
-			wwin->group_id = XCB_NONE;
-			break;
-
-			/* 6 - create application */
-		case 6:
-			wwin->main_window = new_hints->window_group;
-			wwin->group_id = wwin->main_window;
-			wApplicationCreate(wwin);
-			break;
-			/* 7 - we have a fake window group id, so just ignore anything else */
-		case 7:
-			break;
-		}
-
-		if (wwin->wm_hints) {
-			/* update icon */
-			if ((wwin->wm_hints->flags & XCB_ICCCM_WM_HINT_ICON_PIXMAP)
-			    || (wwin->wm_hints->flags & XCB_ICCCM_WM_HINT_ICON_WINDOW)) {
-				if (!WFLAGP(wwin, always_user_icon)) {
-					WApplication *wapp;
-					if (wwin->flags.miniaturized && wwin->icon)
-						wIconUpdate(wwin->icon);
-
-					wapp = wApplicationOf(wwin->main_window);
-					if (wapp && wapp->app_icon) {
-						wIconUpdate(wapp->app_icon->icon);
-						wAppIconPaint(wapp->app_icon);
-					}
-				}
-			}
-
-			if (wwin->wm_hints->flags & XCB_ICCCM_WM_HINT_X_URGENCY)
-				wwin->flags.urgent = 1;
-			else
-				wwin->flags.urgent = 0;
-			wAppBounceWhileUrgent(wApplicationOf(wwin->main_window));
-			wWindowUrgentBlink(wwin);
-		/*} else if (wwin->fake_group!=NULL) {
-			wwin->group_id = wwin->fake_group->leader; */
-		} else {
-			wwin->group_id = XCB_NONE;
-		}
+		wClientApplyWMHints(wwin, WXGetWMHints(wdisp->conn, wwin->client_win));
 		break;
 
 	case XCB_ATOM_WM_NORMAL_HINTS:
 		/* normal (geometry) hints */
 		{
 			int foo;
-			unsigned bar;
+			unsigned int bar;
 
 			if (wXGetWindowAttributes(wdisp->conn, wwin->client_win, &attribs, NULL))
 				wClientGetNormalHints(wwin, &attribs, false,

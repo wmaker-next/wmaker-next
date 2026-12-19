@@ -217,6 +217,8 @@ void wWindowDestroy(WWindow *wwin)
 
 	wwin->flags.destroyed = 1;
 
+	wClientDiscardPendingProps(wwin);
+
 	for (i = 0; i < MAX_WINDOW_SHORTCUTS; i++) {
 		if (!wwin->screen_ptr->shortcutWindows[i])
 			continue;

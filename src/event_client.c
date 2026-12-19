@@ -350,7 +350,7 @@ static void handlePropertyNotify(xcb_generic_event_t *ev)
 
 	wwin = wWindowFor(e->window);
 	if (wwin) {
-		wClientCheckProperty(wwin, e->atom);
+		wClientDeferProperty(wwin, e->atom);
 	} else {
 		WScreen *scr = wScreenForRootWindow(e->window);
 		if (scr && scr->root_win == e->window) {
@@ -384,7 +384,7 @@ static void handlePropertyNotify(xcb_generic_event_t *ev)
 	}
 	wapp = wApplicationOf(e->window);
 	if (wapp) {
-		wClientCheckProperty(wapp->main_window_desc, e->atom);
+		wClientDeferProperty(wapp->main_window_desc, e->atom);
 	}
 }
 

@@ -48,6 +48,7 @@
 #include "event.h"
 #include "wxkb.h"
 #include "accent_picker.h"
+#include "client.h"
 #include "osdcontrol.h"
 #include "ipc.h"
 #include <WINGs/WINGsP.h>
@@ -454,6 +455,9 @@ void DispatchEvent(xcb_generic_event_t *event)
 
 	type = event->response_type & 0x7f;
 
+	if (type != XCB_PROPERTY_NOTIFY)
+		wClientFlushPendingProps();
+
 	/* XSendEvent forgeries must not drive bindings or button
 	 * actions. Legitimately synthetic protocol traffic passes */
 	if (wEventIsSyntheticInput(event))
@@ -725,6 +729,15 @@ static void commitPendingStacking(void *unused)
 	}
 }
 
+static void eventLoopPrepare(void *unused)
+{
+	commitPendingStacking(unused);
+	wClientFlushPendingProps();
+	/* prepare runs inside ev_run after WMNextEvent's flush, so push
+	 * requests issued above before the loop polls */
+	wXFlush(wdisp->conn);
+}
+
 noreturn void EventLoop(void)
 {
 	xcb_generic_event_t *event = NULL;
@@ -741,7 +754,7 @@ noreturn void EventLoop(void)
 							      WIReadMask, inotify_input, NULL);
 #endif
 
-	WMSetPrepareHook(commitPendingStacking, NULL);
+	WMSetPrepareHook(eventLoopPrepare, NULL);
 
 	for (;;) {
 		WMNextEvent(wdisp->conn, &event);	/* Blocks here */
