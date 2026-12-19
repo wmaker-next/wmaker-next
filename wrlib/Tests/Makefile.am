@@ -6,6 +6,9 @@ AUTOMAKE_OPTIONS =
 # standalone xcb clients like wxcopy/wxpaste (no libWINGs helpers)
 EXTRA_PROGRAMS = testdraw testgrad testrot view bench_image
 
+# display-bound tests, built on demand and run by the drive suite
+EXTRA_PROGRAMS += check_xside
+
 # libFuzzer harness for the libwraster decoders, built on demand only
 # (e.g. `make fuzz` or `make fuzz_wrlib`) and only when the configured
 # compiler supports libFuzzer (see WINGs/Tests/Makefile.am for the recipe;
@@ -26,7 +29,7 @@ fuzz_wrlib:
 endif
 
 # automated decoder tests, run by `make check`
-check_PROGRAMS = check_load check_save check_convolve check_image check_palette check_xside
+check_PROGRAMS = check_load check_save check_convolve check_image check_palette
 TESTS = $(check_PROGRAMS)
 AM_TESTS_ENVIRONMENT = srcdir='$(srcdir)'; export srcdir;
 
@@ -50,8 +53,7 @@ check_image_LDADD = $(top_builddir)/wrlib/libwraster.la @WRASTER_CAIRO_LIBS@
 check_palette_SOURCES = check_palette.c
 check_palette_LDADD = $(top_builddir)/wrlib/libwraster.la
 
-# round-trips RImage -> Pixmap -> RImage so it needs a server, exits 77
-# (SKIP) without one so make check stays X-free
+# display-bound test, run by the drive suite
 check_xside_SOURCES = check_xside.c
 check_xside_LDADD = $(top_builddir)/wrlib/libwraster.la @WRASTER_XCB_LIBS@
 

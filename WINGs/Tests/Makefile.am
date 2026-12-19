@@ -5,6 +5,9 @@ AUTOMAKE_OPTIONS =
 # interactive demo programs, built on demand only (e.g. `make wtest`)
 EXTRA_PROGRAMS = wtest wmquery wmfile fonttest testmywidget
 
+# display-bound tests, built on demand and run by the drive suite
+EXTRA_PROGRAMS += check_wxparse check_wtext check_tabview check_button
+
 # libFuzzer harnesses for the property-list parser and the WXProp
 # property decode core, built on demand only (e.g. `make fuzz` or
 # `make fuzz_proplist`) and only when the configured compiler supports
@@ -44,7 +47,7 @@ endif
 EXTRA_DIST = logo.xpm upbtn.xpm wm.html wm.png
 
 # automated unit tests, run by `make check`
-check_PROGRAMS = check_wutil check_proplist check_handlers check_ipc check_evq check_im check_menuparser check_wxparse check_xbm check_selection check_wtext check_application check_filepanel check_tabview check_button
+check_PROGRAMS = check_wutil check_proplist check_handlers check_ipc check_evq check_im check_menuparser check_xbm check_selection check_application check_filepanel
 TESTS = $(check_PROGRAMS)
 
 check_wutil_SOURCES = check_wutil.c
@@ -75,9 +78,7 @@ check_im_LDADD = $(top_builddir)/WINGs/libWINGs.la \
 	$(top_builddir)/WINGs/libWUtil.la \
 	@XCB_LIBS@ @XCB_IMDKIT_LIBS@ @INTLIBS@
 
-# unit tests for the client-side parsers: the text-property codec
-# (wxhints.c) and the numeric colour grammar (wxcore.c) run without a
-# connection, the property-level codec tests skip (77) without a display
+# display-bound tests, run by the drive suite
 check_wxparse_SOURCES = check_wxparse.c
 check_wxparse_CPPFLAGS = $(AM_CPPFLAGS) \
 	-I$(top_srcdir)/WINGs/WINGs -I$(top_builddir)/WINGs/WINGs
@@ -111,14 +112,12 @@ check_application_SOURCES = check_application.c
 check_application_LDADD = $(top_builddir)/WINGs/libWINGs.la \
 	$(top_builddir)/WINGs/libWUtil.la @INTLIBS@
 
-# unit tests for the tab view delegate paths where the callback
-# destroys the tab view, needs a Display, skips without one
+# display-bound test, run by the drive suite
 check_tabview_SOURCES = check_tabview.c
 check_tabview_LDADD = $(top_builddir)/WINGs/libWINGs.la \
 	$(top_builddir)/WINGs/libWUtil.la @XCB_LIBS@ @INTLIBS@
 
-# unit tests for a performed button click whose action destroys the
-# holding window, needs a Display, skips without one
+# display-bound test, run by the drive suite
 check_button_SOURCES = check_button.c
 check_button_LDADD = $(top_builddir)/WINGs/libWINGs.la \
 	$(top_builddir)/WINGs/libWUtil.la @XCB_LIBS@ @INTLIBS@

@@ -24,8 +24,8 @@
  * X server. RConvertImage packs into the visual's native ZPixmap and
  * uploads it (SHM when available), RCreateImageFromDrawable reads the
  * same pixmap back via xcb_image_get and reverse-packs it, so a pixel
- * mismatch in either direction is caught here. Exits 77 (automake SKIP)
- * when no display is reachable so make check stays X-free.
+ * mismatch in either direction is caught here. It needs a display and
+ * is run by the drive suite.
  *
  * Covered: RCreateContext, RConvertImage, RConvertImageMask,
  * RCreateImageFromDrawable, RGetXImage + RCreateImageFromRXImage.

@@ -28,8 +28,7 @@
  *    #rgb and rgb:RR/GG/BB forms of XParseColor
  *  - the property-level codec paths (WXRcvTextPropertyList decode,
  *    WXSetWMName/WXSetCommand encode) against a live server property,
- *    these skip (77) when no display is reachable, like wrlib's
- *    check_xside
+ *    these need a display and are run by the drive suite
  *
  * The codec and colour tests are connection-free by design, the
  * server LookupColor only understands names.

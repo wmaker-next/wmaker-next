@@ -26,3 +26,4 @@ EXTRA_DIST += comp-burst-client.c
 EXTRA_DIST += comp-damage-client.c comp-damage-drive.sh comp-kaboom-inject.c comp-kaboom-drive.sh comp-pause-drive.sh
 EXTRA_DIST += comp-crtc-client.c
 EXTRA_DIST += osd-watcher.c
+EXTRA_DIST += check-wxparse-drive.sh check-wtext-drive.sh check-tabview-drive.sh check-button-drive.sh check-xside-drive.sh
