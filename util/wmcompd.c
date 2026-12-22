@@ -2651,7 +2651,7 @@ static bool occlusion_clip_push(struct root_screen *s, cairo_t *cr,
 	if (on == 0)
 		return false;
 	cairo_save(cr);
-	cairo_rectangle(cr, 0, 0, s->width, s->height);
+	cairo_rectangle(cr, -1, -1, s->width + 2, s->height + 2);
 	for (k = 0; k < on; k++)
 		cairo_rectangle(cr, (double)orects[k].x, (double)orects[k].y,
 				(double)orects[k].w, (double)orects[k].h);
@@ -2808,7 +2808,7 @@ static void paint_one_window(struct root_screen *s, cairo_t *cr,
 		sop = (double)g.cfg.shadow_opacity / 100.0;
 
 		cairo_save(cr);
-		cairo_rectangle(cr, 0, 0, s->width, s->height);
+		cairo_rectangle(cr, -1, -1, s->width + 2, s->height + 2);
 		cairo_rectangle(cr, sf->x, sf->y, sf->width, sf->height);
 		cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
 		cairo_clip(cr);
@@ -2847,7 +2847,7 @@ static void paint_one_window(struct root_screen *s, cairo_t *cr,
 			/* decoration, everything outside the client box */
 			cairo_save(cr);
 			clip_to_window_shape(cr, sf);
-			cairo_rectangle(cr, 0, 0, s->width, s->height);
+			cairo_rectangle(cr, -1, -1, s->width + 2, s->height + 2);
 			cairo_rectangle(cr, sf->client_root_x - cb,
 				       sf->client_root_y - cb,
 				       sf->client_width + 2 * cb,
