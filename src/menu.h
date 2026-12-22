@@ -128,6 +128,7 @@ typedef struct WMenu {
 
 
 void wMenuPaint(WMenu *menu);
+void wMenuEntryPaint(WMenu *menu, int index);
 void wMenuDestroy(WMenu *menu, int recurse);
 void wMenuRealize(WMenu *menu);
 WMenuEntry *wMenuInsertCascade(WMenu *menu, int index, const char *text,

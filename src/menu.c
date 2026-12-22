@@ -1518,6 +1518,16 @@ void wMenuPaint(WMenu * menu)
 	}
 }
 
+/* Repaint one entry on the menu and its brother, for callers that changed
+ * only that row's state and must not pay for a full menu paint. */
+void wMenuEntryPaint(WMenu *menu, int index)
+{
+	if (!menu || index < 0 || index >= menu->entry_no)
+		return;
+	paintEntry(menu, index, index == menu->selected_entry);
+	paintEntry(menu->brother, index, index == menu->selected_entry);
+}
+
 void wMenuSetEnabled(WMenu * menu, int index, int enable)
 {
 	if (index >= menu->entry_no)

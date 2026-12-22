@@ -1839,14 +1839,23 @@ void wWorkspaceMenuUpdate(WScreen * scr, WMenu * menu)
 	char title[MAX_WORKSPACENAME_WIDTH + 1];
 	WMenuEntry *entry;
 	int tmp;
+	int base;
+	int count_changed = 0;
+	int labels_changed = 0;
+	int indicator_changed = 0;
+	int changed_a = -1;
+	int changed_b = -1;
+	int changed_many = 0;
 
 	if (!menu)
 		return;
 
-	if (menu->entry_no < scr->workspace_count + MC_WORKSPACE1(menu)) {
+	base = MC_WORKSPACE1(menu);
+
+	if (menu->entry_no < scr->workspace_count + base) {
 		/* new workspace(s) added */
-		i = scr->workspace_count - (menu->entry_no - MC_WORKSPACE1(menu));
-		ws = menu->entry_no - MC_WORKSPACE1(menu);
+		i = scr->workspace_count - (menu->entry_no - base);
+		ws = menu->entry_no - base;
 		while (i > 0) {
 			wstrlcpy(title, scr->workspaces[ws]->name, MAX_WORKSPACENAME_WIDTH);
 
@@ -1858,24 +1867,60 @@ void wWorkspaceMenuUpdate(WScreen * scr, WMenu * menu)
 			i--;
 			ws++;
 		}
-	} else if (menu->entry_no > scr->workspace_count + MC_WORKSPACE1(menu)) {
+		count_changed = 1;
+	} else if (menu->entry_no > scr->workspace_count + base) {
 		/* removed workspace(s) */
-		for (i = menu->entry_no - 1; i >= scr->workspace_count + MC_WORKSPACE1(menu); i--)
+		for (i = menu->entry_no - 1; i >= scr->workspace_count + base; i--)
 			wMenuRemoveItem(menu, i);
+		count_changed = 1;
 	}
 
 	for (i = 0; i < scr->workspace_count; i++) {
-		/* workspace shortcut labels */
-		if (i / 10 == scr->current_workspace / 10)
-			wMenuEntrySetShortcutText(menu->entries[i + MC_WORKSPACE1(menu)],
-						  GetShortcutKey(wKeyBindings[WKBD_WORKSPACE1 + (i % 10)]));
-		else
-			wMenuEntrySetShortcutText(menu->entries[i + MC_WORKSPACE1(menu)], NULL);
+		int on;
 
-		menu->entries[i + MC_WORKSPACE1(menu)]->flags.indicator_on = 0;
+		entry = menu->entries[i + base];
+
+		/* workspace shortcut labels, only rewrite the entry when the
+		 * label actually differs so a plain switch does not touch
+		 * every row */
+		if (i / 10 == scr->current_workspace / 10) {
+			char *key = GetShortcutKey(wKeyBindings[WKBD_WORKSPACE1 + (i % 10)]);
+
+			if (!entry->rtext || strcmp(entry->rtext, key) != 0) {
+				wMenuEntrySetShortcutText(entry, key);
+				labels_changed = 1;
+			} else {
+				wfree(key);
+			}
+		} else if (entry->rtext) {
+			wMenuEntrySetShortcutText(entry, NULL);
+			labels_changed = 1;
+		}
+
+		on = (i == scr->current_workspace);
+		if (entry->flags.indicator_on != (unsigned int)on) {
+			entry->flags.indicator_on = on;
+			indicator_changed = 1;
+			if (changed_a < 0)
+				changed_a = i;
+			else if (changed_b < 0)
+				changed_b = i;
+			else
+				changed_many = 1;
+		}
 	}
-	menu->entries[scr->current_workspace + MC_WORKSPACE1(menu)]->flags.indicator_on = 1;
-	wMenuRealize(menu);
+
+	if (count_changed || labels_changed || !menu->flags.realized) {
+		wMenuRealize(menu);
+		wMenuPaint(menu);
+	} else if (indicator_changed) {
+		if (changed_a >= 0)
+			wMenuEntryPaint(menu, changed_a + base);
+		if (changed_b >= 0)
+			wMenuEntryPaint(menu, changed_b + base);
+		if (changed_many)
+			wMenuPaint(menu);
+	}
 
 	/* don't let user destroy current workspace */
 	if (scr->current_workspace == scr->workspace_count - 1)
@@ -1895,7 +1940,6 @@ void wWorkspaceMenuUpdate(WScreen * scr, WMenu * menu)
 		wMenuMove(menu, tmp - (int)menu->frame->core->width, menu->frame_y, false);
 
 	updateLayoutMenu(scr);
-	wMenuPaint(menu);
 }
 
 void wWorkspaceSaveState(WScreen * scr, WMPropList * old_state)

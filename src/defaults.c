@@ -516,10 +516,14 @@ void wReadDefaults(WScreen *scr, const WConfig *old_config,
 			WMPostNotificationName(WNIconTileSettingsChanged, NULL, NULL);
 
 		if (needs_refresh & REFRESH_WORKSPACE_MENU) {
-			if (scr->workspace_menu)
+			if (scr->workspace_menu) {
+				scr->workspace_menu->flags.realized = 0;
 				wWorkspaceMenuUpdate(scr, scr->workspace_menu);
-			if (scr->clip_ws_menu)
+			}
+			if (scr->clip_ws_menu) {
+				scr->clip_ws_menu->flags.realized = 0;
 				wWorkspaceMenuUpdate(scr, scr->clip_ws_menu);
+			}
 			if (scr->workspace_submenu)
 				scr->workspace_submenu->flags.realized = 0;
 			if (scr->clip_submenu)
